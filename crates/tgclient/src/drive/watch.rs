@@ -83,7 +83,7 @@ impl Watch {
 }
 
 /// Looks at the match after each of a frame's ticks, in a game run for
-/// developing it, whose driving port can ask what's stuck.
+/// developing it, whose driver can ask what's stuck.
 pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
     if dev.is_some_and(|d| d.0) {
         watch.look(&sim.0);

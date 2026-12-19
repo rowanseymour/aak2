@@ -491,7 +491,7 @@ kind = "omission"
 plays-out = "same"
 rules = ["script-commands#sources", "script-commands#listed-commands", "script-commands#dev-only"]
 text = '''The game runs no script commands from the command line or from files with `exec`, and has none of the developer commands, the cheats' long names among them. The chat bar's cheat words are the only commands it takes, and hotkeys and buttons do what the commands they're bound to would.'''
-why = '''Neither retail game has a console to type them into, and scripts and agents drive the game through the driving port instead.'''
+why = '''Neither retail game has a console to type them into, and scripts and agents drive the game through its MCP tools instead.'''
 see = ["crates/tgclient/src/drive/cheats.rs"]
 
 [[group.divergence]]
@@ -500,7 +500,7 @@ title = "Developer hotkeys with --dev"
 kind = "addition"
 plays-out = "same"
 rules = ["script-commands#dev-only", "script-commands#devmode-locked"]
-text = '''The hotkeys bound for developers run with `--dev`, which stands in for the original's `DevMode` setting that its retail builds keep off, as do the driving port's cheats. They never run in a match another machine shares, whatever the player's name.'''
+text = '''The hotkeys bound for developers run with `--dev`, which stands in for the original's `DevMode` setting that its retail builds keep off, as do the cheats its MCP tools take. They never run in a match another machine shares, whatever the player's name.'''
 why = '''For developing this project, without changing or seeing through a real match.'''
 see = ["crates/tgclient/src/lib.rs#Dev"]
 

@@ -1,4 +1,4 @@
-//! Pressing a button, by the pointer, its hotkey or the driving port, and the
+//! Pressing a button, by the pointer, its hotkey or the driver, and the
 //! order or page it gives.
 
 use bevy::ecs::system::SystemParam;

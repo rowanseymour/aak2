@@ -1,6 +1,5 @@
-//! Driving the game as a person playing would, through the
-//! [driving port](remote) or [MCP](mcp): pressing buttons and keys, clicking the map and
-//! looking at the screen. [`requests`] says what can be asked.
+//! Driving the game as a person playing would, through [MCP](mcp):
+//! pressing buttons and keys, clicking the map and looking at the screen. [`requests`] says what can be asked.
 //!
 //! Requests run in turn, each once the one before has finished: a
 //! screenshot is on disk, and the screen a click or a key leads to is up.
@@ -86,7 +85,7 @@ pub fn idle(driver: Res<Driver>) -> bool {
     driver.queued.is_empty() && !driver.waiting()
 }
 
-/// What's asked of the game, by the driving port and the chat bar, run in
+/// What's asked of the game, over MCP and by the chat bar, run in
 /// turn.
 #[derive(Resource, Default)]
 pub struct Driver {
@@ -94,7 +93,7 @@ pub struct Driver {
     lines: VecDeque<String>,
     /// What's left to run, in order.
     queued: VecDeque<Step>,
-    /// How the driving port's request running went, for replying with
+    /// How the request running went, for replying with
     /// once the screen has settled.
     driven: Option<Result<String, Refused>>,
     /// Screenshots asked for and not yet saved, which the next request
@@ -154,7 +153,7 @@ impl Driver {
 
 /// Something to run.
 enum Step {
-    /// A request from the driving port, with where its reply goes.
+    /// A request over MCP, with where its reply goes.
     Drive(String, Sender<String>),
     /// Replies to a request, once what it did has settled.
     Reply(Sender<String>),

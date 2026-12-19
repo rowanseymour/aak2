@@ -144,7 +144,7 @@ fn save(world: &mut World, file: PathBuf, shown: String) {
     }
 }
 
-/// Saves the match as `file`, titled by its name, for the driving port.
+/// Saves the match as `file`, titled by its name, for the driver.
 pub(crate) fn save_as(world: &World, file: &std::path::Path) -> Result<(), String> {
     let title = file.file_stem().unwrap_or_default().to_string_lossy();
     saved(world, &title).and_then(|bytes| crate::saved::write_whole(file, bytes))

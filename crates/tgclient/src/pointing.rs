@@ -12,12 +12,12 @@ use tgsim::World;
 use crate::deliveries::Flights;
 use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 
-/// A place on the map the driving port has put the cursor, in world units, for
+/// A place on the map the driver has put the cursor, in world units, for
 /// a run with no window to have one.
 #[derive(Resource, Default)]
 pub struct Placed(pub Option<[f32; 2]>);
 
-/// Where across the minimap the driving port has put the cursor, -0.5 to
+/// Where across the minimap the driver has put the cursor, -0.5 to
 /// 0.5 from its centre each way, for a run with no window to have one.
 #[derive(Resource, Default)]
 pub struct OnMinimap(pub Option<Vec2>);
@@ -64,7 +64,7 @@ pub(crate) fn hold_on_minimap(
     }
 }
 
-/// The cursor's point on the ground: the window's, or the driving port's.
+/// The cursor's point on the ground: the window's, or the driver's.
 #[derive(SystemParam)]
 pub(crate) struct GroundCursor<'w, 's> {
     pub(crate) windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -90,7 +90,7 @@ impl GroundCursor<'_, '_> {
     }
 
     /// Where the cursor is in the window, in logical pixels: the window's
-    /// own, or where the driving port's point on the map is drawn.
+    /// own, or where the driver's point on the map is drawn.
     pub(crate) fn on_screen(&self, ground: &Ground) -> Option<Vec2> {
         let Some([x, y]) = self.placed.as_ref().and_then(|p| p.0) else {
             return self.windows.single().ok()?.cursor_position();
@@ -101,7 +101,7 @@ impl GroundCursor<'_, '_> {
     }
 
     /// The line of sight through the cursor, while it's over the view;
-    /// none while the driving port has put it on the map.
+    /// none while the driver has put it on the map.
     pub(crate) fn ray(&self) -> Option<Ray3d> {
         if self.placed.as_ref().is_some_and(|p| p.0.is_some()) {
             return None;
@@ -120,9 +120,9 @@ impl GroundCursor<'_, '_> {
     }
 }
 
-/// Whether the driving port's cursor is on the map out of the view, so a
+/// Whether the driver's cursor is on the map out of the view, so a
 /// script clicking there is told rather than nothing happening. Read from
-/// the camera's own transform, which the driving port's camera requests set at
+/// the camera's own transform, which the driver's camera requests set at
 /// once, ahead of the frame's propagation.
 pub(crate) fn placed_out_of_view(world: &mut bevy::ecs::world::World) -> bool {
     let Some([x, y]) = world.get_resource::<Placed>().and_then(|p| p.0) else {
@@ -277,7 +277,7 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Nothing);
         return;
     };
-    // Put on the map by the driving port, the cursor takes a flare within reach
+    // Put on the map by the driver, the cursor takes a flare within reach
     // of the point.
     let flare = match ray {
         Some(_) => None,
@@ -313,7 +313,7 @@ pub(crate) fn focus(
                     .is_some_and(|o| o.distance(point) == 0.0)
         })
     };
-    // Nor can it point at a banner: a regiment's centre, where the driving port
+    // Nor can it point at a banner: a regiment's centre, where the driver
     // lists it, stands in for one.
     let unit = unit.or_else(|| {
         ray.is_none().then(|| {

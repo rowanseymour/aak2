@@ -209,7 +209,7 @@ pub fn tell(
 }
 
 /// Why each of the grid's buttons that can't do anything now can't, as
-/// its tooltip says; for the driving port, which says it beside their names.
+/// its tooltip says; for the driver, which says it beside their names.
 pub(crate) fn whys(world: &mut World) -> [Option<String>; super::SLOTS] {
     use bevy::ecs::system::RunSystemOnce;
     world.run_system_once(dimmed).unwrap_or_default()

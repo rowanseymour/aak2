@@ -272,7 +272,7 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
 }
 
 /// Adds an answer saying `words` to a question, called `id` for the
-/// driving port: giving it runs `then`, and takes the question down.
+/// driver: giving it runs `then`, and takes the question down.
 pub fn offer<M>(
     commands: &mut Commands,
     asked: Asked,

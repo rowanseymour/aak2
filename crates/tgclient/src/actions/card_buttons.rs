@@ -128,7 +128,7 @@ pub fn hold_card_button(
 
 /// Forgets a press once the mouse buttons are let go, wherever, so one
 /// that came to nothing doesn't hold back the next activation, such as
-/// the driving port's.
+/// the driver's.
 pub fn let_go_card_buttons(
     mouse: Res<ButtonInput<MouseButton>>,
     held: Query<Entity, With<NotLeft>>,

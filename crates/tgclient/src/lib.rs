@@ -289,8 +289,8 @@ pub(crate) struct Nickname(pub(crate) String);
 #[derive(Resource, Clone, Copy, PartialEq, Default)]
 pub(crate) struct NicknameSet(pub(crate) bool);
 
-/// Whether the hotkeys for developing the game, and the driving
-/// port's cheats, may run, as asked on the command line.
+/// Whether the hotkeys for developing the game, and the driver's cheats,
+/// may run, as asked on the command line.
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
 
@@ -470,7 +470,6 @@ pub fn run(program: Program) -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let Some(Options {
         side,
-        drive,
         mcp: mcp_asked,
         screenshot,
         shot_after,
@@ -498,20 +497,16 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let remote = (drive.is_some() || mcp_asked.is_some()).then(drive::Remote::new);
-    if let Some(remote) = &remote {
-        let served = drive
-            .map(|port| remote.listen(port))
-            .transpose()
-            .and_then(|_| {
-                let game = || drive::Game::new(program.name, remote);
-                match mcp_asked {
-                    Some(cli::Mcp::Stdio) => mcp::serve_stdio(game()),
-                    Some(cli::Mcp::Http(port)) => _ = mcp::serve_http(port, game())?,
-                    None => {}
-                }
+    let remote = mcp_asked.map(|_| drive::Remote::new());
+    if let (Some(remote), Some(asked)) = (&remote, mcp_asked) {
+        let game = drive::Game::new(program.name, remote);
+        let served = match asked {
+            cli::Mcp::Stdio => {
+                mcp::serve_stdio(game);
                 Ok(())
-            });
+            }
+            cli::Mcp::Http(port) => mcp::serve_http(port, game).map(|_| ()),
+        };
         if let Err(e) = served {
             eprintln!("{}: {e}", program.name);
             return ExitCode::FAILURE;
@@ -633,10 +628,10 @@ pub fn run(program: Program) -> ExitCode {
             // match catches the same moment however fast the machine draws.
             true => _ = app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame)),
             // Nothing else holds a run without a window to the speed one is
-            // drawn at, and so the match to the speed it's played at. The
-            // driving port's work cuts the wait short, as the match's time keeps
-            // to the clock whatever the frames take, so a script driving it
-            // isn't held a frame for each line.
+            // drawn at, and so the match to the speed it's played at. A
+            // request cuts the wait short, as the match's time keeps to the
+            // clock whatever the frames take, so a script driving it isn't
+            // held a frame for each request.
             false => {
                 _ = app.add_systems(
                     Last,
