@@ -29,7 +29,7 @@ GAMES = HERE
 GAME_TIME = 3600
 TURNS = 400
 # The game's tools a playtester plays with, passed on as the game serves them.
-FORWARDED = ("turn", "look")
+FORWARDED = ("turn",)
 # Game seconds before the start's screenshot, once a match has faded in.
 FADED_IN = 5
 # How much of a call's answer report.md quotes.
@@ -91,8 +91,8 @@ TOOLS = {
 
 def forwarded(listed):
     """The game's tools a playtester is given, as an MCP client lists them:
-    without what they answer with as data, since what it reads is their
-    text."""
+    without the schema of their structured answers, since this server
+    answers with their JSON as text alone."""
     tools = []
     for listed_tool in listed:
         if listed_tool["name"] in FORWARDED:
@@ -125,7 +125,7 @@ class Run:
 
     def call(self, name, args):
         """Calls a tool by name, answering with what it found, logged: the
-        game's as its text, the run's own as data."""
+        all as data."""
         args = dict(args or {})
         if name == "start":
             return self.start(**args)
@@ -170,15 +170,12 @@ class Run:
                 self._close_log()
 
     def _forward(self, name, args, entry):
-        """Calls a game's tool, answering with its text, and with how the
-        run ended if it did."""
+        """Calls a game's tool, answering with what it answered, and with
+        how the run ended if it did."""
         result = self.match.mcp.call(name, args)
-        said = text(result)
-        entry["text"] = said
-        entry["answer"] = result.get("structuredContent")
+        answer = entry["answer"] = result.get("structuredContent")
         if result.get("isError"):
-            refused = (entry["answer"] or {}).get("refused")
-            raise play.Failed(said, refused)
+            raise play.Failed(text(result), (answer or {}).get("refused"))
         self._count_refusals(entry["answer"])
         if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
             self._shot("start.png", "The start", must=False)
@@ -186,9 +183,8 @@ class Run:
             self.match.check()
         except play.Ended as e:
             entry["ended"] = e.how
-            ended = self._finish(e.how)
-            return f"{said}\nended: {json.dumps(ended)}"
-        return said
+            return {**answer, **self._finish(e.how)}
+        return answer
 
     def _count_refusals(self, answer):
         """Counts a turn's refused orders among the requests that failed."""
@@ -225,8 +221,8 @@ class Run:
                                  args=["--perf", str(self.dir / "perf.jsonl")])
         notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
                  if f.exists()]
-        seen = text(self.match.mcp.call("look", {}))
-        return f"run {self.dir}\n\n{''.join(notes) or 'No notes yet.'}\n\n{seen}"
+        return {"run": str(self.dir), "notes": "".join(notes) or "No notes yet.",
+                "look": self.match.look()}
 
     def _seen(self):
         """What the player sees now, as data."""
@@ -429,7 +425,7 @@ def written(report):
         if found.get("screenshot"):
             lines += [f"![Finding {n}]({found['screenshot']})", ""]
         for call in found["calls"]:
-            how = call.get("error") or call.get("text") or json.dumps(call.get("answer"))
+            how = call.get("error") or json.dumps(call.get("answer"))
             # report.json keeps a long answer, such as a look, whole.
             how = how if len(how) <= ANSWER_SHOWN else how[:ANSWER_SHOWN] + "…"
             lines += [f"- {call['tool']} {json.dumps(call['args'])}:", "", "  ```",

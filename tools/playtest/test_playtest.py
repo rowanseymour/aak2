@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import server  # noqa: E402
-from session import FORWARDED, TOOLS, Run, forwarded, play  # noqa: E402
+from session import TOOLS, Run, forwarded, play  # noqa: E402
 
 
 def thing(id, at, mine=False, moving=False):
@@ -26,9 +26,9 @@ def thing(id, at, mine=False, moving=False):
 
 # The game's tools as it lists them, cut down.
 LISTED = [
-    {"name": "turn", "description": "Plays a turn", "inputSchema": {"type": "object"}},
-    {"name": "look", "description": "What the screen shows", "inputSchema": {"type": "object"},
+    {"name": "turn", "description": "Plays a turn", "inputSchema": {"type": "object"},
      "outputSchema": {"type": "object"}},
+    {"name": "look", "description": "What the screen shows", "inputSchema": {"type": "object"}},
     {"name": "press", "description": "Presses a button", "inputSchema": {"type": "object"}},
 ]
 
@@ -48,11 +48,9 @@ class Mcp:
             self.match.wait(arguments.get("at_most", 60))
             orders = [{"order": "move", "refused": {"error": "dimmed"}}] * len(
                 arguments.get("orders", []))
-            return {"content": [{"type": "text", "text": f"time {self.match.time:.1f}"}],
-                    "structuredContent": {"orders": orders}}
-        if tool == "look":
-            return {"content": [{"type": "text", "text": "time 0.0 paused"}],
-                    "structuredContent": {"ok": self.match.look()}}
+            turned = {"orders": orders, "look": {"time": self.match.time}}
+            return {"content": [{"type": "text", "text": json.dumps(turned)}],
+                    "structuredContent": turned}
         raise AssertionError(tool)
 
     def ask(self, request, **fields):
@@ -109,12 +107,12 @@ class Match:
 
 
 class Tools(unittest.TestCase):
-    def test_the_game_s_turn_and_look_are_passed_on_beside_the_runs_own(self):
+    def test_the_game_s_turn_is_passed_on_beside_the_runs_own(self):
         run = Run(runs=tempfile.mkdtemp(), opener=Match, lister=lambda: LISTED)
         names = [t["name"] for t in run.tools()]
-        self.assertEqual(names, [*FORWARDED, *TOOLS])
-        look = forwarded(LISTED)[1]
-        self.assertEqual(look, {k: v for k, v in LISTED[1].items() if k != "outputSchema"})
+        self.assertEqual(names, ["turn", *TOOLS])
+        turn, = forwarded(LISTED)
+        self.assertEqual(turn, {k: v for k, v in LISTED[0].items() if k != "outputSchema"})
         for t in TOOLS.values():
             self.assertFalse(t["inputSchema"]["additionalProperties"])
             json.dumps(t)
@@ -149,33 +147,33 @@ class Runs(unittest.TestCase):
 
     def test_a_turn_is_passed_on_and_logged_with_its_why_and_the_hash(self):
         started = self.run.start("tutorial01")
-        self.assertIn("time 0.0 paused", started)
-        said = self.run.call("turn", {"orders": [{"order": "move"}], "at_most": 2,
-                                      "why": "to see what it can do"})
-        self.assertEqual(said, "time 2.0")
+        self.assertEqual(len(started["look"]["things"]), 2)
+        turned = self.run.call("turn", {"orders": [{"order": "move"}], "at_most": 2,
+                                        "why": "to see what it can do"})
+        self.assertEqual(turned["look"], {"time": 2.0})
         with self.assertRaises(play.Failed):
             self.run.call("turn", {"orders": ["refuse"]})
         entries = self.logged()
         self.assertEqual(entries[0]["start"]["map"], "tutorial01")
         turn, refused = entries[1], entries[2]
         self.assertEqual(turn["args"]["why"], "to see what it can do")
-        self.assertEqual(turn["text"], "time 2.0")
+        self.assertEqual(turn["answer"]["look"], {"time": 2.0})
         self.assertEqual(turn["record"]["hash"], f"{32:016x}")
         self.assertEqual(refused["refused"], {"error": "bad_request", "why": "no such order"})
         self.assertEqual(self.run.failed, 2, "the refused order and the refused turn")
 
     def test_findings_keep_their_moment_and_go_into_the_report(self):
         self.run.start("tutorial01")
-        self.run.call("look", {})
+        self.run.call("turn", {"at_most": 0})
         self.run.call("turn", {"at_most": 1})
         self.run.call("report", {"finding": "the regiment's tooltip names no cost"})
         self.run.match.won = True
         ended = self.run.call("turn", {"at_most": 10})
-        self.assertIn('"won": true', ended)
+        self.assertTrue(ended["ended"]["won"])
         self.assertIs(self.run.match.closed, False)
         report = json.loads((self.run.dir / "report.json").read_text())
         found, = report["findings"]
-        self.assertEqual([c["tool"] for c in found["calls"]], ["look", "turn"])
+        self.assertEqual([c["tool"] for c in found["calls"]], ["turn", "turn"])
         self.assertEqual(found["screenshot"], "finding-1.png")
         self.assertTrue((self.run.dir / "ended.png").exists())
         written = (self.run.dir / "report.md").read_text()
@@ -185,13 +183,13 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.logged()[-1]["ended"]["won"], True)
         self.assertTrue((self.run.dir / "match.film").exists())
         with self.assertRaises(play.Failed):
-            self.run.call("look", {})
+            self.run.call("turn", {})
 
     def test_a_run_ends_unwon_once_its_turns_are_used(self):
         self.run.start("tutorial01", turns=2)
-        self.run.call("look", {})
-        self.run.call("look", {})
-        ended = self.run.call("look", {})
+        self.run.call("turn", {"at_most": 0})
+        self.run.call("turn", {"at_most": 0})
+        ended = self.run.call("turn", {"at_most": 0})
         self.assertEqual(ended["ended"]["outcome"], "out of turns: 2")
         self.assertFalse(ended["ended"]["won"])
         self.assertIs(self.run.match.closed, True)
@@ -228,7 +226,7 @@ class Runs(unittest.TestCase):
         self.run.call("note", {"line": "the Corps HQ is north of the start"})
         self.run.call("end", {})
         started = self.run.start("tutorial01")
-        self.assertIn("north of the start", started)
+        self.assertIn("north of the start", started["notes"])
         self.run.call("end", {})
         self.assertEqual(self.run.dir.parent, Path(self.dir) / "aa" / "tutorial01")
         rows = (self.run.dir.parent / "history.md").read_text().splitlines()
@@ -256,7 +254,7 @@ class Runs(unittest.TestCase):
         (self.games / "aa" / "notes.md").write_text("Playing AA\n")
         (self.games / "aa" / "tutorial01" / "notes.md").write_text("Playing tutorial01\n")
         started = self.run.start("tutorial01")
-        self.assertIn("Playing AA\nPlaying tutorial01", started)
+        self.assertIn("Playing AA\nPlaying tutorial01", started["notes"])
 
 
 class Server(unittest.TestCase):
@@ -282,7 +280,7 @@ class Server(unittest.TestCase):
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-             "params": {"name": "look", "arguments": {}}},
+             "params": {"name": "turn", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
         ]
         out = io.StringIO()

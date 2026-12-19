@@ -86,28 +86,19 @@ watches the match play.
 
 ### The reply
 
-The reply is the next [`look`](#look), with the orders' results and why play stopped in front,
-so a turn never needs a look of its own to start from. It comes twice in one MCP result: as
-lines of text for a model, which costs far fewer tokens than the same in JSON, and as data for
-scripts. For example:
+The reply is JSON: each order's result, why play stopped, what the screen has said, and the
+whole of the next [`look`](#look), so a turn never needs a look of its own and each reply
+stands on its own. For example, cut down:
 
+```json
+{"orders": [{"order": "move", "ok": [13399]},
+            {"order": "recruit", "refused": {"error": "dimmed", "why": "Need 150"}}],
+ "played": {"from": 10.3, "to": 28.1, "stopped": [{"why": "attacked", "thing": 13402}]},
+ "look": {"time": 28.1, "paused": true,
+          "things": [{"section": "mine", "template": "usa_rifle", "id": 13402,
+                      "at": [44, 152], "units": 5, "health": 0.62, "moving": false}]},
+ "heard": [{"event": "objective", "at": 22.5, "name": "take_bunker", "standing": "active"}]}
 ```
-1 ok move: 13399
-2 refused recruit: dimmed: Need 150 {"button":"action.recruit.usa-truck-supply"}
-played 10.3 to 28.1, stopped: attacked 13402
-said 22.5 objective take_bunker active: Take the bunker
-time 28.1 paused
-money 80, money +10 a minute
-buttons unchanged, 12
-mine organization usa_rifle 13402 at 44 152, 5 units, health 62%
-mine organization usa_truck_supply 13399 at 60 380, 1 units, health 100%, moving
-seen organization ger_inf 1501 of kingdom 2 at 44 150, 3 units, health 100%, enemy
-gone 13403
-unchanged 14 others
-```
-
-- The player's own things come in full every turn, a line each, so ids survive the session
-  compacting a long match. Others' things, and the buttons, come only as they change.
 - What the map places has the same id in every run, and what's made in play is known by the id
   a reply gives it, in the message that it's out or among the player's things.
 
@@ -233,7 +224,7 @@ turn → reply → model → turn → …
   map, and the session judges what it leaves. So the playtester can be a cheaper model than
   the judge, to see how well each plays a map from its notes.
 - **Tools**: few, since each costs schema to read and is one more to choose among: the
-  game's `turn` and `look` in full, and the run's `start`, `screenshot`, `note`, `report` for
+  game's `turn`, and the run's `start`, `screenshot`, `note`, `report` for
   findings and `end`. Orders are kinds of order in `turn`, not tools of their own. Each turn takes one `why`, for the run's
   log, and each order may take its own. Pure runs offer no cheats.
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
@@ -246,8 +237,8 @@ turn → reply → model → turn → …
 - **Time**: to start with, the match is paused while the model thinks, and each turn plays it
   on until something needs the model. Pausing is a crutch, and the aim
   is to drop it and play in real time, as a person does (a later step).
-- **Context**: each reply leaves out others' things that haven't changed since the one
-  before, so old replies cost little, and the session compacts a long mission.
+- **Context**: each reply is whole rather than what's changed, so none depends on one the
+  session has compacted away. Cutting what it costs can come later.
 - **Limits**: a run ends unwon once it's used the game time or the tool calls it was started
   with, so a model that's lost can't spend without end.
 - **Interface**: a run plays under ours or the original, and a map is played under both.
@@ -315,8 +306,8 @@ Each step is one pull request, in this order. The first five are useful without 
    and the playtester's tools go down to the few above.
 8. **Play on until something needs the player**, checked in the game each tick, with what
    stopped it in the reply, rather than waits a client polls.
-9. **Reply in text** for a model, beside the data, with the player's own things in full each
-   turn.
+9. **Reply whole**, as JSON, with all the screen shows each turn, and `turn` with no time to
+   play as the playtester's look.
 10. **The minimap as text**, from what the player's minimap shows, so a model can place things
    by what's there beyond the things it's told of.
 11. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
