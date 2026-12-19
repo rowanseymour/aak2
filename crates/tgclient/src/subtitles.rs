@@ -395,7 +395,7 @@ fn start(
     }
     let at = sim.as_ref().map_or(0.0, |s| s.0.time);
     if !crate::curtains::interface_up(sim, fixed) {
-        // What the message log doesn't post, the driving port hears here.
+        // What the message log doesn't post, the driver hears here.
         crate::drive::subtitle(&mut said, at, &text);
     } else if log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs()) {
         log.sound(&time, &mut sounds);

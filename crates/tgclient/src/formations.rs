@@ -74,7 +74,7 @@ pub fn on_press(
 }
 
 /// Asks for a formation button's formation when it's activated other than
-/// by the pointer it was pressed with, such as by the driving port.
+/// by the pointer it was pressed with, such as by the driver.
 pub fn on_activate(
     activate: On<bevy::ui_widgets::Activate>,
     buttons: Query<(&FormationButton, Has<Held>)>,

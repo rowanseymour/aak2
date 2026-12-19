@@ -522,7 +522,7 @@ fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entit
     (root, field)
 }
 
-/// What a save in the list is called, for the driving port.
+/// What a save in the list is called, for the driver.
 pub(crate) fn entry_id(save: &Listed) -> impl Bundle {
     called(format!("saves.entry.{}", ui::slug(&save.name)))
 }

@@ -106,7 +106,7 @@ cargo build --release
 cargo test
 ```
 
-Scripts and agents can play a match through its driving port with no window open: see
+Scripts and agents can play a match through its MCP tools with no window open: see
 [driving the game](docs/driving.md).
 
 For finding what's slow: the games and `tgserver` take `--perf <file>`, which keeps how

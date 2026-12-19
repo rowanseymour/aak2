@@ -133,7 +133,7 @@ pub(crate) fn grab(
 }
 
 /// Starts the speed-up over while the camera's controls are paused, such
-/// as by the driving port, so scrolling afterwards starts from its slowest.
+/// as by the driver, so scrolling afterwards starts from its slowest.
 pub(crate) fn pause(mut cameras: Query<&mut RtsCamera, With<Scripted>>) {
     for mut cam in &mut cameras {
         cam.scrolling = None;

@@ -1,8 +1,7 @@
 //! The game's [MCP](crate::mcp) tools: one for each [request](super::requests),
-//! taking its fields and answering as the driving port does, in turn with
-//! everything else asked. A result's structured content is the reply, as
-//! `ok` or, refused, `refused`, with `heard`: what the screen has said since
-//! the call before, as the port's lines between replies would have told it.
+//! taking its fields and answering in turn with everything else asked. A
+//! result's structured content is the reply, as `ok` or, refused, `refused`,
+//! with `heard`: what the screen has said since the call before.
 //! A screenshot comes back as a picture too.
 
 use std::path::PathBuf;

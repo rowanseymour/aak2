@@ -881,7 +881,7 @@ pub(crate) fn hint_said<'a>(
 
 /// The words of the hint that's said, as [`hint_said`] picks it: its part's
 /// name, if it has one, then its lines, with each resource's glyph as its
-/// id; for the driving port, which shows no glyphs or colours.
+/// id; for the driver, which shows no glyphs or colours.
 pub(crate) fn hinted_words(world: &mut World) -> Option<(Option<String>, Vec<String>)> {
     use bevy::ecs::system::RunSystemOnce;
     let words = |hints: Query<Hinting>, parents: Query<&ChildOf>, tooltips: Res<Tooltips>| {
@@ -901,7 +901,7 @@ pub(crate) fn hinted_words(world: &mut World) -> Option<(Option<String>, Vec<Str
 
 /// The lines of a [`tooltip`] box that's showing what no [`Hint`] says,
 /// such as an operation's: a line per text in it, or per row of texts
-/// laid side by side; for the driving port.
+/// laid side by side; for the driver.
 pub(crate) fn tooltip_words(world: &mut World) -> Option<Vec<String>> {
     let mut boxes = world.query_filtered::<(Entity, &Node, &InheritedVisibility), (
         With<TooltipBox>,

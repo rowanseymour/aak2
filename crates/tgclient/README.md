@@ -13,7 +13,7 @@ its name and what its main menu stands over. Everything else comes from the
 game's data.
 
 Run a game's program without arguments for the options, such as taking
-requests of what a player does on a port, as
+requests of what a player does as MCP tools, as
 [driving the game](../../docs/driving.md) says.
 
 It has the same system requirements on Linux as [`tgeditor`](../tgeditor).

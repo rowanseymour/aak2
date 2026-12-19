@@ -17,7 +17,7 @@ use crate::{confirm, menu};
 use tgsim::Action;
 
 /// Whether the menu is up, and whether the match was already paused
-/// before it went up, as the driving port can leave it.
+/// before it went up, as the driver can leave it.
 #[derive(Resource, Default)]
 pub struct PauseMenu {
     open: bool,

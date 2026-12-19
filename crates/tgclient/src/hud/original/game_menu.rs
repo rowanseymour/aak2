@@ -93,7 +93,7 @@ fn slots(
         let mut button = laid::saying(commands, stage, (slot, at), id, entry.is_none(), said, kit);
         match entry {
             Some((pressed, _)) => _ = button.observe(drawn::presses(pressed)),
-            // Greyed, as ours are, it's nothing the driving port can press.
+            // Greyed, as ours are, it's nothing the driver can press.
             None => _ = button.remove::<ButtonId>(),
         }
     }

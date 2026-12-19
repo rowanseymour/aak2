@@ -1,4 +1,4 @@
-//! Working the interface without a mouse or keyboard, so the driving port
+//! Working the interface without a mouse or keyboard, so the driver
 //! can reach every screen.
 //!
 //! A button goes by its [`ButtonId`]. Clicking one activates it directly,
@@ -23,7 +23,7 @@ use crate::keys::Chord;
 use crate::ui::{ButtonId, Chosen, Covers, Hint};
 
 /// Why something a person would do to the interface can't be done, as a
-/// kind to tell refusals apart by and the reason, which the driving port
+/// kind to tell refusals apart by and the reason, which a reply
 /// sends as data.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -61,7 +61,7 @@ pub enum Refused {
     NotInMatch,
     /// It's done only in a match no other machine shares.
     Shared,
-    /// It's a cheat, which the driving port takes only with `--dev`: the
+    /// It's a cheat, which is taken only with `--dev`: the
     /// request, by name.
     Cheat { request: &'static str },
     /// The request itself is malformed.

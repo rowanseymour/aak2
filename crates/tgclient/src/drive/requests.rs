@@ -1,4 +1,4 @@
-//! What the driving port is asked, and what it answers: only what a person
+//! What a script driving the game asks, and what it's answered: only what a person
 //! playing has, so a script can't skip the interface or see through the
 //! fog by mistake, unless the game runs with `--dev`, when it also takes
 //! cheats for setting a scenario up, such as raising things anywhere.
@@ -10,8 +10,8 @@
 //!
 //! [`Request`] lists the requests, each named in snake case. What they
 //! answer with is data, such as a [`look::Look`], and a refusal is a
-//! [`Refused`]. What the screen
-//! says comes between replies, as [`look::Heard`] events, such as
+//! [`Refused`]. What the screen says is heard as [`look::Heard`] events,
+//! such as
 //! `{"event": "message", "at": 10.3, "kind": ..., "about": 13399, "text": ...}`.
 //!
 //! Requests run in turn, each answered once the screen has settled after

@@ -17,14 +17,14 @@ use super::interface::UiButton;
 use super::play::Resources;
 use super::{Remote, interface};
 
-/// Heard lines kept for the driving port, so a run that never serves one
+/// Heard lines kept for MCP clients, so a run that never serves one
 /// doesn't keep them all.
 const KEPT: usize = 500;
 
-/// What the screen has said, kept to send the driving port.
+/// What the screen has said, kept to send MCP clients.
 #[derive(Resource, Default)]
 pub(crate) struct Said {
-    /// Not yet sent the driving port.
+    /// Not yet sent.
     unsent: Vec<Heard>,
     /// The message log's next line not yet heard.
     next: u64,
@@ -80,7 +80,7 @@ pub(crate) struct Objective {
 impl Objective {}
 
 /// Hears the message log's new lines, as they're posted, and objectives
-/// as they come and change, and sends the driving port what's been heard.
+/// as they come and change, and sends MCP clients what's been heard.
 pub(crate) fn hear(
     mut said: ResMut<Said>,
     log: Option<Res<MessageLog>>,

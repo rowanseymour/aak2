@@ -693,7 +693,7 @@ impl Switched for ObjectNames {
     }
 }
 
-/// Puts a checkbox switching `T` in `parent`, called `id` for the driving port to press it by.
+/// Puts a checkbox switching `T` in `parent`, called `id` for the driver to press it by.
 fn switch_button<T: Switched>(
     commands: &mut Commands,
     options: &Options,

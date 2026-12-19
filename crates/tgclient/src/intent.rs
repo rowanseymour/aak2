@@ -1,6 +1,6 @@
 //! What the player asks the interface for, by the names the game's hotkey
 //! files give it: a command such as `ActorCommand move`, or a widget
-//! pressed, such as `ActionButtonsButton_3`. Keys, widgets and the driving port
+//! pressed, such as `ActionButtonsButton_3`. Keys, widgets and the driver
 //! all send an [`Intent`], so what it asks for is done the same way
 //! whichever sent it, and either interface's widgets can send it.
 

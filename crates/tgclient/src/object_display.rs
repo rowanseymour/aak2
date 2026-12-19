@@ -268,7 +268,7 @@ pub(crate) fn show_alone(
 }
 
 /// Whether a button's activation now is the left mouse button's, or
-/// the driving port's or a key's: a button activates on any mouse button, and
+/// the driver's or a key's: a button activates on any mouse button, and
 /// the display's act on the left alone.
 fn left(mouse: &ButtonInput<MouseButton>) -> bool {
     !mouse.any_just_released([MouseButton::Right, MouseButton::Middle])
