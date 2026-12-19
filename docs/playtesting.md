@@ -108,10 +108,15 @@ money 80 (+10 a minute)
 - What the map places has the same id in every run, and what's made in play is known by the id
   a reply gives it, in the message that it's out or among the player's things.
 
-### `tools/play.py`
+### Who talks to it
 
-`tools/play.py` is a thin client of the game's MCP, as a Python module and as lines of JSON on
-stdin and stdout, for scripts. It starts a map with no window, plays it turn by turn until the
+A model plays through the game's own tools, by way of the playtest server (section 3), which
+passes them on as the game serves them. A script plays through
+`tools/play.py`, a thin client of the game's MCP, as a Python module and as lines of JSON on
+stdin and stdout. Neither has orders of its own, so a new order in the game reaches both
+with no change to either.
+
+`tools/play.py` starts a map with no window, plays it turn by turn until the
 match ends, then quits and says how it ended: when the match is over, when the game time set
 for the map runs out, on a crash, or once a unit is stuck, which it tells from what the game
 shows alone unless the game takes cheats. A run that doesn't end with the player winning leaves
@@ -213,13 +218,19 @@ turn → reply → model → turn → …
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,
   with someone watching and steering it or with no one watching. The session plays through an
-  MCP server, [`tools/playtest/server.py`](../tools/playtest/server.py). The `/playtest`
+  MCP server, [`tools/playtest/server.py`](../tools/playtest/server.py), rather than the
+  game's own: Claude Code starts a session's servers once, when it starts, while each run
+  needs a game of its own, built from the session's code as it stands. The server builds and
+  starts that game, passes on the game's tools and replies as they are, and adds only what's
+  the run's rather than a player's: starting and ending it, its notes, findings and limits,
+  and the log of each call with its `why`. Keeping those out of the game keeps the engine
+  free of playtesting. The `/playtest`
   skill splits a run in two: a [`playtester`](../.claude/agents/playtester.md) agent plays the
   map, and the session judges what it leaves. So the playtester can be a cheaper model than
   the judge, to see how well each plays a map from its notes.
-- **Tools**: few, since each costs schema to read and is one more to choose among: `start`,
-  `turn`, `look` in full, `screenshot`, `note`, `report` for findings and `end`. Orders are
-  kinds of order in `turn`, not tools of their own. Each turn takes one `why`, for the run's
+- **Tools**: few, since each costs schema to read and is one more to choose among: the
+  game's `turn` and `look` in full, and the run's `start`, `screenshot`, `note`, `report` for
+  findings and `end`. Orders are kinds of order in `turn`, not tools of their own. Each turn takes one `why`, for the run's
   log, and each order may take its own. Pure runs offer no cheats.
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
   enough to reach the parts of a map worth testing. What the templates on the map are called,
@@ -272,7 +283,7 @@ it. The run's folder has:
   that's over goes on to, which shows how its objectives came out, and whatever the model asked
   for with `screenshot`.
 - `match.film`, the match as a film that `tgserver` can show.
-- For a run that didn't pass, the save and game log `tools/play.py` leaves.
+- For a run that didn't pass, a save and the game's log.
 
 `python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
@@ -295,8 +306,9 @@ Each step is one pull request, in this order. The first five are useful without 
 6. **Add the model**: the MCP server and `/playtest` skill, tooltips in `look`, the notes,
    `report`, the run's report and its log. The first targets are AA's tutorials.
 7. **Play a turn in one call**: `turn`, and the orders in the game, each also a tool of its
-   own. `tools/play.py` and the playtest server shrink to a thin client of it and the run's
-   bookkeeping, dropping their own orders, and the playtester's tools to the few above.
+   own. The playtest server passes the game's tools on as they are, keeping only the run's
+   own, and `tools/play.py` becomes a thin client for scripts; both drop their own orders,
+   and the playtester's tools go down to the few above.
 8. **Play on until something needs the player**, checked in the game each tick, with what
    stopped it in the reply, rather than waits a client polls.
 9. **Reply in text** for a model, beside the data, with the player's own things in full each
