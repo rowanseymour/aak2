@@ -14,7 +14,6 @@ mod mcp;
 mod play;
 mod remote;
 mod requests;
-mod text;
 mod turn;
 mod wake;
 mod watch;

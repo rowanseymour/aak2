@@ -3,8 +3,8 @@
 //! with everything else asked, and `turn`, which gives orders, plays on and
 //! looks in one. A result's structured content is the reply, as `ok` or,
 //! refused, `refused`, with `heard`: what the screen has said since the
-//! call before. A look and a turn come as [text](super::text) too, for a
-//! model to read, and a screenshot as a picture.
+//! call before. The same comes as JSON text for a client that reads only
+//! that, and a screenshot as a picture too.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::remote::Asked;
 use super::requests::{Request, answer_schema};
 use super::turn::{Asks, Order, Player, Turn};
-use super::{Remote, look, text};
+use super::{Remote, look};
 use crate::mcp::{Tools, schema, variants};
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
@@ -34,8 +34,7 @@ const TURN: &str = "Plays a turn: gives the orders in turn, then plays the match
     to (something said, one of yours attacked, lost, come out or stopped, an enemy's thing \
     first in sight), or with `until` only for what it names, and in any case once the match is \
     over or `at_most` game seconds are gone. With no orders it's a wait; with `at_most` 0 it \
-    plays no time. Your own things are listed every time; others' and the buttons only as they \
-    change.";
+    plays no time, which makes it a look.";
 
 pub(crate) struct Game {
     name: String,
@@ -45,8 +44,6 @@ pub(crate) struct Game {
     /// Screenshots taken to no file of the client's, numbering the files
     /// they're kept in meanwhile.
     shots: AtomicU32,
-    /// What the last turn showed as text.
-    shown: Mutex<text::Shown>,
 }
 
 impl Game {
@@ -59,7 +56,6 @@ impl Game {
             asking,
             heard: Mutex::new(heard),
             shots: AtomicU32::new(0),
-            shown: Mutex::new(text::Shown::default()),
         })
     }
 
@@ -99,9 +95,7 @@ impl Game {
         }
         let structured = json!({"orders": orders, "played": played,
                                 "look": seen.unwrap_or(Value::Null), "heard": self.heard()});
-        let mut shown = self.shown.lock().expect("not poisoned");
-        let lines = text::turn(&structured, &mut shown);
-        let mut called = CallToolResult::success(vec![ContentBlock::text(lines.join("\n"))]);
+        let mut called = CallToolResult::success(vec![ContentBlock::text(structured.to_string())]);
         called.structured_content = Some(structured);
         called
     }
@@ -216,7 +210,6 @@ impl Tools for Game {
                 ),
             };
         }
-        let looking = tool == "look";
         let shot = tool == "screenshot";
         let kept = arguments
             .get("file")
@@ -237,20 +230,11 @@ impl Tools for Game {
         };
         let heard = self.heard();
         let failed = replied.get("error").is_some();
-        let words = match (looking, failed) {
-            // In full, leaving what the next turn leaves out to the last turn.
-            (true, false) => {
-                let mut shown = text::Shown::default();
-                Some(text::look(&replied["ok"], &heard, &mut shown, true).join("\n"))
-            }
-            _ => None,
-        };
         let structured = match failed {
             true => json!({"refused": replied, "heard": heard}),
             false => json!({"ok": replied["ok"].take(), "heard": heard}),
         };
-        let words = words.unwrap_or_else(|| structured.to_string());
-        let mut content = vec![ContentBlock::text(words)];
+        let mut content = vec![ContentBlock::text(structured.to_string())];
         if let Some(file) = &file {
             if let (false, Ok(png)) = (failed, std::fs::read(file)) {
                 let png = base64::engine::general_purpose::STANDARD.encode(png);
