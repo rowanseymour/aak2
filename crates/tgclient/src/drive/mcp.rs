@@ -1,8 +1,10 @@
-//! The game's [MCP](crate::mcp) tools: one for each [request](super::requests),
-//! taking its fields and answering in turn with everything else asked. A
-//! result's structured content is the reply, as `ok` or, refused, `refused`,
-//! with `heard`: what the screen has said since the call before.
-//! A screenshot comes back as a picture too.
+//! The game's [MCP](crate::mcp) tools: one for each [request](super::requests)
+//! and each [order](super::turn), taking its fields and answering in turn
+//! with everything else asked, and `turn`, which gives orders, plays on and
+//! looks in one. A result's structured content is the reply, as `ok` or,
+//! refused, `refused`, with `heard`: what the screen has said since the
+//! call before. A look and a turn come as [text](super::text) too, for a
+//! model to read, and a screenshot as a picture.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -15,13 +17,25 @@ use serde_json::{Value, json};
 
 use super::remote::Asked;
 use super::requests::{Request, answer_schema};
-use super::{Remote, look};
+use super::turn::{Asks, Order, Player, Turn};
+use super::{Remote, look, text};
 use crate::mcp::{Tools, schema, variants};
 
-const INSTRUCTIONS: &str = "Plays a match as a person playing would: press buttons, click \
-    the map, press keys and look at the screen. `look` says what the screen shows, with the ids \
-    of what can be clicked. Each result also says what the screen has said since the call \
-    before. Cheats are refused unless the game runs with --dev.";
+const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
+    play: it gives a list of orders, plays the match on until something needs you, and says \
+    what the screen shows then. `look` says what the screen shows, with the ids of what can be \
+    clicked. The other tools are single orders and the presses, clicks and keys they're made \
+    of. Each result also says what the screen has said since the call before. Cheats are \
+    refused unless the game runs with --dev.";
+
+const TURN: &str = "Plays a turn: gives the orders in turn, then plays the match on until \
+    something needs you, and answers with each order's result, why play stopped and what the \
+    screen shows then. A refused order doesn't stop the rest. Play stops for what you'd turn \
+    to (something said, one of yours attacked, lost, come out or stopped, an enemy's thing \
+    first in sight), or with `until` only for what it names, and in any case once the match is \
+    over or `at_most` game seconds are gone. With no orders it's a wait; with `at_most` 0 it \
+    plays no time. Your own things are listed every time; others' and the buttons only as they \
+    change.";
 
 pub(crate) struct Game {
     name: String,
@@ -31,6 +45,8 @@ pub(crate) struct Game {
     /// Screenshots taken to no file of the client's, numbering the files
     /// they're kept in meanwhile.
     shots: AtomicU32,
+    /// What the last turn showed as text.
+    shown: Mutex<text::Shown>,
 }
 
 impl Game {
@@ -43,25 +59,113 @@ impl Game {
             asking,
             heard: Mutex::new(heard),
             shots: AtomicU32::new(0),
+            shown: Mutex::new(text::Shown::default()),
         })
     }
 
+    /// What the screen has said since it was last asked.
+    fn heard(&self) -> Vec<Value> {
+        let heard = self.heard.lock().expect("not poisoned");
+        (heard.try_iter())
+            .filter_map(|line| serde_json::from_str(&line).ok())
+            .collect()
+    }
+
+    /// Plays a turn, as [`TURN`] says.
+    fn turn(&self, arguments: JsonObject) -> CallToolResult {
+        let turn = match Turn::read(Value::Object(arguments)) {
+            Ok(turn) => turn,
+            Err(refused) => return refused_with(refused, self.heard()),
+        };
+        let player = Player { game: self };
+        let orders: Vec<Value> = (turn.orders.iter())
+            .map(|order| match player.give(order) {
+                Ok(ok) => json!({"order": order.name(), "ok": ok}),
+                Err(refused) => json!({"order": order.name(), "refused": refused}),
+            })
+            .collect();
+        let played = match turn.at_most > 0.0 {
+            true => {
+                let asked = json!({"request": "play_on", "at_most": turn.at_most,
+                                   "until": turn.until});
+                self.ask(asked)
+                    .unwrap_or_else(|refused| json!({"refused": refused}))
+            }
+            false => Value::Null,
+        };
+        let seen = self.ask(json!({"request": "look"}));
+        if seen.as_ref().is_err_and(|e| e["error"] == "ended") {
+            return CallToolResult::error(vec![ContentBlock::text("the game has ended")]);
+        }
+        let structured = json!({"orders": orders, "played": played,
+                                "look": seen.unwrap_or(Value::Null), "heard": self.heard()});
+        let mut shown = self.shown.lock().expect("not poisoned");
+        let lines = text::turn(&structured, &mut shown);
+        let mut called = CallToolResult::success(vec![ContentBlock::text(lines.join("\n"))]);
+        called.structured_content = Some(structured);
+        called
+    }
+
+    /// Gives one order, as a turn would without playing on.
+    fn order(&self, order: Order) -> CallToolResult {
+        let given = Player { game: self }.give(&order);
+        let heard = self.heard();
+        match given {
+            Ok(ok) => {
+                let structured = json!({"ok": ok, "heard": heard});
+                let mut called =
+                    CallToolResult::success(vec![ContentBlock::text(structured.to_string())]);
+                called.structured_content = Some(structured);
+                called
+            }
+            Err(refused) => refused_with(refused, heard),
+        }
+    }
+}
+
+fn refused_with(refused: Value, heard: Vec<Value>) -> CallToolResult {
+    let structured = json!({"refused": refused, "heard": heard});
+    let mut called = CallToolResult::error(vec![ContentBlock::text(structured.to_string())]);
+    called.structured_content = Some(structured);
+    called
+}
+
+impl Asks for Game {
+    fn ask(&self, request: Value) -> Result<Value, Value> {
+        let Some(mut replied) = self.asked(&request) else {
+            return Err(json!({"error": "ended"}));
+        };
+        match replied.get("error") {
+            Some(_) => Err(replied),
+            None => Ok(replied["ok"].take()),
+        }
+    }
+}
+
+impl Game {
     /// What the game replies to `request`, if it's still running.
-    fn ask(&self, request: &Value) -> Option<Value> {
+    fn asked(&self, request: &Value) -> Option<Value> {
         let (out, reply) = channel();
         self.asking.send((request.to_string(), out)).ok()?;
         serde_json::from_str(&reply.recv().ok()?).ok()
     }
 }
 
-fn tools() -> Vec<Tool> {
+/// The names of the requests, which an order of the same name, such as
+/// `press`, doesn't take as a tool of its own.
+fn requests() -> Vec<String> {
+    let requests = variants::<Request>("request").into_iter();
+    requests.map(|t| t.name.to_string()).collect()
+}
+
+pub(crate) fn tools() -> Vec<Tool> {
     let heard = Value::Object(schema::<Vec<look::Heard>>());
     let refused = json!({
         "type": "object",
         "description": "Why it was refused: its `error` is its kind, such as `dimmed`, \
             the rest says why.",
     });
-    (variants::<Request>("request").into_iter())
+    let tools = (variants::<Request>("request").into_iter())
         .map(|tool| {
             let output = json!({
                 "type": "object",
@@ -77,7 +181,12 @@ fn tools() -> Vec<Tool> {
             };
             tool.with_raw_output_schema(Arc::new(output))
         })
-        .collect()
+        .collect::<Vec<_>>();
+    let names = requests();
+    let orders = variants::<Order>("order").into_iter();
+    let orders = orders.filter(|t| !names.iter().any(|r| *r == t.name));
+    let turn = Tool::new("turn", TURN, schema::<Turn>());
+    [vec![turn], orders.collect(), tools].concat()
 }
 
 impl Tools for Game {
@@ -94,6 +203,20 @@ impl Tools for Game {
     }
 
     fn call(&self, tool: &str, mut arguments: JsonObject) -> CallToolResult {
+        if tool == "turn" {
+            return self.turn(arguments);
+        }
+        if !requests().iter().any(|r| r == tool) {
+            arguments.insert("order".into(), tool.into());
+            return match serde_json::from_value::<Order>(Value::Object(arguments)) {
+                Ok(order) => self.order(order),
+                Err(e) => refused_with(
+                    json!({"error": "bad_request", "why": e.to_string()}),
+                    self.heard(),
+                ),
+            };
+        }
+        let looking = tool == "look";
         let shot = tool == "screenshot";
         let kept = arguments
             .get("file")
@@ -109,19 +232,25 @@ impl Tools for Game {
             })
         });
         arguments.insert("request".into(), tool.into());
-        let Some(mut replied) = self.ask(&Value::Object(arguments)) else {
+        let Some(mut replied) = self.asked(&Value::Object(arguments)) else {
             return CallToolResult::error(vec![ContentBlock::text("the game has ended")]);
         };
-        let heard = self.heard.lock().expect("not poisoned");
-        let heard: Vec<Value> = (heard.try_iter())
-            .filter_map(|line| serde_json::from_str(&line).ok())
-            .collect();
+        let heard = self.heard();
         let failed = replied.get("error").is_some();
+        let words = match (looking, failed) {
+            // In full, leaving what the next turn leaves out to the last turn.
+            (true, false) => {
+                let mut shown = text::Shown::default();
+                Some(text::look(&replied["ok"], &heard, &mut shown, true).join("\n"))
+            }
+            _ => None,
+        };
         let structured = match failed {
             true => json!({"refused": replied, "heard": heard}),
             false => json!({"ok": replied["ok"].take(), "heard": heard}),
         };
-        let mut content = vec![ContentBlock::text(structured.to_string())];
+        let words = words.unwrap_or_else(|| structured.to_string());
+        let mut content = vec![ContentBlock::text(words)];
         if let Some(file) = &file {
             if let (false, Ok(png)) = (failed, std::fs::read(file)) {
                 let png = base64::engine::general_purpose::STANDARD.encode(png);
@@ -143,7 +272,7 @@ impl Tools for Game {
     /// once where that's refused, in a match another machine shares. Left
     /// unanswered, the game is already ending.
     fn closed(&self) {
-        let quit = self.ask(&json!({"request": "quit"}));
+        let quit = self.asked(&json!({"request": "quit"}));
         if quit.is_some_and(|q| q.get("error").is_some()) {
             std::process::exit(0);
         }
@@ -187,16 +316,27 @@ mod tests {
         let tools = tools();
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         for name in [
+            "turn",
+            "move",
+            "explain",
             "press",
             "click",
             "look",
             "advance",
+            "play_on",
             "screenshot",
             "create",
             "sun",
         ] {
             assert!(names.contains(&name), "{name}: {names:?}");
         }
+        assert_eq!(names.iter().filter(|n| **n == "press").count(), 1);
+        let turn = tools.iter().find(|t| t.name == "turn").unwrap();
+        let orders = &turn.input_schema["properties"]["orders"]["items"];
+        assert!(
+            orders["oneOf"].as_array().is_some_and(|o| o.len() > 10),
+            "{orders}"
+        );
         let press = tools.iter().find(|t| t.name == "press").unwrap();
         let input = Value::Object((*press.input_schema).clone());
         assert_eq!(input["required"], json!(["button"]));

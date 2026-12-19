@@ -468,6 +468,11 @@ fn random_map(
 /// Plays the game `program` is of, as its command line asks.
 pub fn run(program: Program) -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--mcp-tools") {
+        let tools = serde_json::to_string(&drive::tools()).expect("tools serialize");
+        println!("{tools}");
+        return ExitCode::SUCCESS;
+    }
     let Some(Options {
         side,
         mcp: mcp_asked,

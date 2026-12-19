@@ -40,7 +40,7 @@ def screens(match):
 
     seen = {"start": listed()}
     match.move([regiment], [corps["x"] + 25, corps["y"] + 25])
-    match.wait(until=f"still {regiment}")
+    match.wait(until=f"idle {regiment}")
     match.recruit("regiment_usa_hq_infantry", corps["id"])
     match.wait(until="exists regiment_usa_hq_infantry", seconds=300)
     division = next(t["id"] for t in mine() if t["template"] == "regiment_usa_hq_infantry")

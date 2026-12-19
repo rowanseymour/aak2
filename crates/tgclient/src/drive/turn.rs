@@ -1,0 +1,907 @@
+//! Orders, such as moving or recruiting, and a turn of them: what a person
+//! playing gives in a few presses, each made of ordinary
+//! [requests](super::requests) asked in turn, and reading only what `look`
+//! says, so an order can do nothing a player couldn't and meets the same
+//! refusals. They're asked from the MCP side, as a client would ask them,
+//! and some look between their steps, such as for the menu a press opens.
+//!
+//! A [`Turn`] gives its orders, plays the match on until something needs
+//! the player, then looks.
+
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::requests::{Held, Mouse};
+use super::wake;
+
+/// Game seconds played at a time while an order waits for what it did to
+/// show.
+const STEP: f32 = 0.5;
+/// The least `advance` is asked for, which plays at least a tick.
+const MIN_STEP: f32 = 0.1;
+/// Game seconds an order waits for what it did to show.
+const SHOWN_WITHIN: f32 = 5.0;
+/// Game seconds played after a click that changes what's selected, as a
+/// person takes at least that before their next click: a map's triggers
+/// see the selection only once a tick has passed.
+const CLICK_GAP: f32 = MIN_STEP;
+/// Where beside a place to click, in metres, when something stands on it:
+/// a ring around it, then a wider one.
+const RINGS: [f32; 2] = [3.0, 6.0];
+/// Real time waited between looks at a match playing in real time.
+const REAL_WAIT: Duration = Duration::from_millis(50);
+
+/// A thing by its id, or the player's first of a template.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(super) enum Thing {
+    Id(u32),
+    Template(String),
+}
+
+impl std::fmt::Display for Thing {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Thing::Id(id) => write!(f, "{id}"),
+            Thing::Template(t) => write!(f, "{t}"),
+        }
+    }
+}
+
+/// Where an order goes: a place `[x, y]` in metres, a thing, or
+/// `{"beside": thing}`, a clear place next to it.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(super) enum Place {
+    At([f32; 2]),
+    Beside { beside: Thing },
+    Thing(Thing),
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Place::At([x, y]) => write!(f, "{x} {y}"),
+            Place::Beside { beside } => write!(f, "beside {beside}"),
+            Place::Thing(thing) => write!(f, "{thing}"),
+        }
+    }
+}
+
+/// An order, by what it's named in its `order`.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "order", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Order {
+    /// Clicks the first thing and shift-clicks the rest, answering with the
+    /// ids selected.
+    Select { things: Vec<Thing> },
+    /// Selects things and right-clicks a place or thing, answering once
+    /// they're moving.
+    Move { things: Vec<Thing>, to: Place },
+    /// Selects things, presses Attack and clicks a place or thing,
+    /// answering once they're moving.
+    Attack { things: Vec<Thing>, target: Place },
+    /// Selects things and presses an order's action button by its command,
+    /// such as `guard` for `action.guard`, then clicks the target if given,
+    /// for a button that waits for one. Answers once the order shows: with
+    /// a target, once they're moving; without, once they've stopped,
+    /// started or gone, or the action buttons have changed.
+    #[serde(rename = "order")]
+    Action {
+        action: String,
+        things: Vec<Thing>,
+        #[serde(default)]
+        target: Option<Place>,
+    },
+    /// Has a building recruit a template from its menu, or deliver one to a
+    /// place, answering once it's paid for: a later look shows it out, with
+    /// its id.
+    Recruit {
+        template: String,
+        building: Thing,
+        #[serde(default)]
+        at: Option<Place>,
+    },
+    /// Has a builder put up a template at a place, answering with the
+    /// site's id once it's laid, or none while the builder goes to lay it.
+    Build {
+        template: String,
+        builder: Thing,
+        at: Place,
+    },
+    /// Has a building research a technology from its menu.
+    Research { technology: String, building: Thing },
+    /// Holds the pointer over each button, by its id, answering with what
+    /// its tooltip says, such as what it costs and what it's for.
+    Explain { buttons: Vec<String> },
+    /// Presses a button on screen by its id.
+    Press {
+        button: String,
+        #[serde(default)]
+        mouse: Mouse,
+    },
+    /// Clicks the map at a place or thing, or with `minimap` the minimap
+    /// where it draws one, which moves the view there, or gives the order
+    /// being aimed there. While aiming, such as where to unpack, a left
+    /// click is refused if it isn't taken.
+    Click {
+        at: Place,
+        #[serde(default)]
+        mouse: Mouse,
+        #[serde(default)]
+        held: Option<Held>,
+        #[serde(default)]
+        minimap: bool,
+    },
+    /// Presses a key as a hotkey file writes it, such as `esc`.
+    Key { key: String },
+    /// Points the camera at a place or thing, zoomed from 0, all the way
+    /// out, to 1, all the way in, and tilted a pitch in degrees down.
+    Camera {
+        #[serde(default)]
+        at: Option<Place>,
+        #[serde(default)]
+        zoom: Option<f32>,
+        #[serde(default)]
+        pitch: Option<f32>,
+    },
+    /// Hurries on the scripted scene playing, as Escape does.
+    SkipScene {},
+}
+
+impl Order {
+    /// Its name, as its `order` gives it.
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Order::Select { .. } => "select",
+            Order::Move { .. } => "move",
+            Order::Attack { .. } => "attack",
+            Order::Action { .. } => "order",
+            Order::Recruit { .. } => "recruit",
+            Order::Build { .. } => "build",
+            Order::Research { .. } => "research",
+            Order::Explain { .. } => "explain",
+            Order::Press { .. } => "press",
+            Order::Click { .. } => "click",
+            Order::Key { .. } => "key",
+            Order::Camera { .. } => "camera",
+            Order::SkipScene {} => "skip_scene",
+        }
+    }
+}
+
+/// Gives orders, plays the match on until something needs the player, and
+/// looks. Orders are carried out in turn, and a refused one doesn't stop
+/// the rest. Each may take a `why`, as the turn does, for a log.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Turn {
+    #[serde(default)]
+    pub(super) orders: Vec<Order>,
+    /// What to play on until, rather than what the player would turn to,
+    /// as `play_on` takes it.
+    #[serde(default)]
+    pub(super) until: Option<String>,
+    /// The most game seconds played on after the orders; 0 plays none.
+    #[serde(default = "a_minute")]
+    pub(super) at_most: f32,
+    /// What the turn is meant to do, for a log.
+    #[serde(default)]
+    pub(super) why: Option<String>,
+}
+
+fn a_minute() -> f32 {
+    60.0
+}
+
+impl Turn {
+    /// A turn from a call's arguments, which may give each order a `why`.
+    pub(super) fn read(mut arguments: Value) -> Result<Turn, Value> {
+        if let Some(Value::Array(orders)) = arguments.get_mut("orders") {
+            for order in orders.iter_mut().filter_map(Value::as_object_mut) {
+                order.remove("why");
+            }
+        }
+        let turn: Turn = serde_json::from_value(arguments).map_err(|e| bad(e.to_string()))?;
+        if let Some(until) = &turn.until {
+            wake::Awaited::parse(until).map_err(|e| json!(e))?;
+        }
+        if !(0.0..=wake::MOST).contains(&turn.at_most) {
+            return Err(bad(format!("at_most takes 0 to {} seconds", wake::MOST)));
+        }
+        Ok(turn)
+    }
+}
+
+fn bad(why: String) -> Value {
+    json!({"error": "bad_request", "why": why})
+}
+
+/// A refusal of the order's own, not the game's: what it did didn't show.
+fn failed(why: impl Into<String>) -> Value {
+    json!({"error": "not_done", "why": why.into()})
+}
+
+/// What asks the game's requests: an `ok`'s value, or the refusal.
+pub(super) trait Asks {
+    fn ask(&self, request: Value) -> Result<Value, Value>;
+}
+
+/// Carries orders out by asking for what a player would do.
+pub(super) struct Player<'a> {
+    pub(super) game: &'a dyn Asks,
+}
+
+impl Player<'_> {
+    fn ask(&self, request: &str, mut fields: Value) -> Result<Value, Value> {
+        fields["request"] = request.into();
+        self.game.ask(fields)
+    }
+
+    fn look(&self) -> Result<Value, Value> {
+        self.ask("look", json!({}))
+    }
+
+    /// The order carried out, answering with what it found, if anything.
+    pub(super) fn give(&self, order: &Order) -> Result<Value, Value> {
+        match order {
+            Order::Select { things } => Ok(json!(self.select(things)?)),
+            Order::Move { things, to } => {
+                let selected = self.select(things)?;
+                self.click_on(Mouse::Right, to, &[])?;
+                self.until_moving(&selected)?;
+                Ok(json!(selected))
+            }
+            Order::Attack { things, target } => self.order("kill", things, Some(target)),
+            Order::Action {
+                action,
+                things,
+                target,
+            } => self.order(action, things, target.as_ref()),
+            Order::Recruit {
+                template,
+                building,
+                at,
+            } => self.recruit(template, building, at.as_ref()),
+            Order::Build {
+                template,
+                builder,
+                at,
+            } => self.build(template, builder, at),
+            Order::Research {
+                technology,
+                building,
+            } => {
+                self.select(std::slice::from_ref(building))?;
+                self.choose("action.research", &wake::slug(technology))?;
+                Ok(Value::Null)
+            }
+            Order::Explain { buttons } => {
+                let mut tips = Vec::new();
+                for button in buttons {
+                    self.ask("hover", json!({"button": button}))?;
+                    let tip = self.look()?["tip"].take();
+                    tips.push(json!({"button": button, "tip": tip}));
+                }
+                self.ask("hover", json!({}))?;
+                Ok(Value::Array(tips))
+            }
+            Order::Press { button, mouse } => self.press(button, *mouse),
+            Order::Click {
+                at,
+                mouse,
+                held,
+                minimap,
+            } => self.click(at, *mouse, *held, *minimap),
+            Order::Key { key } => self.ask("key", json!({"key": key})),
+            Order::Camera { at, zoom, pitch } => {
+                let at = at.as_ref().map(|at| self.place(at)).transpose()?;
+                let mut fields = json!({});
+                for (key, value) in [
+                    ("at", json!(at)),
+                    ("zoom", json!(zoom)),
+                    ("pitch", json!(pitch)),
+                ] {
+                    if !value.is_null() {
+                        fields[key] = value;
+                    }
+                }
+                self.ask("camera", fields)
+            }
+            Order::SkipScene {} => {
+                let paused = self.look()?["paused"] == true;
+                self.ask("skip_scene", json!({}))?;
+                // Skipping plays the match on, so it's paused again.
+                if paused {
+                    self.ask("pause", json!({"paused": true}))?;
+                }
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    fn select(&self, things: &[Thing]) -> Result<Vec<u32>, Value> {
+        let (first, rest) = things.split_first().ok_or_else(|| failed("select what?"))?;
+        let before = self.look()?["selected"].take();
+        self.click_on(Mouse::Left, &Place::Thing(first.clone()), &[])?;
+        for other in rest {
+            self.click_on(Mouse::Left, &Place::Thing(other.clone()), &[Held::Shift])?;
+        }
+        let selected = self.look()?["selected"].take();
+        if selected != before {
+            self.play_until(CLICK_GAP, |_| Ok(false), None)?;
+        }
+        let selected: Vec<u32> = serde_json::from_value(selected).unwrap_or_default();
+        if selected.is_empty() {
+            return Err(failed(format!(
+                "clicking {} selected nothing",
+                words(things)
+            )));
+        }
+        let missed: Vec<&Thing> = (things.iter())
+            .filter(|t| matches!(t, Thing::Id(id) if !selected.contains(id)))
+            .collect();
+        if !missed.is_empty() {
+            let missed: Vec<String> = missed.iter().map(|t| t.to_string()).collect();
+            let selected: Vec<String> = selected.iter().map(u32::to_string).collect();
+            return Err(failed(format!(
+                "{} not selected; selected {}",
+                missed.join(" "),
+                selected.join(" ")
+            )));
+        }
+        Ok(selected)
+    }
+
+    fn order(
+        &self,
+        action: &str,
+        things: &[Thing],
+        target: Option<&Place>,
+    ) -> Result<Value, Value> {
+        let selected = self.select(things)?;
+        let button = format!("action.{}", wake::slug(action));
+        self.back_out(&button)?;
+        let before = self.showing(&selected)?;
+        self.press(&button, Mouse::Left)?;
+        let changed = |p: &Player| Ok(p.showing(&selected)? != before);
+        match target {
+            Some(target) if self.look()?["aiming"] != true => {
+                self.play_until(SHOWN_WITHIN, changed, None)?;
+                Err(failed(format!(
+                    "{button} takes no target: it was given at once, and {target} wasn't clicked"
+                )))
+            }
+            None => {
+                let ids: Vec<String> = selected.iter().map(u32::to_string).collect();
+                let failing = format!("nothing showed of {button} on {}", ids.join(" "));
+                self.play_until(SHOWN_WITHIN, changed, Some(&failing))?;
+                Ok(json!(selected))
+            }
+            Some(target) => {
+                let aimed = self.look()?;
+                self.click_on(Mouse::Left, target, &[])?;
+                self.taken(target, &aimed)?;
+                self.until_moving(&selected)?;
+                Ok(json!(selected))
+            }
+        }
+    }
+
+    fn recruit(
+        &self,
+        template: &str,
+        building: &Thing,
+        at: Option<&Place>,
+    ) -> Result<Value, Value> {
+        self.select(std::slice::from_ref(building))?;
+        let menu = if at.is_some() {
+            "recruit-location"
+        } else {
+            "recruit"
+        };
+        let before = self.money()?;
+        let after = self.choose(&format!("action.{menu}"), &wake::slug(template))?;
+        if let Some(at) = at {
+            let aimed = self.look()?;
+            self.click_on(Mouse::Left, at, &[])?;
+            self.taken(at, &aimed)?;
+        }
+        // Past halfway to what the hovered entry said it would leave, so
+        // neither income nor upkeep is taken for paying.
+        let paid = after.map_or(before, |after| (before + after) / 2.0);
+        let failing = format!("{template} wasn't paid for");
+        self.play_until(SHOWN_WITHIN, |p| Ok(p.money()? < paid), Some(&failing))?;
+        Ok(Value::Null)
+    }
+
+    fn build(&self, template: &str, builder: &Thing, at: &Place) -> Result<Value, Value> {
+        let selected = self.select(std::slice::from_ref(builder))?;
+        let before = self.mine(template)?;
+        self.choose("action.construct", &wake::slug(template))?;
+        let aimed = self.look()?;
+        self.click_on(Mouse::Left, at, &[])?;
+        self.taken(at, &aimed)?;
+        let laid = std::cell::RefCell::new(Vec::<u32>::new());
+        let shown = |p: &Player| {
+            let mut laid = laid.borrow_mut();
+            laid.extend(
+                p.mine(template)?
+                    .into_iter()
+                    .filter(|id| !before.contains(id)),
+            );
+            Ok(!laid.is_empty() || p.moving(&selected)?)
+        };
+        let failing = format!("{builder} didn't take up building {template}");
+        self.play_until(SHOWN_WITHIN, shown, Some(&failing))?;
+        Ok(json!(laid.into_inner().into_iter().min()))
+    }
+
+    fn press(&self, button: &str, mouse: Mouse) -> Result<Value, Value> {
+        let mouse = match mouse {
+            Mouse::Left => "left",
+            Mouse::Right => "right",
+        };
+        self.ask("press", json!({"button": button, "mouse": mouse}))
+    }
+
+    fn click(
+        &self,
+        at: &Place,
+        mouse: Mouse,
+        held: Option<Held>,
+        minimap: bool,
+    ) -> Result<Value, Value> {
+        let held: Vec<Held> = held.into_iter().collect();
+        let seen = self.look()?;
+        if minimap {
+            let place = self.place(at)?;
+            let fields = json!({"mouse": mouse_name(mouse), "held": held_names(&held),
+                "on": {"minimap": place}});
+            self.ask("click", fields)?;
+        } else {
+            self.click_on(mouse, at, &held)?;
+        }
+        if seen["aiming"] == true && mouse == Mouse::Left && held.is_empty() {
+            self.taken(at, &seen)?;
+        }
+        if !minimap && self.look()?["selected"] != seen["selected"] {
+            self.play_until(CLICK_GAP, |_| Ok(false), None)?;
+        }
+        Ok(Value::Null)
+    }
+
+    /// Clicks a thing or place on the map as a person would: a place where
+    /// nothing stands, beside it if something does; a thing once whatever's
+    /// in the way has moved off it, waiting a little; a marker at its
+    /// place.
+    fn click_on(&self, mouse: Mouse, at: &Place, held: &[Held]) -> Result<Value, Value> {
+        let click = |on: Value| {
+            let fields = json!({"mouse": mouse_name(mouse), "held": held_names(held), "on": on});
+            self.ask("click", fields)
+        };
+        let clear = |[x, y]: [f32; 2], around: bool| {
+            let mut refused = None;
+            let ring = (RINGS.iter()).flat_map(|r| {
+                (0..8).map(move |a| {
+                    let a = a as f32 * std::f32::consts::FRAC_PI_4;
+                    [r * a.cos(), r * a.sin()]
+                })
+            });
+            let offsets = (!around).then_some([0.0, 0.0]).into_iter().chain(ring);
+            for [dx, dy] in offsets {
+                match click(json!({"map": [x + dx, y + dy]})) {
+                    Err(e) if e["error"] == "not_clear" => refused = Some(e),
+                    clicked => return clicked,
+                }
+            }
+            Err(refused.expect("a place is tried at least once"))
+        };
+        match at {
+            Place::At(at) => clear(*at, false),
+            Place::Beside { beside } => clear(self.found(beside)?.1, true),
+            Place::Thing(thing) => {
+                let (found, place) = self.found(thing)?;
+                // A minimap marker has nothing on the map to click but its place.
+                if found["kind"] == "marker" {
+                    return clear(place, false);
+                }
+                let on = json!({"object": found["id"]});
+                let refused = std::cell::RefCell::new(None);
+                let clicked = |_: &Player| match click(on.clone()) {
+                    Ok(_) => Ok(true),
+                    Err(e) if e["error"] == "not_under_cursor" => {
+                        *refused.borrow_mut() = Some(e);
+                        Ok(false)
+                    }
+                    Err(e) => Err(e),
+                };
+                if !clicked(self)? {
+                    self.play_until(SHOWN_WITHIN, clicked, Some("in the way"))
+                        .map_err(|e| refused.take().unwrap_or(e))?;
+                }
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    /// Refuses a click that aimed something, such as where to unpack, that
+    /// wasn't taken: the screen is still aiming it, as it is where the game
+    /// won't have it.
+    fn taken(&self, at: &Place, aimed: &Value) -> Result<(), Value> {
+        let after = self.look()?;
+        if after["aiming"] != true {
+            return Ok(());
+        }
+        let tip = (after["tip"]["title"].as_str()).or(aimed["tip"]["title"].as_str());
+        let tip = tip.map(|t| format!(" ({t})")).unwrap_or_default();
+        Err(failed(format!(
+            "the click at {at} wasn't taken: still aiming{tip}"
+        )))
+    }
+
+    /// The thing the player knows of that `thing` names, as `look` says
+    /// it, and where it is.
+    fn found(&self, thing: &Thing) -> Result<(Value, [f32; 2]), Value> {
+        let mut seen = self.look()?;
+        let things = seen["things"]
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let found = things.into_iter().find(|t| match thing {
+            Thing::Id(id) => t["id"] == *id,
+            Thing::Template(template) => {
+                t["section"] == "mine"
+                    && t["template"]
+                        .as_str()
+                        .is_some_and(|t| wake::slug(t) == wake::slug(template))
+            }
+        });
+        let found = found.ok_or_else(|| match thing {
+            Thing::Id(id) => json!({"error": "unknown", "thing": id}),
+            Thing::Template(t) => failed(format!("you have no {t}")),
+        })?;
+        let at = serde_json::from_value(found["at"].clone()).map_err(|e| failed(e.to_string()))?;
+        Ok((found, at))
+    }
+
+    fn place(&self, at: &Place) -> Result<[f32; 2], Value> {
+        match at {
+            Place::At(at) => Ok(*at),
+            Place::Beside { beside: thing } | Place::Thing(thing) => Ok(self.found(thing)?.1),
+        }
+    }
+
+    fn buttons(&self) -> Result<Vec<String>, Value> {
+        let ui = self.ask("ui", json!({}))?;
+        let buttons = ui["buttons"].as_array().into_iter().flatten();
+        Ok(buttons
+            .filter_map(|b| b["id"].as_str().map(String::from))
+            .collect())
+    }
+
+    /// Presses an entry of a menu, opening the menu first unless it's open
+    /// already, answering with the money it said would be left if it buys
+    /// something. It's hovered first, as a player would, to see what it
+    /// costs, and refused if the money's short.
+    fn choose(&self, menu: &str, entry: &str) -> Result<Option<f32>, Value> {
+        let prefix = format!("{menu}.");
+        let buttons = self.buttons()?;
+        let offered: Vec<&str> = (buttons.iter())
+            .filter_map(|b| b.strip_prefix(&prefix))
+            .collect();
+        if !offered.is_empty() && !offered.contains(&entry) {
+            return Err(failed(format!(
+                "{menu} offers no {entry}; it offers {}",
+                offered.join(", ")
+            )));
+        }
+        if offered.is_empty() {
+            self.back_out(menu)?;
+            self.press(menu, Mouse::Left)?;
+        }
+        let button = format!("{prefix}{entry}");
+        let mut after = None;
+        match self.ask("hover", json!({"button": button})) {
+            Err(e) if e["error"] == "missing" => {}
+            Err(e) => return Err(e),
+            Ok(_) => {
+                after = self.look()?["resources"]["after"]["money"]
+                    .as_f64()
+                    .map(|m| m as f32);
+                self.ask("hover", json!({}))?;
+                if let Some(after) = after.filter(|a| *a < 0.0) {
+                    return Err(failed(format!(
+                        "{button} costs {:.0} more money than there is",
+                        -after
+                    )));
+                }
+            }
+        }
+        self.press(&button, Mouse::Left)?;
+        Ok(after)
+    }
+
+    /// Backs out of a menu left open, as a player would, when the button
+    /// wanted isn't on the page shown.
+    fn back_out(&self, button: &str) -> Result<(), Value> {
+        let buttons = self.buttons()?;
+        if !buttons.iter().any(|b| b == button) && buttons.iter().any(|b| b == "action.cancel") {
+            self.press("action.cancel", Mouse::Left)?;
+        }
+        Ok(())
+    }
+
+    fn money(&self) -> Result<f32, Value> {
+        let money = self.look()?["resources"]["money"].as_f64();
+        Ok(money.unwrap_or_default() as f32)
+    }
+
+    /// The ids of the player's things of a template.
+    fn mine(&self, template: &str) -> Result<Vec<u32>, Value> {
+        let seen = self.look()?;
+        let things = seen["things"].as_array().into_iter().flatten();
+        let mine = things.filter(|t| {
+            t["section"] == "mine"
+                && t["template"]
+                    .as_str()
+                    .is_some_and(|t| wake::slug(t) == wake::slug(template))
+        });
+        Ok(mine
+            .filter_map(|t| t["id"].as_u64().map(|id| id as u32))
+            .collect())
+    }
+
+    /// What an order could change of what the screen shows: whether each
+    /// thing is there and moving, and the action buttons, which a dialog
+    /// it opens would cover.
+    fn showing(&self, ids: &[u32]) -> Result<Showing, Value> {
+        let seen = self.look()?;
+        let things = (seen["things"].as_array().into_iter().flatten())
+            .filter_map(|t| Some((t["id"].as_u64()?, t["moving"] == true)))
+            .filter(|(id, _)| ids.contains(&(*id as u32)));
+        let buttons = (seen["buttons"].as_array().into_iter().flatten())
+            .filter_map(|b| b["id"].as_str())
+            .filter(|b| b.starts_with("action."))
+            .map(String::from);
+        Ok((things.collect(), buttons.collect()))
+    }
+
+    fn moving(&self, ids: &[u32]) -> Result<bool, Value> {
+        Ok(self.showing(ids)?.0.iter().any(|(_, moving)| *moving))
+    }
+
+    fn until_moving(&self, ids: &[u32]) -> Result<(), Value> {
+        let named: Vec<String> = ids.iter().map(u32::to_string).collect();
+        let failing = format!("{} didn't move", named.join(" "));
+        self.play_until(SHOWN_WITHIN, |p| p.moving(ids), Some(&failing))
+    }
+
+    /// Plays the match on until `met` holds, refusing after `limit` game
+    /// seconds with `failing`, or answering then if there's none. A match
+    /// played in real time is watched rather than played.
+    fn play_until(
+        &self,
+        limit: f32,
+        mut met: impl FnMut(&Player) -> Result<bool, Value>,
+        failing: Option<&str>,
+    ) -> Result<(), Value> {
+        let start = self.look()?["time"].as_f64().unwrap_or_default() as f32;
+        let until = start + limit;
+        loop {
+            if met(self)? {
+                return Ok(());
+            }
+            let seen = self.look()?;
+            let now = seen["time"].as_f64().unwrap_or_default() as f32;
+            if now >= until - 1e-3 {
+                return failing.map_or(Ok(()), |f| Err(failed(f)));
+            }
+            if self.ask("outcome", json!({}))?["over"] == true {
+                return Err(failed("the match is over"));
+            }
+            if seen["paused"] == true {
+                let step = (until - now).clamp(MIN_STEP, STEP);
+                let got = self.ask("advance", json!({"seconds": step}))?["time"].as_f64();
+                if got.is_none_or(|t| t as f32 <= now) {
+                    return Err(failed(format!("the match stopped moving at {now:.1}")));
+                }
+            } else {
+                std::thread::sleep(REAL_WAIT);
+            }
+        }
+    }
+}
+
+/// Whether each thing an order's given is there and moving, by id, and the
+/// action buttons.
+type Showing = (Vec<(u64, bool)>, Vec<String>);
+
+fn mouse_name(mouse: Mouse) -> &'static str {
+    match mouse {
+        Mouse::Left => "left",
+        Mouse::Right => "right",
+    }
+}
+
+fn held_names(held: &[Held]) -> Vec<&'static str> {
+    (held.iter())
+        .map(|h| match h {
+            Held::Shift => "shift",
+            Held::Ctrl => "ctrl",
+            Held::Alt => "alt",
+        })
+        .collect()
+}
+
+fn words(things: &[Thing]) -> String {
+    things
+        .iter()
+        .map(Thing::to_string)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[test]
+    fn a_turn_reads_its_orders_and_what_it_waits_for() {
+        let turn = Turn::read(json!({
+            "orders": [
+                {"order": "move", "things": [13399, "usa_truck_supply"], "to": [60, 380],
+                 "why": "to the depot"},
+                {"order": "recruit", "template": "usa-truck-supply", "building": 13392,
+                 "at": {"beside": 13392}},
+                {"order": "attack", "things": [1], "target": 1475},
+            ],
+            "until": "objective take active",
+            "why": "set up",
+        }))
+        .unwrap();
+        assert_eq!(turn.at_most, 60.0);
+        assert_eq!(
+            turn.orders[0],
+            Order::Move {
+                things: vec![Thing::Id(13399), Thing::Template("usa_truck_supply".into())],
+                to: Place::At([60.0, 380.0]),
+            }
+        );
+        let Order::Recruit { at, .. } = &turn.orders[1] else {
+            panic!("a recruit")
+        };
+        assert_eq!(
+            *at,
+            Some(Place::Beside {
+                beside: Thing::Id(13392)
+            })
+        );
+        let Order::Attack { target, .. } = &turn.orders[2] else {
+            panic!("an attack")
+        };
+        assert_eq!(*target, Place::Thing(Thing::Id(1475)));
+        let wrong = Turn::read(json!({"until": "later"})).unwrap_err();
+        assert_eq!(wrong["error"], "bad_request");
+        let wrong = Turn::read(json!({"orders": [{"order": "fly"}]})).unwrap_err();
+        assert_eq!(wrong["error"], "bad_request");
+    }
+
+    /// A game of one paused match, whose look is what's given, keeping
+    /// what's asked of it.
+    struct Fake {
+        asked: RefCell<Vec<Value>>,
+        seen: RefCell<Value>,
+        refuse: Vec<(Value, Value)>,
+    }
+
+    impl Fake {
+        fn new(seen: Value) -> Fake {
+            Fake {
+                asked: RefCell::new(Vec::new()),
+                seen: RefCell::new(seen),
+                refuse: Vec::new(),
+            }
+        }
+
+        fn clicks(&self) -> Vec<Value> {
+            (self.asked.borrow().iter())
+                .filter(|r| r["request"] == "click")
+                .map(|r| r["on"].clone())
+                .collect()
+        }
+    }
+
+    impl Asks for Fake {
+        fn ask(&self, request: Value) -> Result<Value, Value> {
+            self.asked.borrow_mut().push(request.clone());
+            for (asked, refusal) in &self.refuse {
+                if request["on"] == *asked {
+                    return Err(refusal.clone());
+                }
+            }
+            let mut seen = self.seen.borrow_mut();
+            match request["request"].as_str() {
+                Some("look") => Ok(seen.clone()),
+                Some("advance") => {
+                    let time =
+                        seen["time"].as_f64().unwrap() + request["seconds"].as_f64().unwrap();
+                    seen["time"] = json!(time);
+                    Ok(json!({"time": time}))
+                }
+                Some("outcome") => Ok(json!({"over": false})),
+                Some("click") if request["on"]["object"].is_number() => {
+                    seen["selected"] = json!([request["on"]["object"]]);
+                    Ok(Value::Null)
+                }
+                _ => Ok(Value::Null),
+            }
+        }
+    }
+
+    fn match_of(things: Value) -> Value {
+        json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
+               "resources": {"money": 100.0}, "things": things})
+    }
+
+    #[test]
+    fn a_place_with_something_on_it_is_clicked_beside_it() {
+        let mut fake = Fake::new(match_of(json!([])));
+        let not_clear = json!({"error": "not_clear", "at": [10.0, 20.0], "by": 7});
+        fake.refuse.push((json!({"map": [10.0, 20.0]}), not_clear));
+        let player = Player { game: &fake };
+        player
+            .click_on(Mouse::Right, &Place::At([10.0, 20.0]), &[])
+            .unwrap();
+        assert_eq!(
+            fake.clicks(),
+            [json!({"map": [10.0, 20.0]}), json!({"map": [13.0, 20.0]})]
+        );
+    }
+
+    #[test]
+    fn beside_a_thing_is_a_clear_place_next_to_it() {
+        let things = json!([{"section": "mine", "kind": "building", "template": "usa_corps",
+                             "id": 7, "at": [10.0, 20.0], "moving": false}]);
+        let fake = Fake::new(match_of(things));
+        let player = Player { game: &fake };
+        let beside = Place::Beside {
+            beside: Thing::Template("usa-corps".into()),
+        };
+        player.click_on(Mouse::Left, &beside, &[]).unwrap();
+        assert_eq!(fake.clicks(), [json!({"map": [13.0, 20.0]})]);
+    }
+
+    #[test]
+    fn a_move_that_shows_nothing_is_refused_after_a_while() {
+        let things = json!([{"section": "mine", "kind": "organization", "template": "squad",
+                             "id": 1, "at": [10.0, 10.0], "moving": false}]);
+        let fake = Fake::new(match_of(things));
+        let player = Player { game: &fake };
+        let order = Order::Move {
+            things: vec![Thing::Id(1)],
+            to: Place::At([30.0, 30.0]),
+        };
+        let refused = player.give(&order).unwrap_err();
+        assert_eq!(refused, failed("1 didn't move"));
+        let time = fake.seen.borrow()["time"].as_f64().unwrap();
+        assert!(
+            (SHOWN_WITHIN as f64..SHOWN_WITHIN as f64 + 1.0).contains(&time),
+            "{time}"
+        );
+    }
+
+    #[test]
+    fn selecting_what_the_player_knows_nothing_of_is_refused() {
+        let fake = Fake::new(match_of(json!([])));
+        let player = Player { game: &fake };
+        let refused = player.give(&Order::Select {
+            things: vec![Thing::Id(9)],
+        });
+        assert_eq!(refused, Err(json!({"error": "unknown", "thing": 9})));
+    }
+}

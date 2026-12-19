@@ -14,6 +14,9 @@ mod mcp;
 mod play;
 mod remote;
 mod requests;
+mod text;
+mod turn;
+mod wake;
 mod watch;
 
 pub use cheats::Cheats;
@@ -22,10 +25,10 @@ pub(crate) use input::press;
 pub(crate) use input::{Over, Refused, hold_over, mouse, release};
 pub(crate) use interface::shot_taken;
 pub(crate) use look::{Said, subtitle};
-pub(crate) use mcp::Game;
+pub(crate) use mcp::{Game, tools};
 pub(crate) use remote::Remote;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::Sender;
 
 use bevy::prelude::*;
@@ -115,6 +118,13 @@ pub struct Driver {
     /// When, on the clock that never pauses, `skip_scene` began waiting
     /// for the scripted scene to end.
     scene_since: Option<f64>,
+    /// The match being played on until something needs the player.
+    playing: Option<wake::PlayingOn>,
+    /// Whether playing on plays the match itself, paused, rather than
+    /// watching it play in real time.
+    stepping: bool,
+    /// The player's things losing health when play last stopped, by id.
+    losing: HashSet<u32>,
 }
 
 impl Driver {
@@ -142,12 +152,17 @@ impl Driver {
     /// take their time.
     pub(crate) fn busy(&self) -> bool {
         let clocked = self.scene_since.is_some();
-        !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
+        (self.playing.is_some() && self.stepping)
+            || !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
     }
 
     /// Whether what last ran is still at work.
     fn waiting(&self) -> bool {
-        self.shots > 0 || self.settling > 0 || self.click.is_some() || self.scene_since.is_some()
+        self.shots > 0
+            || self.settling > 0
+            || self.click.is_some()
+            || self.scene_since.is_some()
+            || self.playing.is_some()
     }
 }
 
@@ -229,7 +244,43 @@ pub(crate) fn run(world: &mut World) {
         }
         return;
     }
+    if driver.playing.is_some() {
+        play_on(world);
+        return;
+    }
     run_queued(world, false);
+}
+
+/// Looks at the match being played on, replying once something needs the
+/// player, and otherwise plays it on a slice if it's paused, or leaves it
+/// playing in real time.
+fn play_on(world: &mut World) {
+    let mut driver = world.resource_mut::<Driver>();
+    let mut playing = driver.playing.take().expect("playing on");
+    let looked = playing.look(world);
+    let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
+    world.resource_mut::<Driver>().stepping = paused;
+    let played = match looked {
+        Ok(None) if paused => {
+            let before = world.resource::<crate::Sim>().0.time;
+            let slice = wake::SLICE.min(playing.left(world));
+            match play::play_for(world, slice) {
+                Ok(time) if time > before => Ok(None),
+                Ok(time) => Err(format!("the match stopped moving at {time:.1}").into()),
+                Err(e) => Err(e.into()),
+            }
+        }
+        looked => looked,
+    };
+    let mut driver = world.resource_mut::<Driver>();
+    match played {
+        Ok(None) => driver.playing = Some(playing),
+        Ok(Some(played)) => {
+            driver.losing = std::mem::take(&mut playing.losing);
+            driver.driven = Some(Ok(requests::data(&played)));
+        }
+        Err(e) => driver.driven = Some(Err(e)),
+    }
 }
 
 /// Runs what's queued until something's waited for, or while `loading`

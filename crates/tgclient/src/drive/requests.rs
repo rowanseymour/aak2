@@ -24,7 +24,7 @@ use super::Refused;
 use crate::{Orders, Screen};
 
 use super::interface::{self, Click, Lands};
-use super::{Driver, SETTLE_FRAMES, look, play, watch};
+use super::{Driver, SETTLE_FRAMES, look, play, wake, watch};
 
 /// A request, by what it's named in its `request`.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -87,6 +87,24 @@ pub(super) enum Request {
     Pause { paused: bool },
     /// Plays the match on at once, for game seconds.
     Advance { seconds: f32 },
+    /// Plays the match on, a slice of game time at a time, until something
+    /// needs the player, answering with a [`wake::PlayedOn`] saying why it
+    /// stopped: what the player would turn to, such as something said, one
+    /// of their things attacked, lost, come out or stopped, or an enemy's
+    /// coming into sight; or, given `until`, only what it names. It stops
+    /// once the match is over or `at_most` game seconds are gone in any
+    /// case. Paused, the match plays on only while this waits; in real
+    /// time, it watches it play.
+    PlayOn {
+        #[serde(default = "a_minute")]
+        at_most: f32,
+        /// What to wait for instead: `objective NAME
+        /// active|completed|failed`, `gone THING`, `exists THING`, `idle
+        /// THING`, `time SECONDS`, `money AMOUNT` or `end`, a thing by its
+        /// id or one of the player's by its template.
+        #[serde(default)]
+        until: Option<String>,
+    },
     /// Whether the match is over, and how it's come out.
     Outcome {},
     /// How far the match has played and its hash, as a
@@ -320,6 +338,14 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             let time = play::play_for(world, seconds)?;
             return Ok(data(&Played { time }));
         }
+        Request::PlayOn { at_most, until } => {
+            let awaited = until.as_deref().map(wake::Awaited::parse).transpose()?;
+            let losing = std::mem::take(&mut world.resource_mut::<Driver>().losing);
+            let playing = wake::PlayingOn::begin(world, at_most, awaited, losing)?;
+            world.resource_mut::<Driver>().playing = Some(playing);
+            // Its reply comes once play stops.
+            return Ok("null".into());
+        }
         Request::Outcome {} => {
             let sim = &world.resource::<crate::Sim>().0;
             return Ok(data(&play::Outcome::of(sim)));
@@ -386,6 +412,7 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "look" => schema::<look::Look>(),
         "ui" => schema::<interface::Ui>(),
         "advance" => schema::<Played>(),
+        "play_on" => schema::<wake::PlayedOn>(),
         "outcome" | "decide" => schema::<play::Outcome>(),
         "record" => schema::<play::Recorded>(),
         "create" => schema::<play::Raised>(),
@@ -397,8 +424,13 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
     }
 }
 
+/// Game seconds playing on takes unless told otherwise.
+fn a_minute() -> f32 {
+    60.0
+}
+
 /// What a reply holds, as JSON, its fields in the order they're declared.
-fn data(value: &impl serde::Serialize) -> String {
+pub(super) fn data(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("replies serialize")
 }
 

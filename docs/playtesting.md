@@ -58,7 +58,7 @@ there far better than by coordinates. A place is clicked where nothing stands on
 if something does, as a person would, since the click would go to that instead.
 
 Orders run in turn and don't hang on each other: a refused one doesn't stop the rest. Each
-result is ok, with what shows, such as `13399 moving to 60 380`, or refused at the first press
+result is ok, with what it found, such as the ids it selected, or refused at the first press
 that couldn't be made, with its kind and why, such as a button that isn't there or is dimmed.
 That press is part of the test, so an order never falls back to a verb that skips the
 interface. An order never waits for what takes a while to come about: a buy that's short of
@@ -70,18 +70,19 @@ itself.
 
 ### Playing on
 
-After the orders, the match plays on until one of these, checked in the game each tick:
+After the orders, the match plays on until one of these, checked in the game as it plays:
 
 - Without `until`, what a player would turn to: an objective that comes or changes, a message
   or subtitle, one of the player's things attacked or lost, an order finished or a unit gone
-  idle, something made coming out, or something new in sight.
+  idle, something made coming out, or an enemy's thing first in sight.
 - With `until`, only what it names, such as an objective's standing, a thing idle, money
   reaching an amount or a time.
 - `at_most` game seconds gone, or the match over.
 
 What it watches it learns from what `look` shows, never from what the fog hides. The reply says
-what stopped it, such as `13402 attacked by 1501 at 28.1`. While the match is paused between
-turns, playing on is the driving interface's `advance`; in real time, it's waiting.
+what stopped it, such as `attacked 13402`. Playing on is the driving interface's `play_on`,
+which looks between slices of game time: paused, it plays each slice itself; in real time, it
+watches the match play.
 
 ### The reply
 
@@ -91,16 +92,18 @@ lines of text for a model, which costs far fewer tokens than the same in JSON, a
 scripts. For example:
 
 ```
-orders
-  1 ok       move 13399 → moving to 60 380
-  2 refused  recruit usa-truck-supply at 13392: dimmed "Need 150, have 80"
-played 10.3 → 28.1, stopped: 13402 attacked by 1501
-said 22.5 objective "Take the bunker" active
-mine organization usa_rifle 13402 at 44 152, health 62%, fighting 1501
-mine organization usa_truck_supply 13399 at 60 380, health 100%, idle
-seen organization ger_inf 1501 at 44 150, enemy
-gone 13403, destroyed 26.0
-money 80 (+10 a minute)
+1 ok move: 13399
+2 refused recruit: dimmed: Need 150 {"button":"action.recruit.usa-truck-supply"}
+played 10.3 to 28.1, stopped: attacked 13402
+said 22.5 objective take_bunker active: Take the bunker
+time 28.1 paused
+money 80, money +10 a minute
+buttons unchanged, 12
+mine organization usa_rifle 13402 at 44 152, 5 units, health 62%
+mine organization usa_truck_supply 13399 at 60 380, 1 units, health 100%, moving
+seen organization ger_inf 1501 of kingdom 2 at 44 150, 3 units, health 100%, enemy
+gone 13403
+unchanged 14 others
 ```
 
 - The player's own things come in full every turn, a line each, so ids survive the session
@@ -192,8 +195,9 @@ another by its wording, and can only ask what's changed. So the game serves an i
 own:
 
 - **Transport**: MCP on the game's stdin and stdout (`--mcp`), a tool for each request and
-  for each order, and `turn`, in a match no other machine shares. Each request waits for the screen to settle before it's
-  answered.
+  for each order, and `turn`, in a match no other machine shares. Each request waits for the
+  screen to settle before it's answered. `--mcp-tools` lists the tools without starting the
+  game, for a server that passes them on.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
@@ -313,8 +317,8 @@ Each step is one pull request, in this order. The first five are useful without 
    stopped it in the reply, rather than waits a client polls.
 9. **Reply in text** for a model, beside the data, with the player's own things in full each
    turn.
-10. **Place things by what's there**: targets beside a thing, and the minimap as text, from what
-   the player's minimap shows.
+10. **The minimap as text**, from what the player's minimap shows, so a model can place things
+   by what's there beyond the things it's told of.
 11. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
    interfaces.
 12. **Play in real time**, without pausing: the model leaves orders running and turns it can

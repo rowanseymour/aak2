@@ -37,7 +37,10 @@ match another machine shares.
 ## Asking
 
 Each request is a tool, answered once what it did shows on the screen, together with what the
-screen has said since the call before, such as messages.
+screen has said since the call before, such as messages. Orders, such as `move` or `recruit`,
+are tools too, each made of the presses and clicks a player would make, and `turn` gives a list
+of them, plays the match on until something needs the player and looks, in one call: how a
+model plays, as [playtesting](playtesting.md#1-a-turn) says.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
 requests are cheats, and what comes back, and [the MCP module](../crates/tgclient/src/drive/mcp.rs)
 what a result holds. Requests run in the order they arrive, each once the one before has
@@ -62,7 +65,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 ## Playing it out
 
 - **Time**: `advance` plays game time at once, however long, so a script needn't wait for it,
-  and says the game time it got to.
+  and says the game time it got to. `play_on` plays it on until something needs the player.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
   after one and before the next. Pause it first, and the match moves only when `advance` plays
   it on.
@@ -76,8 +79,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 
 ## Playing a map from a script
 
-[`tools/play.py`](../tools/play.py) plays a map until its mission ends, taking requests of what a
-player does, such as selecting and moving, and of what they can see. Each request makes the
-presses a player would, and answers once it's done. A script can use it as a Python module, or
-anything can over stdin and stdout; its own help says how. It's how a model
-[playtests a map](playtesting.md).
+[`tools/play.py`](../tools/play.py) starts a map, passes on what's asked of the game's tools
+until its mission ends, and says how it ended. A script can use it as a Python module, or
+anything can over stdin and stdout; its own help says how. A model
+[playtests a map](playtesting.md) through a server of its own instead.
