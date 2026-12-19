@@ -19,16 +19,19 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
 - Aim to complete every objective the map gives, secondary ones included, not only what wins
   it. Before doing what ends the match, check the objectives in `look` and finish the rest
   first if you can.
-- The match is paused while you think and plays on only while you `wait`, so take the time
-  you need, and wait for what you're waiting on (`until`) rather than a guess at how long.
-- Go by what the screen says, as a player would: `look`, the messages and objectives in `said`,
-  buttons and why they're dimmed, and tooltips (`hover`). Missions often wait for you to press
+- Play a `turn` at a time: give the orders you mean to, and it plays the match on until
+  something needs you (something said, one of yours attacked, lost, come out or stopped, an
+  enemy in sight), then says each order's result and what the screen shows. The match is
+  paused while you think, so take the time you need. Give `until` only to wait for one thing
+  in particular, and `at_most` 0 to give orders without playing on.
+- Go by what the screen says, as a player would: each turn's lines, the messages and
+  objectives `said`, buttons and why they're dimmed, and tooltips (the `explain` order). Missions often wait for you to press
   what they name. Don't read the map's triggers or files to find out what it wants: a mission
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.
-- Give each action a `why`, for the run's log.
-- Keep what you learn as you go, such as your regiments' ids, since later looks leave out what
-  hasn't changed.
+- Give each turn a `why`, for the run's log.
+- A turn lists your own things every time, but others' and the buttons only as they change;
+  `look` shows everything.
 
 ## Reporting
 

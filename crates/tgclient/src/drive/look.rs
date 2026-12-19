@@ -30,10 +30,13 @@ pub(crate) struct Said {
     next: u64,
     /// Where each objective stood when last heard, by its name.
     standings: HashMap<String, (tgsim::Standing, String)>,
+    /// How many lines have been heard, which playing on watches for more.
+    pub(super) told: u64,
 }
 
 impl Said {
     fn hear(&mut self, heard: Heard) {
+        self.told += 1;
         if self.unsent.len() >= KEPT {
             self.unsent.remove(0);
         }
@@ -321,7 +324,7 @@ pub(crate) fn knows(world: &World, id: u32) -> bool {
 /// Each building and organization the player knows of: theirs, then
 /// others' in sight with what the minimap marks, then the buildings the
 /// fog shows as they were last seen; and with `hidden`, the rest.
-fn things(world: &World, hidden: bool) -> Vec<Thing> {
+pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
     let sim = &world.resource::<Sim>().0;
     let player = world.resource::<Local>().0;
     let fog = world.get_resource::<Fog>();

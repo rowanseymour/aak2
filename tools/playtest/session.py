@@ -1,11 +1,11 @@
-"""A playtest run: the tools a model plays a map with, which are
-tools/play.py's requests, plus report for findings, and what the run leaves:
-a log of every call, screenshots, and a report of how it went and what was
-found, with a line in its map's history."""
+"""A playtest run: the game's own tools for playing, passed on as the game
+serves them, and the run's, which are starting and ending it, its notes,
+findings and screenshots, and what it leaves: a log of every call,
+screenshots, and a report of how it went and what was found, with a line in
+its map's history."""
 
 import json
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,52 +19,39 @@ import play  # noqa: E402
 
 
 
-def main_checkout():
-    """The repository's main checkout, which a worktree shares its git
-    folder with, or this one's if it can't tell."""
-    try:
-        common = subprocess.run(
-            ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return ROOT
-    return Path(common).parent
-
-
 # Runs, and each map's history of them, are kept in the main checkout's
 # build output, so a history goes on across worktrees and outlasts each.
-RUNS = main_checkout() / "target" / "playtest"
+RUNS = play.main_checkout() / "target" / "playtest"
 # A folder per game, with its notes, and in it a folder per map played,
 # with the map's own notes.
 GAMES = HERE
 # What a run allows unless told otherwise: game seconds, and tool calls.
 GAME_TIME = 3600
 TURNS = 400
-# Requests that only read the screen, whose replies the log leaves out of
-# what a call sent, since they're large and the call's own look has them.
-READS = {"look", "ui", "outcome"}
+# The game's tools a playtester plays with, passed on as the game serves them.
+FORWARDED = ("turn", "look")
 # Game seconds before the start's screenshot, once a match has faded in.
 FADED_IN = 5
-# How much of a request's answer report.md quotes.
-ANSWER_SHOWN = 200
+# How much of a call's answer report.md quotes.
+ANSWER_SHOWN = 300
+# How many calls before a finding it keeps, for its moment.
+MOMENT = 3
 
 THING = {"anyOf": [{"type": "integer"}, {"type": "string"}],
          "description": "a thing by its id, or one of yours by its template"}
 PLACE = {"anyOf": [THING, {"type": "array", "items": {"type": "number"},
                            "minItems": 2, "maxItems": 2}],
          "description": "a thing, or a place as [x, y] in metres"}
-THINGS = {"type": "array", "items": THING, "minItems": 1}
-WHY = {"type": "string", "description": "what you mean this to do, for the run's log"}
 
 
 def tool(description, required=(), **properties):
     """A tool's description and the JSON schema of what it takes."""
-    properties = {**properties, "why": WHY}
     return {"description": description,
             "inputSchema": {"type": "object", "properties": properties,
                             "required": list(required), "additionalProperties": False}}
 
 
+# The run's own tools, beside the game's.
 TOOLS = {
     "start": tool(
         "Starts a map, paused, with no cheats, and answers with the notes on how the game is "
@@ -84,61 +71,10 @@ TOOLS = {
         judge={"type": "string",
                "description": "the model that judges the run afterwards, if another one does"},
     ),
-    "look": tool(
-        "What the player can see. After the first, things that haven't changed since the last "
-        "look are left out, and those no longer seen are listed in gone; full gives them all.",
-        full={"type": "boolean", "default": False},
-    ),
-    "select": tool("Clicks the first thing and shift-clicks the rest.", ["things"],
-                   things=THINGS),
-    "move": tool("Selects things and right-clicks a place or thing.", ["things", "to"],
-                 things=THINGS, to=PLACE),
-    "attack": tool("Selects things, presses Attack and clicks a place or thing.",
-                   ["things", "target"], things=THINGS, target=PLACE),
-    "order": tool(
-        "Selects things and presses an order's action button by its command, such as guard "
-        "(the button action.guard), then clicks a target if given and the button waits for one.",
-        ["action", "things"], action={"type": "string"}, things=THINGS, target=PLACE),
-    "recruit": tool(
-        "Has a building recruit a template from its Deploy menu, or deliver one to a place "
-        "(Deploy to Location). Answers once it's paid for; a later look shows it out.",
-        ["template", "building"], template={"type": "string"}, building=THING, at=PLACE),
-    "build": tool("Has a builder put up a template at a place.",
-                  ["template", "builder", "at"], template={"type": "string"},
-                  builder=THING, at=PLACE),
-    "research": tool("Has a building research a technology from its Research menu.",
-                     ["technology", "building"], technology={"type": "string"},
-                     building=THING),
-    "hover": tool(
-        "Holds the pointer over a button, by its id, and answers with its tooltip, such as "
-        "its name, what it costs and what it's for, or null if it shows none.", ["button"],
-        button={"type": "string"}),
-    "press": tool("Presses a button on screen by its id, as look lists it.", ["button"],
-                  button={"type": "string"},
-                  mouse={"type": "string", "enum": ["left", "right"], "default": "left"}),
-    "click": tool(
-        "Clicks the map at a place or thing, or the minimap where it draws one, which moves "
-        "the view there, or gives the order being aimed there. While aiming something, such "
-        "as where to unpack, it fails if the click isn't taken.", ["at"], at=PLACE,
-        button={"type": "string", "enum": ["left", "right"], "default": "left"},
-        held={"type": "string", "enum": ["shift", "ctrl", "alt"]},
-        on={"type": "string", "enum": ["map", "minimap"], "default": "map"}),
-    "key": tool("Presses a key as a hotkey file writes it, such as esc or ctrl-s.", ["chord"],
-                chord={"type": "string"}),
-    "wait": tool(
-        "Plays the match on, which is paused otherwise, for game seconds, or until what's named "
-        "comes about within seconds (%g if not given): \"end\", \"objective NAME "
-        "active|completed|failed\", \"exists THING\", \"gone THING\" or \"still THING\", "
-        "such as \"objective objective_2 completed\" or \"exists 4097\". Answers with a look, "
-        "early once the screen says something new, such as a message or an objective, with woke "
-        "saying so, unless said is false." % play.WAIT_LIMIT,
-        seconds={"type": "number"}, until={"type": "string"},
-        said={"type": "boolean", "default": True,
-              "description": "answer early once the screen says something new"}),
     "report": tool(
         "Writes down a finding, as a playtester would tell it: a press refused for no reason "
         "the screen gave, an order not followed, a mission waiting on something it never said. "
-        "It goes into the run's report with this moment's look, requests and a screenshot, "
+        "It goes into the run's report with this moment's look, calls and a screenshot, "
         "taken with the camera at a place or thing if given; it doesn't end the run.",
         ["finding"], finding={"type": "string"}, at=PLACE),
     "screenshot": tool(
@@ -153,70 +89,61 @@ TOOLS = {
 }
 
 
-def rounded(value):
-    """A reply with its numbers to a tenth, for reading and comparing."""
-    if isinstance(value, float):
-        return round(value, 1)
-    if isinstance(value, list):
-        return [rounded(v) for v in value]
-    if isinstance(value, dict):
-        return {k: rounded(v) for k, v in value.items()}
-    return value
+def forwarded(listed):
+    """The game's tools a playtester is given, as an MCP client lists them:
+    without what they answer with as data, since what it reads is their
+    text."""
+    tools = []
+    for listed_tool in listed:
+        if listed_tool["name"] in FORWARDED:
+            tools.append({k: v for k, v in listed_tool.items() if k != "outputSchema"})
+    return tools
 
 
-def shown(seen):
-    """A look as the model's given it: rounded, without what play.py adds
-    for its own use."""
-    seen = rounded(seen)
-    # A button that's neither dimmed nor chosen is its id alone.
-    seen["buttons"] = [b["id"] if b.keys() == {"id"} else b for b in seen.get("buttons", [])]
-    for thing in seen["things"]:
-        for key in ("mine", "x", "y"):
-            thing.pop(key, None)
-    return seen
-
-
-def changes(seen, before):
-    """A look with only the things that differ from those of the look
-    before, by id, and the ids of those it no longer lists."""
-    now = {t["id"]: t for t in seen["things"]}
-    changed = [t for id, t in now.items() if before.get(id) != t]
-    gone = sorted(set(before) - set(now))
-    return {**seen, "things": changed, "gone": gone, "unchanged": len(now) - len(changed)}
+def text(result):
+    """A tool result's words."""
+    return "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
 
 
 class Run:
     """One playtest at a time: the match it plays, and what it leaves."""
 
-    def __init__(self, runs=RUNS, opener=play.Match, games=GAMES):
+    def __init__(self, runs=RUNS, opener=play.Match, games=GAMES, lister=play.tools):
         self.runs, self.opener, self.games = Path(runs), opener, Path(games)
+        self.lister = lister
+        self.listed = None
         self.match = None
         self.dir = None
         self.ended = None
 
+    def tools(self):
+        """The tools offered: the game's a playtester plays with, then the
+        run's own."""
+        if self.listed is None:
+            self.listed = forwarded(self.lister())
+        return [*self.listed, *({"name": name, **t} for name, t in TOOLS.items())]
+
     def call(self, name, args):
-        """Calls a tool by name, answering with what it found, logged."""
-        if name not in TOOLS:
-            raise play.Failed(f"no tool {name!r}")
+        """Calls a tool by name, answering with what it found, logged: the
+        game's as its text, the run's own as data."""
         args = dict(args or {})
-        why = args.pop("why", None)
         if name == "start":
             return self.start(**args)
+        if name not in TOOLS and name not in FORWARDED:
+            raise play.Failed(f"no tool {name!r}")
         if not self.match:
             raise play.Failed("no match: start one")
         if self.ended:
             raise play.Failed("the match is over: start another")
         self.turn += 1
         entry = {"turn": self.turn, "tool": name, "args": args}
-        if why:
-            entry["why"] = why
-        self.sent = []
         try:
             if self.turn > self.turns:
                 return self._finish({"outcome": f"out of turns: {self.turns}", "won": False,
-                              "time": self.match.now()})
-            answer = getattr(self, f"_{name}", None)
-            answer = answer(**args) if answer else getattr(self.match, name)(**args)
+                                     "time": self.match.now()})
+            if name in FORWARDED:
+                return self._forward(name, args, entry)
+            answer = getattr(self, f"_{name}")(**args)
             entry["answer"] = answer
             return answer
         except play.Ended as e:
@@ -231,7 +158,6 @@ class Run:
                 entry["refused"] = e.refused
             raise
         finally:
-            entry["sent"], self.sent = self.sent, []
             if not self.ended:
                 try:
                     entry["time"] = self.match.now()
@@ -239,10 +165,35 @@ class Run:
                 except play.Failed:
                     pass
             self._log(entry)
-            if name != "look":
-                self.since_look.append(entry)
+            self.moment = [*self.moment, entry][-MOMENT:]
             if self.ended:
                 self._close_log()
+
+    def _forward(self, name, args, entry):
+        """Calls a game's tool, answering with its text, and with how the
+        run ended if it did."""
+        result = self.match.mcp.call(name, args)
+        said = text(result)
+        entry["text"] = said
+        entry["answer"] = result.get("structuredContent")
+        if result.get("isError"):
+            refused = (entry["answer"] or {}).get("refused")
+            raise play.Failed(said, refused)
+        self._count_refusals(entry["answer"])
+        if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
+            self._shot("start.png", "The start", must=False)
+        try:
+            self.match.check()
+        except play.Ended as e:
+            entry["ended"] = e.how
+            ended = self._finish(e.how)
+            return f"{said}\nended: {json.dumps(ended)}"
+        return said
+
+    def _count_refusals(self, answer):
+        """Counts a turn's refused orders among the requests that failed."""
+        orders = (answer or {}).get("orders") or []
+        self.failed += sum("refused" in o for o in orders)
 
     def start(self, map, game="aa", hud="modern", seed=1, limit=GAME_TIME, turns=TURNS,
               model=None, judge=None):
@@ -264,58 +215,31 @@ class Run:
         self.args = {"map": map, "game": game, "hud": hud, "seed": seed,
                      "limit": limit, "turns": turns, "model": model, "judge": judge}
         self.turn, self.turns = 0, turns
-        self.findings, self.shots, self.since_look, self.last = [], [], [], {}
+        self.findings, self.shots, self.moment = [], [], []
         self.objectives, self.failed = [], 0
-        self.ended, self.sent, self.match = None, [], None
+        self.ended, self.match = None, None
         self.logged = open(self.dir / "log.jsonl", "w")
         self._log({"start": self.args})
         # How long each frame and tick took, for how the game ran.
         self.match = self.opener(map, game=game, hud=hud, seed=seed, limit=limit,
                                  args=["--perf", str(self.dir / "perf.jsonl")])
-        self._listen(self.match.mcp)
         notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
                  if f.exists()]
-        return {"run": str(self.dir), "notes": "\n".join(notes) or None,
-                "look": self._look(full=True)}
+        seen = text(self.match.mcp.call("look", {}))
+        return f"run {self.dir}\n\n{''.join(notes) or 'No notes yet.'}\n\n{seen}"
 
-    def _listen(self, mcp):
-        """Keeps each request a call sends the game, with what came back."""
-        ask = mcp.ask
-
-        def asked(request, **fields):
-            sent = {"request": request, **fields}
-            try:
-                got = ask(request, **fields)
-            except play.Failed as e:
-                self.sent.append({"sent": sent, "refused": e.refused or str(e)})
-                raise
-            self.sent.append({"sent": sent} if request in READS else {"sent": sent, "got": got})
-            return got
-        mcp.ask = asked
-
-    def _look(self, full=False):
-        seen = shown(self.match.look())
+    def _seen(self):
+        """What the player sees now, as data."""
+        seen = self.match.look()
         self.objectives = seen.get("objectives", self.objectives)
-        before, self.last = self.last, {t["id"]: t for t in seen["things"]}
-        self.since_look = []
-        return seen if full or not before else changes(seen, before)
-
-    def _wait(self, seconds=None, until=None, said=True):
-        self.match.wait(seconds=seconds, until=until, said=said)
-        if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
-            self._shot("start.png", "The start", must=False)
-        seen = self._look()
-        if getattr(self.match, "woken", False):
-            seen["woke"] = "said" if until is None else f"said, before {until}"
         return seen
 
     def _report(self, finding, at=None):
-        seen = shown(self.match._seen())
+        seen = self._seen()
         n = len(self.findings) + 1
         shot = self._shot(f"finding-{n}.png", finding, at, must=False)
         self.findings.append({"turn": self.turn, "time": seen["time"], "finding": finding,
-                              "requests": list(self.since_look), "look": seen,
-                              "screenshot": shot})
+                              "calls": list(self.moment), "look": seen, "screenshot": shot})
         return f"noted, finding {n}"
 
     def _screenshot(self, caption, at=None):
@@ -335,11 +259,13 @@ class Run:
         try:
             if at is not None:
                 if not isinstance(at, (list, tuple)):
-                    found = self.match._things(at)
+                    seen = self.match.look()
+                    found = [t for t in seen["things"] if t["id"] == at
+                             or (t["mine"] and t["template"] == at)]
                     if not found:
                         raise play.Failed(f"the player knows of no {at}")
                     at = found[0]["at"]
-                back = self.match._seen()["camera"]
+                back = self.match.look()["camera"]
                 self.match.camera(at=at)
             self.match.screenshot(self.dir / name)
         except play.Closed:
@@ -372,7 +298,7 @@ class Run:
         self.ended = how
         try:
             self.match.record(file=self.dir / "match.film")
-            self.objectives = self.match._seen().get("objectives", self.objectives)
+            self._seen()
         except play.Failed:
             pass
         if how.get("over"):
@@ -492,7 +418,7 @@ def written(report):
         for shot in report["shots"]:
             lines += [f"At {shot['time']:.0f} game seconds: {shot['caption']}", "",
                       f"![{shot['caption']}]({shot['file']})", ""]
-    lines += [f"{report['failed_requests']} of the playtester's requests failed.", ""]
+    lines += [f"{report['failed_requests']} of the playtester's requests and orders failed.", ""]
     if report["perf"]:
         lines += ["## How the game ran", "", "```", report["perf"], "```", ""]
     lines += ["## Findings", ""]
@@ -502,10 +428,11 @@ def written(report):
         lines += [f"### {n}. At {found['time']:.0f} game seconds", "", found["finding"], ""]
         if found.get("screenshot"):
             lines += [f"![Finding {n}]({found['screenshot']})", ""]
-        for r in found["requests"]:
-            how = r.get("error") or json.dumps(r.get("answer"))
+        for call in found["calls"]:
+            how = call.get("error") or call.get("text") or json.dumps(call.get("answer"))
             # report.json keeps a long answer, such as a look, whole.
             how = how if len(how) <= ANSWER_SHOWN else how[:ANSWER_SHOWN] + "…"
-            lines.append(f"- {r['tool']} {json.dumps(r['args'])}: {how}")
+            lines += [f"- {call['tool']} {json.dumps(call['args'])}:", "", "  ```",
+                      *(f"  {line}" for line in how.splitlines()), "  ```"]
         lines.append("")
     return "\n".join(lines)

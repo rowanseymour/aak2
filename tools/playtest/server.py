@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Serves a playtest's tools over MCP on stdin and stdout, so a Claude Code
-session can play a map as a person would: tools/play.py's requests, plus
-report for findings. docs/playtesting.md says how a run goes and what it
-leaves."""
+session can play a map as a person would: the game's own tools for playing,
+passed on as the game serves them, and the run's own, such as report for
+findings. docs/playtesting.md says how a run goes and what it leaves."""
 
 import json
 import os
@@ -11,12 +11,13 @@ import sys
 import traceback
 from pathlib import Path
 
-from session import TOOLS, Run, play
+from session import Run, play
 
 SERVER = {"name": "playtest", "version": "1"}
 INSTRUCTIONS = (
-    "Plays a map as a person would, paused while you think: start a map, look, act, wait, "
-    "and report what a playtester would tell its makers. Only what a player has is offered."
+    "Plays a map as a person would, paused while you think: start a map, then play it a turn "
+    "at a time, each giving orders and playing on until something needs you, and report what "
+    "a playtester would tell its makers. Only what a player has is offered."
 )
 
 
@@ -33,7 +34,7 @@ def answer(run, message):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [{"name": name, **t} for name, t in TOOLS.items()]}
+        result = {"tools": run.tools()}
     elif method == "tools/call":
         result = called(run, params.get("name"), params.get("arguments"))
     else:
@@ -45,7 +46,8 @@ def answer(run, message):
 def called(run, name, args):
     """A tool's result: what it answered, or why it couldn't."""
     try:
-        text, failed = json.dumps(run.call(name, args), separators=(",", ":")), False
+        answer, failed = run.call(name, args), False
+        text = answer if isinstance(answer, str) else json.dumps(answer, separators=(",", ":"))
     except (play.Failed, TypeError, ValueError) as e:
         text, failed = str(e), True
     except Exception:

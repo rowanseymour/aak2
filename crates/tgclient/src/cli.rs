@@ -36,6 +36,8 @@ options:
   --mcp [<port>]            take requests of what a player does and sees as MCP
                             tools, on stdin and stdout, or over HTTP on a port
                             of this machine, in a match no other machine shares
+  --mcp-tools               print the MCP tools as JSON and exit, for a client
+                            that serves them on
   --screenshot <file.png>   save a frame to a file and exit, without a window
                             or sound
   --shot-after <seconds>    with --screenshot, play that long into the match first

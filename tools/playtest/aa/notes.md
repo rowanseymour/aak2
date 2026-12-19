@@ -12,17 +12,17 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 - What the screen says (messages, subtitles, objectives) comes in `said`. Tutorials and
   missions say what they want there, and often wait for you to press what they name, such as
   the message log's button (`panel.messages`).
-- Buttons are named for what they do. A dimmed one says why. Hover one to read its tooltip:
-  name, cost, upkeep and what it's for.
+- Buttons are named for what they do. A dimmed one says why. `explain` one to read its
+  tooltip: name, cost, upkeep and what it's for.
 - While a panel such as the message log is up, the map takes no clicks: close it
   (`panel.close`) once you've read it.
 - A click is refused as `out_of_view` where the view doesn't show what it's on. Click the
-  minimap there first (`click` with `on: "minimap"`) to bring it into view. With an order
+  minimap there first (`click` with `minimap: true`) to bring it into view. With an order
   waiting for its target, a click on the minimap gives it there instead.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
-- Missions also give timed prompts, such as to retreat before a regiment routs. Wait in short
-  steps while one may come, rather than until a fight is over.
+- Missions also give timed prompts, such as to retreat before a regiment routs. A turn stops
+  for what's said, so play on without `until` while one may come.
 
 ## Orders
 
