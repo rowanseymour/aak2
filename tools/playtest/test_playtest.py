@@ -25,7 +25,7 @@ def thing(id, at, mine=False, moving=False):
             "health": 1.0, "moving": moving, "mine": mine, "x": at[0], "y": at[1]}
 
 
-class Port:
+class Mcp:
     def __init__(self, match):
         self.match = match
 
@@ -41,7 +41,7 @@ class Match:
     """Stands in for play.Match: a match whose things are what it's given."""
 
     def __init__(self, map, **_):
-        self.port = Port(self)
+        self.mcp = Mcp(self)
         self.scratch = tempfile.mkdtemp()
         self.time, self.steps, self.won = 0.0, 0, False
         self.things = [thing(1, [10.04, 20.0], mine=True), thing(2, [50.0, 50.0])]
@@ -74,7 +74,7 @@ class Match:
     def record(self, file=None):
         if file:
             Path(file).write_bytes(b"film")
-        return self.port.ask("record")
+        return self.mcp.ask("record")
 
     def wait(self, seconds=None, until=None, said=False):
         self.time += seconds
@@ -87,10 +87,10 @@ class Match:
         Path(file).write_bytes(b"png")
 
     def press(self, button, mouse="left"):
-        self.port.ask("press", button=button, mouse=mouse)
+        self.mcp.ask("press", button=button, mouse=mouse)
 
     def select(self, things):
-        self.port.ask("click", on={"object": things[0]})
+        self.mcp.ask("click", on={"object": things[0]})
         return things
 
     def close(self, leave=None):
@@ -122,7 +122,7 @@ class Clicks(unittest.TestCase):
     def test_a_click_on_the_minimap_is_where_it_draws_a_place_or_thing(self):
         match = object.__new__(play.Match)
         asked = []
-        match.port = type("Port", (), {"ask": lambda _, r, **f: asked.append((r, f))})()
+        match.mcp = type("Mcp", (), {"ask": lambda _, r, **f: asked.append((r, f))})()
         match._seen = lambda: {"things": [thing(2, [50.0, 60.0])], "selected": []}
         match.click([5, 6], on="minimap")
         match.click(2, button="right", held="shift", on="minimap")
@@ -157,8 +157,8 @@ class Looks(unittest.TestCase):
         self.assertEqual(later["unchanged"], 1)
 
 
-class GamePort:
-    """Stands in for a game's driving port: advance plays time on, saying
+class GameMcp:
+    """Stands in for the game's MCP: advance plays time on, saying
     what's due by then, and a click takes or leaves what's being aimed."""
 
     def __init__(self, says=(), takes=True):
@@ -183,9 +183,9 @@ class GamePort:
         raise AssertionError(request)
 
 
-def played(port):
+def played(mcp):
     match = object.__new__(play.Match)
-    match.port, match.ended, match.limit, match.realtime = port, None, None, False
+    match.mcp, match.ended, match.limit, match.realtime = mcp, None, None, False
     match.dev, match.stood = False, {}
     return match
 
@@ -193,9 +193,9 @@ def played(port):
 class Requests(unittest.TestCase):
     def test_a_wait_answers_early_once_something_is_said_if_asked(self):
         said = {"event": "message", "at": 3.0, "text": "Click a formation button"}
-        self.assertGreaterEqual(played(GamePort([dict(said)])).wait(seconds=10), 10)
-        self.assertLess(played(GamePort([dict(said)])).wait(seconds=10, said=True), 4)
-        match = played(GamePort([dict(said)]))
+        self.assertGreaterEqual(played(GameMcp([dict(said)])).wait(seconds=10), 10)
+        self.assertLess(played(GameMcp([dict(said)])).wait(seconds=10, said=True), 4)
+        match = played(GameMcp([dict(said)]))
         self.assertLess(match.wait(until="objective objective_11 completed", seconds=300,
                                    said=True), 4)
         self.assertTrue(match.woken)
@@ -203,15 +203,15 @@ class Requests(unittest.TestCase):
         self.assertFalse(match.woken)
 
     def test_a_wait_until_runs_out_after_its_seconds(self):
-        match = played(GamePort())
+        match = played(GameMcp())
         with self.assertRaisesRegex(play.Failed, "within 20 game seconds"):
             match.wait(until="objective objective_11 completed", seconds=20)
         self.assertLess(match.now(), 21)
 
     def test_a_click_while_aiming_fails_if_it_isnt_taken(self):
         with self.assertRaisesRegex(play.Failed, "wasn't taken.*where to unpack"):
-            played(GamePort(takes=False)).click([158, 110])
-        played(GamePort(takes=True)).click([150, 128])
+            played(GameMcp(takes=False)).click([158, 110])
+        played(GameMcp(takes=True)).click([150, 128])
 
 
 class Runs(unittest.TestCase):

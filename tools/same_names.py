@@ -36,7 +36,7 @@ def screens(match):
             match.press("formation.picker")
             match.wait(seconds=0.2)
         # A list, not _buttons()'s dict, to see an id given twice.
-        return [b["id"] for b in match.port.ask("ui")["buttons"]]
+        return [b["id"] for b in match.mcp.ask("ui")["buttons"]]
 
     seen = {"start": listed()}
     match.move([regiment], [corps["x"] + 25, corps["y"] + 25])

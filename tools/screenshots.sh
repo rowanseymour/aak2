@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds the README's screenshots in docs/screenshots/: those from the game
-# each set up through its driving port by tools/screenshots.py, and the
+# each set up through its MCP by tools/screenshots.py, and the
 # editor's with a window open on an object. Name some to rebuild only those. K2's, named k2-*, are
 # shot from the folder K2_INSTALL names, and skipped without it.
 #

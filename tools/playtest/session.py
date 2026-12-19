@@ -272,15 +272,15 @@ class Run:
         # How long each frame and tick took, for how the game ran.
         self.match = self.opener(map, game=game, hud=hud, seed=seed, limit=limit,
                                  args=["--perf", str(self.dir / "perf.jsonl")])
-        self._listen(self.match.port)
+        self._listen(self.match.mcp)
         notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
                  if f.exists()]
         return {"run": str(self.dir), "notes": "\n".join(notes) or None,
                 "look": self._look(full=True)}
 
-    def _listen(self, port):
+    def _listen(self, mcp):
         """Keeps each request a call sends the game, with what came back."""
-        ask = port.ask
+        ask = mcp.ask
 
         def asked(request, **fields):
             sent = {"request": request, **fields}
@@ -291,7 +291,7 @@ class Run:
                 raise
             self.sent.append({"sent": sent} if request in READS else {"sent": sent, "got": got})
             return got
-        port.ask = asked
+        mcp.ask = asked
 
     def _look(self, full=False):
         seen = shown(self.match.look())
@@ -381,7 +381,7 @@ class Run:
             self._shot("ended.png", "The end", must=False)
             if not how["won"]:
                 try:
-                    self.match.port.ask("save", file=str(self.dir / "ended.RSG"))
+                    self.match.mcp.ask("save", file=str(self.dir / "ended.RSG"))
                 except play.Failed:
                     pass
             try:

@@ -24,10 +24,10 @@ As a module, Match is the same requests as methods:
         match.move([4097], [140, 96])
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
-It plays the game through its driving port, which offers only what a
-player has, so a run proves a map can be played fairly. With --dev, the
-game also takes the port's cheats, for setting a scenario up, and they're
-requests too, such as create and look's hidden.
+It plays the game through the game's own MCP tools, on its stdin and
+stdout, which offer only what a player has, so a run proves a map can be
+played fairly. With --dev, the game also takes its cheats, for setting a
+scenario up, and they're requests too, such as create and look's hidden.
 The match stays paused between requests, and plays on only while a request
 waits on it, unless --realtime has it play on in real time throughout.
 A match that ends with the player not winning leaves a screenshot, a save
@@ -38,19 +38,22 @@ import argparse
 import json
 import math
 import os
+import queue
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Real seconds the game is given to answer a line before it's taken as hung.
+# Real seconds the game is given to answer a request before it's taken as hung.
 ANSWER_WAIT = 180
+# The MCP protocol version asked for.
+PROTOCOL = "2025-06-18"
 # Game seconds a paused match is played on at a time while a request waits.
 STEP = 0.5
 # The least `advance` is asked for, which plays at least a tick.
@@ -91,8 +94,7 @@ class Failed(Exception):
 
 
 class Closed(Failed):
-    """The game's driving port is no use any more: closed, as it is when the
-    game ends, or not answering."""
+    """The game is no use any more: ended, or not answering."""
 
 
 class Ended(Exception):
@@ -103,35 +105,64 @@ class Ended(Exception):
         self.how = how
 
 
-class Port:
-    """A connection to a game's driving port, keeping what the screen says
-    as it says it."""
+class Mcp:
+    """The game's MCP, on the stdin and stdout of the game it started,
+    keeping what the screen says as it says it."""
 
-    def __init__(self, port):
-        self.sock = socket.create_connection(("127.0.0.1", port))
-        self.sock.settimeout(ANSWER_WAIT)
-        self.file = self.sock.makefile("r", encoding="utf-8", newline="\n")
+    def __init__(self, game):
+        self.game = game
+        self.lines = queue.Queue()
         self.heard = []
+        self.asked = 0
+        threading.Thread(target=self._read, daemon=True).start()
+        self._call("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
+                                  "clientInfo": {"name": "play.py", "version": "1"}},
+                   "initialize")
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def ask(self, request, **fields):
-        """Sends a request and returns what its reply holds, failing on a
-        refusal."""
-        line = json.dumps({"request": request, **fields})
+        """Calls the tool a request names and returns what its reply holds,
+        failing on a refusal."""
+        what = json.dumps({"request": request, **fields})
+        result = self._call("tools/call", {"name": request, "arguments": fields}, what)
+        got = result.get("structuredContent") or {}
+        self.heard.extend(got.get("heard", []))
+        if "refused" in got:
+            raise Failed(refusal(got["refused"]), got["refused"])
+        if result.get("isError"):
+            said = " ".join(c.get("text", "") for c in result.get("content", []))
+            raise Failed(f"{what}: {said}")
+        return got.get("ok")
+
+    def _read(self):
+        for line in self.game.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def _send(self, message):
         try:
-            self.sock.sendall((line + "\n").encode())
-            for got in self.file:
-                got = json.loads(got)
-                if "event" in got:
-                    self.heard.append(got)
-                elif "error" in got:
-                    raise Failed(refusal(got), got)
-                else:
-                    return got["ok"]
-        except TimeoutError:
-            raise Closed(f"the game didn't answer {line} in {ANSWER_WAIT}s") from None
-        except OSError:
-            pass
-        raise Closed(f"the game closed its driving port after {line}")
+            self.game.stdin.write(json.dumps(message) + "\n")
+            self.game.stdin.flush()
+        except (OSError, ValueError):
+            raise Closed(f"the game has ended, so took no {message.get('method')}") from None
+
+    def _call(self, method, params, what):
+        """What a JSON-RPC request comes to, once its answer comes."""
+        self.asked += 1
+        self._send({"jsonrpc": "2.0", "id": self.asked, "method": method, "params": params})
+        while True:
+            try:
+                line = self.lines.get(timeout=ANSWER_WAIT)
+            except queue.Empty:
+                raise Closed(f"the game didn't answer {what} in {ANSWER_WAIT}s") from None
+            if line is None:
+                raise Closed(f"the game ended after {what}")
+            answer = json.loads(line)
+            if answer.get("id") != self.asked:
+                continue
+            if "error" in answer:
+                raise Failed(f"{what}: {answer['error'].get('message')}")
+            return answer["result"]
 
 
 def refusal(refused):
@@ -185,19 +216,18 @@ class Match:
             match.append("--dev")
         if headless:
             match.append("--headless")
-        port = free_port()
         settings = {"hud": hud, **(options or {})}
         (self.scratch / "options.toml").write_text(
             "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items()))
         self.log = open(self.scratch / "game.log", "w")
         self.game = subprocess.Popen(
             [program, os.path.expanduser(data), *match, *args,
-             "--drive", str(port),
-             "--options", self.scratch / "options.toml"],
-            cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT,
+             "--mcp", "--options", self.scratch / "options.toml"],
+            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+            text=True, encoding="utf-8",
         )
         try:
-            self.port = connect(port, self.game, menus=menus)
+            self.mcp = connect(self.game, menus=menus)
             if not menus:
                 self.begun()
         except BaseException:
@@ -207,9 +237,9 @@ class Match:
     def begun(self):
         """Waits for the match to begin, as after pressing through the
         menus to one, and pauses it unless it plays in real time."""
-        until_in_match(self.port, self.game)
+        until_in_match(self.mcp, self.game)
         if not self.realtime:
-            self.port.ask("pause", paused=True)
+            self.mcp.ask("pause", paused=True)
         self.kingdom = self._seen()["kingdom"]
 
     def __enter__(self):
@@ -226,12 +256,12 @@ class Match:
         things the player knows of, each with whether it's the player's.
         With hidden, a cheat, also what the fog hides."""
         seen = self._seen(hidden)
-        seen["said"], self.port.heard = self.port.heard, []
+        seen["said"], self.mcp.heard = self.mcp.heard, []
         return seen
 
     def _seen(self, hidden=False):
         """What `look` says, keeping what's been said for the next look."""
-        seen = self.port.ask("look", **({"hidden": True} if hidden else {}))
+        seen = self.mcp.ask("look", **({"hidden": True} if hidden else {}))
         for thing in seen["things"]:
             thing["mine"] = thing["section"] == "mine"
             thing["x"], thing["y"] = thing["at"]
@@ -345,7 +375,7 @@ class Match:
             raise Failed(f"a click is on the map or the minimap, not {on!r}")
         seen = self._seen()
         if on == "minimap":
-            self.port.ask("click", mouse=button, held=held, on={"minimap": self._place(at)})
+            self.mcp.ask("click", mouse=button, held=held, on={"minimap": self._place(at)})
         else:
             self._click_on(button, at, held=held)
         if seen.get("aiming") and button == "left" and not held:
@@ -362,15 +392,15 @@ class Match:
         """Holds the pointer over a button, by its id, and answers with what
         its tooltip says, such as what it costs and what it's for, then
         takes the pointer off it."""
-        self.port.ask("hover", button=button)
+        self.mcp.ask("hover", button=button)
         try:
             return self._seen().get("tip")
         finally:
-            self.port.ask("hover")
+            self.mcp.ask("hover")
 
     def key(self, chord):
         """Presses a key as a hotkey file writes it, such as "esc" or "ctrl-s"."""
-        self.port.ask("key", key=chord)
+        self.mcp.ask("key", key=chord)
 
     def wait(self, seconds=None, until=None, said=False):
         """Plays on for seconds of game time, or until what's named comes
@@ -381,10 +411,10 @@ class Match:
         whether it did. Answers with the game time."""
         if seconds is None and until is None:
             raise Failed("wait takes seconds, until or both")
-        heard, self.woken = len(self.port.heard), False
+        heard, self.woken = len(self.mcp.heard), False
 
         def woke():
-            self.woken = said and len(self.port.heard) > heard
+            self.woken = said and len(self.mcp.heard) > heard
             return self.woken
         if until is None:
             self._play_on(float(seconds), woke, None)
@@ -403,26 +433,26 @@ class Match:
         """Hurries on the scripted scene playing, as Escape does, answering
         once it's ended. Skipping plays the match on, so it's paused again
         unless it plays in real time."""
-        self.port.ask("skip_scene")
+        self.mcp.ask("skip_scene")
         if not self.realtime:
-            self.port.ask("pause", paused=True)
+            self.mcp.ask("pause", paused=True)
 
     def camera(self, at=None, zoom=None, pitch=None):
         """Points the camera at a place, zoomed from 0, all the way out, to
         1, all the way in, and tilted pitch degrees down, leaving what's
         left out as it is."""
         fields = {"at": list(at) if at is not None else None, "zoom": zoom, "pitch": pitch}
-        self.port.ask("camera", **{k: v for k, v in fields.items() if v is not None})
+        self.mcp.ask("camera", **{k: v for k, v in fields.items() if v is not None})
 
     def screenshot(self, file):
         """Saves what the screen shows to a PNG file."""
-        self.port.ask("screenshot", file=str(file))
+        self.mcp.ask("screenshot", file=str(file))
 
     def record(self, file=None):
         """How many steps the match has played and its hash, which runs
         that have played out the same way share; given a file, also keeps
         the match so far there as a film for tgserver."""
-        return self.port.ask("record", **({"file": str(file)} if file else {}))
+        return self.mcp.ask("record", **({"file": str(file)} if file else {}))
 
     # Cheats, which the game takes only with dev.
 
@@ -435,36 +465,36 @@ class Match:
             fields["at"] = list(at)
         if kingdom is not None:
             fields["kingdom"] = kingdom
-        return self.port.ask("create", **fields)
+        return self.mcp.ask("create", **fields)
 
     def objects(self):
         """Everything on the map, fog or not."""
-        return self.port.ask("objects")
+        return self.mcp.ask("objects")
 
     def triggers(self, id=None):
         """The map's triggers, or the one with an id with its events,
         conditions and effects."""
-        return self.port.ask("triggers", **({} if id is None else {"id": id}))
+        return self.mcp.ask("triggers", **({} if id is None else {"id": id}))
 
     def play_as(self, kingdom):
         """Plays as another kingdom, by id or name, from here on."""
-        self.port.ask("play_as", kingdom=kingdom)
+        self.mcp.ask("play_as", kingdom=kingdom)
         self.kingdom = self._seen()["kingdom"]
         self.stood = {}
 
     def destroy_selected(self):
         """Destroys what's selected."""
-        self.port.ask("destroy_selected")
+        self.mcp.ask("destroy_selected")
 
     def decide(self, kingdom, won=True):
         """Has a kingdom, by id or name, win the match, or lose it."""
-        return self.port.ask("decide", kingdom=kingdom, won=won)
+        return self.mcp.ask("decide", kingdom=kingdom, won=won)
 
     def check(self):
         """Raises Ended once the mission is over."""
         if self.ended:
             raise Ended(self.ended)
-        outcome = self.port.ask("outcome")
+        outcome = self.mcp.ask("outcome")
         over = outcome["over"]
         at = self.now() if over or self.limit else None
         if not over and not (self.limit and at >= self.limit):
@@ -491,32 +521,37 @@ class Match:
             if time.monotonic() > until:
                 raise Failed(f"no debriefing came up; there's {', '.join(buttons) or 'nothing'}")
             if "outcome.end" in buttons:
-                self.port.ask("press", button="outcome.end")
+                self.mcp.ask("press", button="outcome.end")
             else:
                 time.sleep(self.poll)
-        self.port.ask("screenshot", file=str(file))
+        self.mcp.ask("screenshot", file=str(file))
 
     def close(self, leave=None):
         """Quits the game, leaving what to look into a match with, unless
         told not to: by default, if it wasn't won."""
-        port = getattr(self, "port", None)
+        mcp = getattr(self, "mcp", None)
         if leave is None:
             leave = not (self.ended and self.ended["won"])
         left = []
-        if port:
+        if mcp:
             for request, name in (("screenshot", "ended.png"), ("save", "ended.RSG")) if leave else ():
                 path = self.scratch / name
                 try:
-                    port.ask(request, file=str(path))
+                    mcp.ask(request, file=str(path))
                     left.append(f"{request} {path}")
                 except Closed:
                     break
                 except Failed:
                     pass
             try:
-                port.ask("quit")
+                mcp.ask("quit")
             except Failed:
                 pass
+        # The game ends once nothing's left asking.
+        try:
+            self.game.stdin.close()
+        except OSError:
+            pass
         try:
             status = self.game.wait(10)
         except subprocess.TimeoutExpired:
@@ -527,7 +562,7 @@ class Match:
             shutil.rmtree(self.scratch, ignore_errors=True)
             return
         if status:
-            # Without the driving port's own lines, which asking fills it with.
+            # Without the lines saying what was asked, which asking fills it with.
             logged = Path(self.log.name).read_text(errors="replace").splitlines()
             ended = [l for l in logged if " drive: " not in l][-LOG_SHOWN:]
             left.append(f"the game ended with status {status}; its log ends:\n  "
@@ -560,7 +595,7 @@ class Match:
             else:
                 # At least a tick's worth, as advance plays none for less.
                 step = max(MIN_STEP, min(STEP, until - now))
-                if self.port.ask("advance", seconds=round(step, 3))["time"] <= now:
+                if self.mcp.ask("advance", seconds=round(step, 3))["time"] <= now:
                     raise stopped
             stuck = self._stuck()
             if stuck:
@@ -571,7 +606,7 @@ class Match:
         the player's things look shows moving that haven't left where they
         stand for STUCK_AFTER game seconds."""
         if self.dev:
-            return [s["how"] for s in self.port.ask("stuck")]
+            return [s["how"] for s in self.mcp.ask("stuck")]
         seen = self._seen()
         now, stuck, stood = seen["time"], [], {}
         for thing in seen["things"]:
@@ -596,7 +631,7 @@ class Match:
             x, y = at
             for dx, dy in BESIDE:
                 try:
-                    return self.port.ask("click", mouse=mouse, held=held,
+                    return self.mcp.ask("click", mouse=mouse, held=held,
                                          on={"map": [x + dx, y + dy]})
                 except Failed as e:
                     if e.kind != "not_clear":
@@ -615,7 +650,7 @@ class Match:
         def clicked():
             nonlocal blocked
             try:
-                self.port.ask("click", mouse=mouse, held=held, on=on)
+                self.mcp.ask("click", mouse=mouse, held=held, on=on)
                 return True
             except Failed as e:
                 if e.kind != "not_under_cursor":
@@ -648,7 +683,7 @@ class Match:
 
     def _buttons(self):
         """The buttons on screen, by id, each with why it's dimmed or None."""
-        return {b["id"]: b.get("dimmed") for b in self.port.ask("ui")["buttons"]}
+        return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
 
     def _press(self, button, afford=False, mouse="left"):
         """Presses a button that's there and not dimmed, failing with why if
@@ -658,17 +693,17 @@ class Match:
         after = None
         if afford:
             try:
-                self.port.ask("hover", button=button)
+                self.mcp.ask("hover", button=button)
             except Failed as e:
                 if e.kind != "missing":
                     raise
             else:
                 after = self._after()
-                self.port.ask("hover")
+                self.mcp.ask("hover")
                 if after is not None and after < 0:
                     raise Failed(f"{button} costs {-after:.0f} more money than there is")
         try:
-            self.port.ask("press", button=button, mouse=mouse)
+            self.mcp.ask("press", button=button, mouse=mouse)
         except Failed as e:
             if e.kind == "missing":
                 buttons = self._buttons()
@@ -696,7 +731,7 @@ class Match:
         wanted isn't on the page shown."""
         buttons = self._buttons()
         if button not in buttons and "action.cancel" in buttons:
-            self.port.ask("press", button="action.cancel")
+            self.mcp.ask("press", button="action.cancel")
 
     def _after(self):
         """The money that what the hovered button buys would leave, if it
@@ -769,36 +804,28 @@ def slug(name):
     return "-".join(re.split(r"[^0-9a-z]+", str(name).lower())).strip("-")
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def connect(port, game, menus=False):
-    """Connects once the game's driving port answers: in a match, or with
-    menus at once."""
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        if game.poll() is not None:
-            raise Failed(f"the game ended before the match began ({game.returncode})")
-        try:
-            driven = Port(port)
-        except OSError:
-            time.sleep(0.2)
-            continue
+def connect(game, menus=False):
+    """Connects to the game's MCP once it answers: in a match, or with menus
+    at once."""
+    try:
+        mcp = Mcp(game)
         if not menus:
-            until_in_match(driven, game, deadline)
-        return driven
-    raise Failed("the game's driving port never answered")
+            until_in_match(mcp, game)
+    except Closed:
+        try:
+            ended = game.wait(10)
+        except subprocess.TimeoutExpired:
+            raise
+        raise Failed(f"the game ended before the match began ({ended})") from None
+    return mcp
 
 
-def until_in_match(port, game, deadline=None):
+def until_in_match(mcp, game, deadline=None):
     """Waits for a match to have begun."""
     deadline = deadline or time.monotonic() + 180
     while True:
         try:
-            port.ask("outcome")
+            mcp.ask("outcome")
             return
         except Closed:
             raise

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shoots one of the README's scenes through the game's driving port, with
+"""Shoots one of the README's scenes through the game's MCP, with
 its cheats, for tools/screenshots.sh, which crops and keeps it.
 
     tools/screenshots.py PROGRAM DATA SCENE FILE.png
@@ -33,11 +33,11 @@ def stalingrad(match):
     match.skip_scene()
     match.select([2551])
     match.destroy_selected()
-    match.port.ask("advance", seconds=1)
+    match.mcp.ask("advance", seconds=1)
     match.select([2762])
     match.press("action.recruit")
     match.press("action.recruit.regiment-rus-tank-light")
-    match.port.ask("advance", seconds=4)
+    match.mcp.ask("advance", seconds=4)
     match.camera(at=[30, 423], zoom=0.55)
 
 
@@ -47,7 +47,7 @@ def normandy(match):
     rifles = match.create("regiment_usa_infantry", at=[352, 226])["id"]
     match.select([flame, rifles])
     match.camera(at=[342, 230], zoom=0.6)
-    match.port.ask("advance", seconds=3)
+    match.mcp.ask("advance", seconds=3)
 
 
 def el_alamein(match):
@@ -56,7 +56,7 @@ def el_alamein(match):
     match.create("regiment_gbr_tank_medium", at=[348, 294])
     match.create("regiment_ger_tank_heavy", at=[330, 280], kingdom="kingdom_1")
     match.create("regiment_ger_halftrack_at", at=[342, 278], kingdom="kingdom_1")
-    match.port.ask("advance", seconds=4)
+    match.mcp.ask("advance", seconds=4)
     match.camera(at=[342, 289], zoom=0.6)
     match.select([heavy])
     return 2.65
@@ -82,7 +82,7 @@ def berlin(match):
     match.select([hq["id"]])
     match.press("action.recruit")
     match.press("action.recruit.regiment-jpn-hq-infantry")
-    match.port.ask("advance", seconds=34)
+    match.mcp.ask("advance", seconds=34)
     x, y = hq["at"]
     match.camera(at=[x + 4, y + 4], zoom=0.5)
 
@@ -113,7 +113,7 @@ def k2_skirmish(match):
         match.create(f"company_{template}", at=at)
     for template, at in (("juggernaut", [72, 306]), ("pikeman", [78, 308])):
         match.create(f"company_{template}", at=at, kingdom="kingdom_1")
-    match.port.ask("advance", seconds=4)
+    match.mcp.ask("advance", seconds=4)
     match.camera(at=[68, 316], zoom=0.6)
     return 2.5
 
@@ -159,7 +159,7 @@ def main():
     try:
         seconds = scene(match)
         if seconds:
-            match.port.ask("pause", paused=False)
+            match.mcp.ask("pause", paused=False)
             time.sleep(seconds)
         match.screenshot(file)
     except (play.Failed, play.Ended) as e:

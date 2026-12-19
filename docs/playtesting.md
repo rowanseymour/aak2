@@ -138,9 +138,9 @@ A script of commands only says text, which a driver has to scrape, telling one r
 another by its wording, and can only ask what's changed. So the game serves `tools/play.py` an
 interface of its own:
 
-- **Transport**: JSON lines on a port of its own (`--drive PORT`), a request a line and a reply a
-  line, in a match no other machine shares. Each request waits for the screen to settle
-  before it's answered.
+- **Transport**: MCP on the game's stdin and stdout (`--mcp`), a tool for each request, in a
+  match no other machine shares. Each request waits for the screen to settle before it's
+  answered.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
   screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
@@ -152,9 +152,8 @@ interface of its own:
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "not_clear", "by": 13392}`, so neither
   `tools/play.py` nor the model reads wording to tell failures apart.
-- **Events**: what the screen says (messages, subtitles, objectives as they change) is sent as
-  it comes, so a run in real time hears it when a player would. They take the place of `look`'s
-  *said* there.
+- **What was said**: each reply carries what the screen has said since the request before
+  (messages, subtitles, objectives as they change), which `look`'s *said* gathers.
 
 [Driving the game](driving.md) says how to use it.
 
