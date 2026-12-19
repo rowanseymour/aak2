@@ -25,7 +25,7 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
   paused while you think, so take the time you need. Give `until` only to wait for one thing
   in particular, and `at_most` 0 to give orders, or just look, without playing on.
 - Go by what the screen says, as a player would: each turn's `look`, the messages and
-  objectives `said`, buttons and why they're dimmed, and tooltips (the `explain` order). Missions often wait for you to press
+  objectives `heard`, buttons and why they're dimmed, and tooltips (the `explain` order). Missions often wait for you to press
   what they name. Don't read the map's triggers or files to find out what it wants: a mission
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.

@@ -9,7 +9,7 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
   shows as last seen (`known`), each with its id and place in metres. Click things by id.
   Among them are `marker`s, what the minimap marks with nothing on the map to click, such as
   where an objective wants you: give one's id as a place to go.
-- What the screen says (messages, subtitles, objectives) comes in `said`. Tutorials and
+- What the screen says (messages, subtitles, objectives) comes in `heard`. Tutorials and
   missions say what they want there, and often wait for you to press what they name, such as
   the message log's button (`panel.messages`).
 - Buttons are named for what they do. A dimmed one says why. `explain` one to read its
