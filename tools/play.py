@@ -162,6 +162,18 @@ def refusal(refused):
     return f"{kind}: {json.dumps(rest)}" if rest else kind
 
 
+def main_checkout():
+    """The repository's main checkout, which a worktree shares its git
+    folder with, or this one's if it can't tell."""
+    try:
+        common = subprocess.run(
+            ["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+    return Path(common).parent
+
+
 def build(game="aa", features=()):
     """Builds a game's program from this checkout, answering with where it is."""
     flags = ["--features", ",".join(features)] if features else []
@@ -172,11 +184,13 @@ def build(game="aa", features=()):
 
 
 def tools(game="aa", program=None):
-    """The MCP tools a game's program serves, as it lists them, building it
-    first unless it's built."""
-    program = Path(program) if program else ROOT / "target/release" / game
-    if not program.exists():
-        program = build(game)
+    """The MCP tools a game's program serves, as it lists them: this
+    checkout's build, else the main checkout's, which a new worktree may not
+    have built yet, else this checkout's built now, which can take minutes."""
+    if program is None:
+        built = [ROOT / "target/release" / game, main_checkout() / "target/release" / game]
+        program = next((p for p in built if p.exists()), None) or build(game)
+    program = Path(program)
     listed = subprocess.run([program, "--mcp-tools"], capture_output=True, text=True)
     if listed.returncode:
         raise Failed(f"{program} listed no tools: {listed.stderr.strip()}")

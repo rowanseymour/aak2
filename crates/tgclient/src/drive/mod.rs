@@ -257,6 +257,15 @@ pub(crate) fn run(world: &mut World) {
 fn play_on(world: &mut World) {
     let mut driver = world.resource_mut::<Driver>();
     let mut playing = driver.playing.take().expect("playing on");
+    // A match left while it played on has nothing left to look at.
+    let in_match = (world.get_resource::<State<Screen>>())
+        .is_some_and(|s| *s.get() == Screen::Match)
+        && world.contains_resource::<crate::Sim>()
+        && world.contains_resource::<crate::Local>();
+    if !in_match {
+        world.resource_mut::<Driver>().driven = Some(Err(Refused::NotInMatch));
+        return;
+    }
     let looked = playing.look(world);
     let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
     world.resource_mut::<Driver>().stepping = paused;

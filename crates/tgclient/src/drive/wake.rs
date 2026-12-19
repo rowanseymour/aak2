@@ -272,14 +272,12 @@ impl PlayingOn {
         if world.resource::<Said>().told > self.told {
             stopped.push(Stopped::Said);
         }
-        let new = |t: &&Thing| !self.known.contains(&t.id);
-        stopped.extend(
-            mine.clone()
-                .filter(new)
-                .map(|t| Stopped::Out { thing: t.id }),
-        );
+        // What's handed over was known already, but wasn't the player's.
+        let out = mine.clone().filter(|t| !self.mine.contains_key(&t.id));
+        stopped.extend(out.map(|t| Stopped::Out { thing: t.id }));
         let enemy = (things.iter()).filter(|t| t.section == "seen" && t.relation == Some("enemy"));
-        stopped.extend(enemy.filter(new).map(|t| Stopped::Sighted { thing: t.id }));
+        let sighted = enemy.filter(|t| !self.known.contains(&t.id));
+        stopped.extend(sighted.map(|t| Stopped::Sighted { thing: t.id }));
         for t in mine {
             if !t.moving && self.mine.get(&t.id).is_some_and(|m| m.moving) {
                 stopped.push(Stopped::Idle { thing: t.id });
@@ -399,6 +397,13 @@ mod tests {
             losing.turned_to(&world, &things),
             [],
             "it was losing already"
+        );
+        let mut handed = things.clone();
+        handed[1].section = "mine";
+        assert!(
+            losing
+                .turned_to(&world, &handed)
+                .contains(&Stopped::Out { thing: 3 })
         );
         things.remove(0);
         assert_eq!(
