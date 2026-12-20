@@ -20,6 +20,9 @@ pub(super) const ACROSS: f32 = 100.0;
 /// Frames the camera draws before its picture is taken, for the scene to
 /// draw for it at all.
 const FRAMES: u32 = 3;
+/// Frames to wait for the picture to come back before giving up on it,
+/// rather than holding the reply forever.
+const GIVE_UP: u32 = 600;
 /// How high above the ground the camera looks down from, which is above
 /// anything on the map.
 const HEIGHT: f32 = 1000.0;
@@ -98,6 +101,13 @@ pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking,
 pub(super) fn shoot(mut commands: Commands, mut cameras: Query<(Entity, &mut Overhead)>) {
     for (entity, mut overhead) in &mut cameras {
         overhead.frames += 1;
+        if overhead.frames == GIVE_UP {
+            let file = overhead.file.display();
+            let said = format!("no overhead picture for {file} after {GIVE_UP} frames");
+            commands.entity(entity).despawn();
+            commands.trigger(Taken(Err(said)));
+            continue;
+        }
         if overhead.frames != FRAMES {
             continue;
         }
@@ -105,7 +115,13 @@ pub(super) fn shoot(mut commands: Commands, mut cameras: Query<(Entity, &mut Ove
         commands
             .spawn(Screenshot::image(overhead.target.clone()))
             .observe(
-                move |captured: On<ScreenshotCaptured>, mut commands: Commands| {
+                move |captured: On<ScreenshotCaptured>,
+                      mut commands: Commands,
+                      taking: Query<&Overhead>| {
+                    // Given up on already.
+                    if !taking.contains(entity) {
+                        return;
+                    }
                     let saved =
                         gridded(&captured.image, origin, across, &file).map(|_| file.clone());
                     commands.entity(entity).despawn();
@@ -127,4 +143,35 @@ fn gridded(
     }
     let (pixels, _) = crate::gridded::grid(map, origin, across);
     crate::gridded::save(&pixels, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_that_never_comes_back_is_given_up_on() {
+        let mut app = App::new();
+        app.init_resource::<Driver>()
+            .add_observer(super::super::shot_taken)
+            .add_systems(Update, shoot);
+        app.world_mut().resource_mut::<Driver>().shots = 1;
+        app.world_mut().resource_mut::<Driver>().driven = Some(Ok("{}".into()));
+        // Never captured: past the frame it's asked for already.
+        app.world_mut().spawn(Overhead {
+            file: "lost.png".into(),
+            target: Handle::default(),
+            origin: [0.0; 2],
+            across: ACROSS,
+            frames: FRAMES,
+        });
+        for _ in 0..GIVE_UP {
+            app.update();
+        }
+        let driver = app.world().resource::<Driver>();
+        assert_eq!(driver.shots, 0);
+        assert!(matches!(driver.driven, Some(Err(_))));
+        let mut left = app.world_mut().query::<&Overhead>();
+        assert_eq!(left.iter(app.world()).count(), 0);
+    }
 }
