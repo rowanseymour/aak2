@@ -288,7 +288,7 @@ class Match:
         been said since the last look. With hidden, a cheat, also what the
         fog hides."""
         seen = self._seen(hidden)
-        seen["said"], self.mcp.heard = self.mcp.heard, []
+        seen["heard"], self.mcp.heard = self.mcp.heard, []
         return seen
 
     def _seen(self, hidden=False):

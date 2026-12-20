@@ -64,7 +64,7 @@ refusals. Some look between their steps, such as for the panel a press opens.
 | `do: move`, `at` | select them, a right click on the target | the order shows on them |
 | `do` an action, such as `kill` or `unpack`, `at` if it takes one | select them, press `action.<action>`, a left click on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
 | `do: recruit`, `what`, `at` if it's delivered | select the building, press `action.recruit` (or `action.recruit-location`), press its entry for `what`, a place if it's delivered | it's paid for |
-| `do: build`, `what`, `at` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
+| `do: build`, `what`, `at` | select the builder, press `action.construct`, press `action.construct.<template>`, a left click on the site | the site is laid, with its id, or the builder sets out to lay it |
 | `do: research`, `what` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
 | `do: formation`, `what` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` | they're in it |
 | `special`: `op`, `at` | press `special_op.<op>`, a left click on the target | it's given |
@@ -171,24 +171,19 @@ only one HUD has, each with why.
 ### `look`
 
 `objects` lists everything on the map, fog or not, and it's a cheat. A playtester should know
-only what a player would, which the `look` verb says in one reply, in sections that
-are always in the same order, one line per thing, so that two looks diff line by line. For
-example, trimmed:
+only what a player would, which `look` says in one reply, a JSON object whose tool lists its
+schema. For example, trimmed:
 
-```
-time 10.3 paused
-kingdom 13383
-camera 52.0 376.0 zoom 1.00
-money 500
-oil +10 a minute
-said 10.3 message company_generic about 13399: Supply Depot Truck recruited
-selected 13392
-button action.recruit
-button action.pack  # dimmed: Cannot pack when deploying, researching, or when health is too low.
-mine building usa_corps 13392 of kingdom 13383 at 52 376, health 100%
-mine organization usa_truck_supply 13399 of kingdom 13383 at 60 380, 1 units, health 100%, moving
-seen building weurope_cityblock10x10_02 11383 of kingdom 13366 at 86 388, health 100%, enemy
-known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180.0, enemy
+```json
+{"time": 10.3, "paused": true, "kingdom": 13383,
+ "camera": {"at": [52.0, 376.0], "zoom": 1.0},
+ "resources": {"money": 500},
+ "selected": [13392],
+ "things": [
+   {"section": "mine", "kind": "building", "template": "usa_corps", "id": 13392, "at": [52, 376]},
+   {"section": "seen", "kind": "building", "template": "weurope_cityblock10x10_02", "id": 11383},
+   {"section": "known", "kind": "building", "template": "ger_bunker", "id": 1475, "last_seen": 180.0}
+ ]}
 ```
 
 - **mine**: what the player has.
@@ -199,10 +194,7 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
   given now can't. An organization also says its formation.
 - **special**: the side's special operations it can call in now, and why the rest can't be.
 - **panels**: what a turn can `open`.
-- **said**: what the screen has said since the last look: the message log's lines, each with
-  the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
-  panel, and objectives as they come and change.
-- **button**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
+- **buttons**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
 - **tip**: what the tooltip of the button under the pointer says, such as what it costs.
 
 `look` isn't a cheat, since it only says what the screen already shows. Asked for what's
@@ -228,10 +220,11 @@ own:
   match and saying what's stuck, for working on a feature or a bug. Without it, each is refused
   as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
-  `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": "13392"}`, so neither
+  `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": 13392}`, so neither
   a script nor the model reads wording to tell failures apart.
-- **What was said**: each reply carries what the screen has said since the request before
-  (messages, subtitles, objectives as they change), which `look`'s *said* gathers.
+- **What was heard**: each reply carries in `heard` what the screen has said since the call
+  before: the message log's lines, each with the id of what it's about, which clicking it in
+  the log goes to, subtitles shown only in their panel, and objectives as they come and change.
 
 [Driving the game](driving.md) says how to use it.
 

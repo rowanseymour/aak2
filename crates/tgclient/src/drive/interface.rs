@@ -27,10 +27,7 @@ pub(super) fn screenshot(world: &mut World, path: &str) {
             },
         );
     }
-    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
-    let mut driver = world.resource_mut::<Driver>();
-    driver.shots += 1;
-    driver.shot_asked = now;
+    super::awaiting_shot(world);
 }
 
 /// Says how a screenshot went, and lets the next request run.
@@ -103,17 +100,15 @@ pub(super) fn slide(world: &mut World, id: &str, share: f32) -> Result<(), Strin
 /// and gives the click once the interface has taken in what it's over.
 pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
     let (at, named) = match &click.lands {
-        Lands::On(word) => {
+        &Lands::On(id) => {
             let sim = world
                 .get_resource::<crate::Sim>()
                 .ok_or(Refused::NotInMatch)?;
-            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-            let at = super::play::thing_at(&sim.0, player, word)?;
-            let piece = super::play::first_named(&sim.0, player, word);
-            let named = match piece {
+            let at = super::play::thing_at(&sim.0, id)?;
+            let named = match super::play::piece(&sim.0, id) {
                 Some(tgsim::Piece::Organization(r)) => crate::Focus::Organization(r),
                 Some(tgsim::Piece::Building(b)) => crate::Focus::Building(b),
-                None => return Err(format!("nothing on the map is {word}").into()),
+                None => return Err(format!("nothing on the map is {id}").into()),
             };
             (at, named)
         }
@@ -124,19 +119,17 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
             let at = super::camera::on_map(&loaded.map.ground, *at)?;
             (at, crate::Focus::Nothing)
         }
-        Lands::Beside(word) => {
+        &Lands::Beside(id) => {
             let (Some(sim), Some(loaded)) = (
                 world.get_resource::<crate::Sim>(),
                 world.get_resource::<crate::Loaded>(),
             ) else {
                 return Err(Refused::NotInMatch);
             };
-            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-            let at = super::play::thing_at(&sim.0, player, word)?;
+            let at = super::play::thing_at(&sim.0, id)?;
             let size = loaded.map.ground.size();
             let fog = world.get_resource::<crate::fog::Fog>();
-            let at =
-                beside(&sim.0, fog, size, at).ok_or(format!("no clear ground beside {word}"))?;
+            let at = beside(&sim.0, fog, size, at).ok_or(format!("no clear ground beside {id}"))?;
             (at, crate::Focus::Nothing)
         }
         Lands::Minimap { at, to } => {
@@ -194,12 +187,12 @@ pub(super) struct Click {
 
 /// What a click on the map is to land on.
 pub(super) enum Lands {
-    /// The thing a word names, by id or template.
-    On(String),
+    /// The thing with an id.
+    On(u32),
     /// The ground at x y, whatever stands there.
     Ground([f32; 2]),
-    /// The nearest clear ground beside the thing a word names.
-    Beside(String),
+    /// The nearest clear ground beside the thing with an id.
+    Beside(u32),
     /// The minimap, where it draws x y, dragged across it to `to` if
     /// that's given.
     Minimap { at: [f32; 2], to: Option<[f32; 2]> },
@@ -222,14 +215,11 @@ impl Click {
             return Err(Refused::NotInMatch);
         };
         let sim = &sim.0;
-        let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-        match &self.lands {
-            Lands::On(word) => {
-                let wanted = super::play::first_named(sim, player, word);
+        match self.lands {
+            Lands::On(id) => {
+                let wanted = super::play::piece(sim, id);
                 if wanted.is_none() || under.piece() != wanted {
-                    return Err(Refused::OutOfSight {
-                        thing: word.clone(),
-                    });
+                    return Err(Refused::OutOfSight { thing: id });
                 }
             }
             Lands::Minimap { .. } if !on_minimap(world) => {
@@ -383,17 +373,17 @@ mod tests {
         // What the cursor names, out of sight, leaves it over nothing.
         world.insert_resource(crate::Focus::Nothing);
         world.init_resource::<Driver>();
-        let click = |on: &str| Click {
+        let click = |on| Click {
             button: MouseButton::Left,
             keys: Vec::new(),
-            lands: Lands::On(on.into()),
+            lands: Lands::On(on),
         };
         assert_eq!(
-            click("squad").press(&mut world).map_err(|e| e.to_string()),
-            Err("squad can't be clicked: it's out of sight".into())
+            click(1).press(&mut world).map_err(|e| e.to_string()),
+            Err("1 can't be clicked: it's out of sight".into())
         );
         world.remove_resource::<crate::Sim>();
-        assert_eq!(click("squad").press(&mut world), Err(Refused::NotInMatch));
+        assert_eq!(click(1).press(&mut world), Err(Refused::NotInMatch));
     }
 
     #[test]
@@ -440,7 +430,7 @@ mod tests {
             InheritedVisibility::VISIBLE,
             bevy::ui::ComputedStackIndex(1),
         ));
-        for lands in [Lands::Ground([10.0, 20.0]), Lands::On("squad".into())] {
+        for lands in [Lands::Ground([10.0, 20.0]), Lands::On(1)] {
             let click = Click {
                 button: MouseButton::Left,
                 keys: Vec::new(),

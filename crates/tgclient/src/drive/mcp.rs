@@ -1,10 +1,9 @@
-//! The game's [MCP](crate::mcp) tools: one for each [request](super::requests)
-//! and each [order](super::turn), taking its fields and answering in turn
-//! with everything else asked, and `turn`, which gives orders, plays on and
-//! looks in one. A result's structured content is the reply, as `ok` or,
-//! refused, `refused`, with `heard`: what the screen has said since the
-//! call before. The same comes as JSON text for a client that reads only
-//! that, and a screenshot as a picture too.
+//! The game's [MCP](crate::mcp) tools: `turn`, which gives orders, plays on
+//! and looks in one, and one for each [request](super::requests) and each
+//! [order](super::turn), taking its fields. A result's structured content
+//! is the answer, as `ok` or, refused, `refused`, with `heard`: what the
+//! screen has said since the call before. The same comes as JSON text for
+//! a client that reads only that, and a screenshot as a picture too.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -15,10 +14,10 @@ use base64::Engine;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde_json::{Value, json};
 
-use super::remote::Asked;
-use super::requests::{Request, answer_schema};
+use super::look;
+use super::remote::{Asked, Client};
+use super::requests::{Request, answer_schema, data};
 use super::turn::{Asks, Order, Player, Turn};
-use super::{Remote, look};
 use crate::mcp::{Tools, schema, variants};
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
@@ -41,22 +40,24 @@ const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in 
 pub(crate) struct Game {
     name: String,
     tools: Vec<Tool>,
+    /// The requests' names, which are tools of their own.
+    requests: Vec<String>,
     asking: Sender<Asked>,
-    heard: Mutex<Receiver<String>>,
+    heard: Mutex<Receiver<Value>>,
     /// Screenshots taken to no file of the client's, numbering the files
     /// they're kept in meanwhile.
     shots: AtomicU32,
 }
 
 impl Game {
-    /// The tools of the game called `name`, asking what `remote` takes.
-    pub(crate) fn new(name: &str, remote: &Remote) -> Arc<Game> {
-        let (asking, heard) = remote.client();
+    /// The tools of the game called `name`, asking what `client` sends.
+    pub(crate) fn new(name: &str, client: Client) -> Arc<Game> {
         Arc::new(Game {
             name: name.to_string(),
             tools: tools(),
-            asking,
-            heard: Mutex::new(heard),
+            requests: requests(),
+            asking: client.asking,
+            heard: Mutex::new(client.heard),
             shots: AtomicU32::new(0),
         })
     }
@@ -64,9 +65,7 @@ impl Game {
     /// What the screen has said since it was last asked.
     fn heard(&self) -> Vec<Value> {
         let heard = self.heard.lock().expect("not poisoned");
-        (heard.try_iter())
-            .filter_map(|line| serde_json::from_str(&line).ok())
-            .collect()
+        heard.try_iter().collect()
     }
 
     /// Plays a turn, as [`TURN`] says.
@@ -130,22 +129,22 @@ fn refused_with(refused: Value, heard: Vec<Value>) -> CallToolResult {
 
 impl Asks for Game {
     fn ask(&self, request: Value) -> Result<Value, Value> {
-        let Some(mut replied) = self.asked(&request) else {
-            return Err(json!({"error": "ended"}));
-        };
-        match replied.get("error") {
-            Some(_) => Err(replied),
-            None => Ok(replied["ok"].take()),
-        }
+        self.asked(request)
+            .unwrap_or_else(|| Err(json!({"error": "ended"})))
     }
 }
 
 impl Game {
-    /// What the game replies to `request`, if it's still running.
-    fn asked(&self, request: &Value) -> Option<Value> {
-        let (out, reply) = channel();
-        self.asking.send((request.to_string(), out)).ok()?;
-        serde_json::from_str(&reply.recv().ok()?).ok()
+    /// What the game answers `request` with, or the refusal, if it's still
+    /// running.
+    fn asked(&self, request: Value) -> Option<Result<Value, Value>> {
+        let request = match Request::read(request) {
+            Ok(request) => request,
+            Err(refused) => return Some(Err(data(&refused))),
+        };
+        let (out, answer) = channel();
+        self.asking.send((request, out)).ok()?;
+        Some(answer.recv().ok()?.map_err(|refused| data(&refused)))
     }
 }
 
@@ -204,7 +203,7 @@ impl Tools for Game {
         if tool == "turn" {
             return self.turn(arguments);
         }
-        if !requests().iter().any(|r| r == tool) {
+        if !self.requests.iter().any(|r| r == tool) {
             arguments.insert("order".into(), tool.into());
             return match serde_json::from_value::<Order>(Value::Object(arguments)) {
                 Ok(order) => self.order(order),
@@ -229,14 +228,14 @@ impl Tools for Game {
             })
         });
         arguments.insert("request".into(), tool.into());
-        let Some(mut replied) = self.asked(&Value::Object(arguments)) else {
+        let Some(answer) = self.asked(Value::Object(arguments)) else {
             return CallToolResult::error(vec![ContentBlock::text("the game has ended")]);
         };
         let heard = self.heard();
-        let failed = replied.get("error").is_some();
-        let structured = match failed {
-            true => json!({"refused": replied, "heard": heard}),
-            false => json!({"ok": replied["ok"].take(), "heard": heard}),
+        let failed = answer.is_err();
+        let structured = match answer {
+            Err(refused) => json!({"refused": refused, "heard": heard}),
+            Ok(ok) => json!({"ok": ok, "heard": heard}),
         };
         let mut content = vec![ContentBlock::text(structured.to_string())];
         if let Some(file) = &file {
@@ -260,8 +259,8 @@ impl Tools for Game {
     /// once where that's refused, in a match another machine shares. Left
     /// unanswered, the game is already ending.
     fn closed(&self) {
-        let quit = self.asked(&json!({"request": "quit"}));
-        if quit.is_some_and(|q| q.get("error").is_some()) {
+        let quit = self.asked(json!({"request": "quit"}));
+        if quit.is_some_and(|q| q.is_err()) {
             std::process::exit(0);
         }
     }
@@ -289,14 +288,16 @@ mod tests {
         serde_json::to_value(calling.join().unwrap()).unwrap()
     }
 
-    fn playing() -> World {
+    /// A match being played, and the tools that ask it.
+    fn playing() -> (World, Arc<Game>) {
         let mut world = World::new();
         world.init_resource::<super::super::Driver>();
         world.init_resource::<bevy::time::Time<bevy::time::Real>>();
         world.insert_resource(State::new(Screen::Match));
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
-        world.insert_resource(Remote::new());
-        world
+        let (remote, client) = super::super::Remote::new();
+        world.insert_resource(remote);
+        (world, Game::new("aa", client))
     }
 
     #[test]
@@ -306,7 +307,6 @@ mod tests {
         for name in [
             "turn",
             "move",
-            "explain",
             "press",
             "click",
             "look",
@@ -342,11 +342,10 @@ mod tests {
 
     #[test]
     fn a_call_is_answered_with_what_was_heard_since_the_last() {
-        let mut world = playing();
-        let game = Game::new("aa", world.resource::<Remote>());
+        let (mut world, game) = playing();
         world
-            .resource::<Remote>()
-            .tell(r#"{"event":"subtitle","at":1.0,"text":"Hi"}"#);
+            .resource::<super::super::Remote>()
+            .tell(json!({"event": "subtitle", "at": 1.0, "text": "Hi"}));
         let called = call(&mut world, game.clone(), "outcome", json!({}));
         assert_eq!(called["isError"], false);
         let structured = &called["structuredContent"];
@@ -361,8 +360,7 @@ mod tests {
 
     #[test]
     fn a_cheat_is_refused_without_dev() {
-        let mut world = playing();
-        let game = Game::new("aa", world.resource::<Remote>());
+        let (mut world, game) = playing();
         let called = call(&mut world, game.clone(), "objects", json!({}));
         assert_eq!(called["isError"], true);
         let refused = &called["structuredContent"]["refused"];
@@ -375,8 +373,7 @@ mod tests {
 
     #[test]
     fn arguments_it_does_not_take_are_refused() {
-        let mut world = playing();
-        let game = Game::new("aa", world.resource::<Remote>());
+        let (mut world, game) = playing();
         let called = call(
             &mut world,
             game,

@@ -13,8 +13,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::requests::{Held, Mouse};
+use super::requests::{Held, Mouse, a_minute};
 use super::wake;
+use crate::ui::slug;
 
 /// Game seconds played at a time while an order waits for what it did to
 /// show.
@@ -41,6 +42,24 @@ const REAL_WAIT: Duration = Duration::from_millis(50);
 pub(super) enum Thing {
     Id(u32),
     Template(String),
+}
+
+impl Thing {
+    /// A thing by a word: its id, or else a template.
+    pub(super) fn read(word: &str) -> Thing {
+        match word.parse() {
+            Ok(id) => Thing::Id(id),
+            Err(_) => Thing::Template(word.to_string()),
+        }
+    }
+
+    /// Whether `thing`, as `look` says it, is what this names.
+    pub(super) fn names(&self, thing: &super::look::Thing) -> bool {
+        match self {
+            Thing::Id(id) => thing.id == *id,
+            Thing::Template(t) => thing.section == "mine" && slug(&thing.template) == slug(t),
+        }
+    }
 }
 
 impl std::fmt::Display for Thing {
@@ -82,9 +101,6 @@ pub(super) enum Order {
     /// Selects things and right-clicks a place or thing, answering once
     /// they're moving.
     Move { things: Vec<Thing>, to: Place },
-    /// Selects things, presses Attack and clicks a place or thing,
-    /// answering once they're moving.
-    Attack { things: Vec<Thing>, target: Place },
     /// Selects things and presses an order's action button by its command,
     /// such as `guard` for `action.guard`, then clicks the target if given,
     /// for a button that waits for one. Answers once the order shows: with
@@ -121,42 +137,6 @@ pub(super) enum Order {
         formation: String,
         things: Vec<Thing>,
     },
-    /// Holds the pointer over each button, by its id, answering with what
-    /// its tooltip says, such as what it costs and what it's for.
-    Explain { buttons: Vec<String> },
-    /// Presses a button on screen by its id.
-    Press {
-        button: String,
-        #[serde(default)]
-        mouse: Mouse,
-    },
-    /// Clicks the map at a place or thing, or with `minimap` the minimap
-    /// where it draws one, which moves the view there, or gives the order
-    /// being aimed there. While aiming, such as where to unpack, a left
-    /// click is refused if it isn't taken.
-    Click {
-        at: Place,
-        #[serde(default)]
-        mouse: Mouse,
-        #[serde(default)]
-        held: Option<Held>,
-        #[serde(default)]
-        minimap: bool,
-    },
-    /// Presses a key as a hotkey file writes it, such as `esc`.
-    Key { key: String },
-    /// Points the camera at a place or thing, zoomed from 0, all the way
-    /// out, to 1, all the way in, and tilted a pitch in degrees down.
-    Camera {
-        #[serde(default)]
-        at: Option<Place>,
-        #[serde(default)]
-        zoom: Option<f32>,
-        #[serde(default)]
-        pitch: Option<f32>,
-    },
-    /// Hurries on the scripted scene playing, as Escape does.
-    SkipScene {},
 }
 
 /// Gives orders, plays the match on until something needs the player, and
@@ -236,8 +216,9 @@ impl Command {
         Ok(match act.as_str() {
             "select" => Order::Select { things },
             "move" => Order::Move { to: at()?, things },
-            "kill" => Order::Attack {
-                target: at()?,
+            "kill" => Order::Action {
+                action: "kill".into(),
+                target: Some(at()?),
                 things,
             },
             "recruit" => Order::Recruit {
@@ -296,10 +277,6 @@ pub(super) struct View {
 pub(super) enum Explained {
     Order(Command),
     Special { special: String },
-}
-
-fn a_minute() -> f32 {
-    60.0
 }
 
 impl Turn {
@@ -365,7 +342,6 @@ impl Player<'_> {
                 self.until_moving(&selected)?;
                 Ok(json!(selected))
             }
-            Order::Attack { things, target } => self.order("kill", things, Some(target)),
             Order::Action {
                 action,
                 things,
@@ -386,51 +362,10 @@ impl Player<'_> {
                 building,
             } => {
                 self.select(std::slice::from_ref(building))?;
-                self.choose("action.research", &wake::slug(technology))?;
+                self.choose("action.research", &slug(technology))?;
                 Ok(Value::Null)
             }
             Order::Formation { formation, things } => self.formation(formation, things),
-            Order::Explain { buttons } => {
-                let mut tips = Vec::new();
-                for button in buttons {
-                    self.ask("hover", json!({"button": button}))?;
-                    let tip = self.look()?["tip"].take();
-                    tips.push(json!({"button": button, "tip": tip}));
-                }
-                self.ask("hover", json!({}))?;
-                Ok(Value::Array(tips))
-            }
-            Order::Press { button, mouse } => self.press(button, *mouse),
-            Order::Click {
-                at,
-                mouse,
-                held,
-                minimap,
-            } => self.click(at, *mouse, *held, *minimap),
-            Order::Key { key } => self.ask("key", json!({"key": key})),
-            Order::Camera { at, zoom, pitch } => {
-                let at = at.as_ref().map(|at| self.place(at)).transpose()?;
-                let mut fields = json!({});
-                for (key, value) in [
-                    ("at", json!(at)),
-                    ("zoom", json!(zoom)),
-                    ("pitch", json!(pitch)),
-                ] {
-                    if !value.is_null() {
-                        fields[key] = value;
-                    }
-                }
-                self.ask("camera", fields)
-            }
-            Order::SkipScene {} => {
-                let paused = self.look()?["paused"] == true;
-                self.ask("skip_scene", json!({}))?;
-                // Skipping plays the match on, so it's paused again.
-                if paused {
-                    self.ask("pause", json!({"paused": true}))?;
-                }
-                Ok(Value::Null)
-            }
         }
     }
 
@@ -445,13 +380,11 @@ impl Player<'_> {
         if let Err(refused) = self.close_panel() {
             out.insert("closed".into(), json!({"refused": refused}));
         }
-        if let Some(View { at, zoom, pitch }) = &turn.camera {
-            let (at, zoom, pitch) = (at.clone(), *zoom, *pitch);
-            let pointed = self.give(&Order::Camera { at, zoom, pitch });
-            out.insert("camera".into(), result(pointed));
+        if let Some(view) = &turn.camera {
+            out.insert("camera".into(), result(self.camera(view)));
         }
         if turn.skip_scene {
-            out.insert("skip_scene".into(), result(self.give(&Order::SkipScene {})));
+            out.insert("skip_scene".into(), result(self.skip_scene()));
         }
         let orders = (turn.orders.iter()).map(|command| {
             let mut done = result(command.order().and_then(|o| self.give(&o)));
@@ -467,10 +400,35 @@ impl Player<'_> {
             out.insert("explained".into(), tips.collect());
         }
         if let Some(panel) = &turn.open {
-            let button = format!("panel.{}", wake::slug(panel));
+            let button = format!("panel.{}", slug(panel));
             out.insert("open".into(), result(self.press(&button, Mouse::Left)));
         }
         Value::Object(out)
+    }
+
+    fn camera(&self, View { at, zoom, pitch }: &View) -> Result<Value, Value> {
+        let at = at.as_ref().map(|at| self.place(at)).transpose()?;
+        let mut fields = json!({});
+        for (key, value) in [
+            ("at", json!(at)),
+            ("zoom", json!(zoom)),
+            ("pitch", json!(pitch)),
+        ] {
+            if !value.is_null() {
+                fields[key] = value;
+            }
+        }
+        self.ask("camera", fields)
+    }
+
+    fn skip_scene(&self) -> Result<Value, Value> {
+        let paused = self.look()?["paused"] == true;
+        self.ask("skip_scene", json!({}))?;
+        // Skipping plays the match on, so it's paused again.
+        if paused {
+            self.ask("pause", json!({"paused": true}))?;
+        }
+        Ok(Value::Null)
     }
 
     /// Closes the panel that's up, if one is.
@@ -484,7 +442,7 @@ impl Player<'_> {
     /// Calls in a special operation, on its target if it takes one. One
     /// that waits for a target given none is called off again.
     fn special(&self, special: &Special) -> Result<Value, Value> {
-        let op = wake::slug(&special.op);
+        let op = slug(&special.op);
         if let Some(why) = self.look()?["special"]["cannot"][&op].as_str() {
             return Err(json!({"error": "dimmed", "why": why}));
         }
@@ -492,7 +450,7 @@ impl Player<'_> {
         // One used at once, with no target to aim at, takes no click.
         let aiming = self.look()?["aiming"] == true;
         match &special.at {
-            Some(at) if aiming => self.click(at, Mouse::Left, None, false),
+            Some(at) if aiming => self.aim_at(at),
             None if aiming => {
                 self.ask("key", json!({"key": "esc"}))?;
                 Err(failed(format!("{} takes an `at`", special.op)))
@@ -505,7 +463,7 @@ impl Player<'_> {
     /// says, such as what it costs, with what the order's for selected.
     fn explain(&self, explained: &Explained) -> Result<Value, Value> {
         let button = match explained {
-            Explained::Special { special } => format!("special_op.{}", wake::slug(special)),
+            Explained::Special { special } => format!("special_op.{}", slug(special)),
             Explained::Order(command) => {
                 self.select(&command.things)?;
                 self.shown(command)?
@@ -523,7 +481,7 @@ impl Player<'_> {
         let act = &command.act;
         let what = || {
             let what = command.what.as_deref();
-            what.map(wake::slug)
+            what.map(slug)
                 .ok_or_else(|| bad(format!("{act} takes a `what`")))
         };
         let entry = |menu: &str| -> Result<String, Value> {
@@ -541,7 +499,7 @@ impl Player<'_> {
             "build" => entry("action.construct"),
             "formation" => self.formations_shown(&what()?),
             act => {
-                let button = format!("action.{}", wake::slug(act));
+                let button = format!("action.{}", slug(act));
                 self.back_out(&button)?;
                 Ok(button)
             }
@@ -599,7 +557,7 @@ impl Player<'_> {
         target: Option<&Place>,
     ) -> Result<Value, Value> {
         let selected = self.select(things)?;
-        let button = format!("action.{}", wake::slug(action));
+        let button = format!("action.{}", slug(action));
         self.back_out(&button)?;
         let before = self.showing(&selected)?;
         self.press(&button, Mouse::Left)?;
@@ -629,7 +587,7 @@ impl Player<'_> {
 
     fn formation(&self, formation: &str, things: &[Thing]) -> Result<Value, Value> {
         let selected = self.select(things)?;
-        let formation = wake::slug(formation);
+        let formation = slug(formation);
         if self.in_formation(&selected, &formation)? {
             return Err(failed(format!("they're in {formation} already")));
         }
@@ -667,7 +625,7 @@ impl Player<'_> {
             "recruit"
         };
         let before = self.money()?;
-        let after = self.choose(&format!("action.{menu}"), &wake::slug(template))?;
+        let after = self.choose(&format!("action.{menu}"), &slug(template))?;
         if let Some(at) = at {
             let aimed = self.look()?;
             self.click_on(Mouse::Left, at, &[])?;
@@ -684,7 +642,7 @@ impl Player<'_> {
     fn build(&self, template: &str, builder: &Thing, at: &Place) -> Result<Value, Value> {
         let selected = self.select(std::slice::from_ref(builder))?;
         let before = self.mine(template)?;
-        self.choose("action.construct", &wake::slug(template))?;
+        self.choose("action.construct", &slug(template))?;
         let aimed = self.look()?;
         self.click_on(Mouse::Left, at, &[])?;
         self.taken(at, &aimed)?;
@@ -704,34 +662,16 @@ impl Player<'_> {
     }
 
     fn press(&self, button: &str, mouse: Mouse) -> Result<Value, Value> {
-        let mouse = match mouse {
-            Mouse::Left => "left",
-            Mouse::Right => "right",
-        };
         self.ask("press", json!({"button": button, "mouse": mouse}))
     }
 
-    fn click(
-        &self,
-        at: &Place,
-        mouse: Mouse,
-        held: Option<Held>,
-        minimap: bool,
-    ) -> Result<Value, Value> {
-        let held: Vec<Held> = held.into_iter().collect();
+    /// Clicks where what's being aimed goes, refusing a click that isn't
+    /// taken.
+    fn aim_at(&self, at: &Place) -> Result<Value, Value> {
         let seen = self.look()?;
-        if minimap {
-            let place = self.place(at)?;
-            let fields = json!({"mouse": mouse_name(mouse), "held": held_names(&held),
-                "on": {"minimap": place}});
-            self.ask("click", fields)?;
-        } else {
-            self.click_on(mouse, at, &held)?;
-        }
-        if seen["aiming"] == true && mouse == Mouse::Left && held.is_empty() {
-            self.taken(at, &seen)?;
-        }
-        if !minimap && self.look()?["selected"] != seen["selected"] {
+        self.click_on(Mouse::Left, at, &[])?;
+        self.taken(at, &seen)?;
+        if self.look()?["selected"] != seen["selected"] {
             self.play_until(CLICK_GAP, |_| Ok(false), None)?;
         }
         Ok(Value::Null)
@@ -742,7 +682,7 @@ impl Player<'_> {
     /// rather than finds where it's drawn; or a marker's place.
     fn click_on(&self, mouse: Mouse, at: &Place, held: &[Held]) -> Result<Value, Value> {
         let click = |on: Value| {
-            let fields = json!({"mouse": mouse_name(mouse), "held": held_names(held), "on": on});
+            let fields = json!({"mouse": mouse, "held": held, "on": on});
             self.ask("click", fields)
         };
         match at {
@@ -787,12 +727,7 @@ impl Player<'_> {
             .unwrap_or_default();
         let found = things.into_iter().find(|t| match thing {
             Thing::Id(id) => t["id"] == *id,
-            Thing::Template(template) => {
-                t["section"] == "mine"
-                    && t["template"]
-                        .as_str()
-                        .is_some_and(|t| wake::slug(t) == wake::slug(template))
-            }
+            Thing::Template(template) => mine_of(t, template),
         });
         let found = found.ok_or_else(|| match thing {
             Thing::Id(id) => json!({"error": "unknown", "thing": id}),
@@ -878,12 +813,7 @@ impl Player<'_> {
     fn mine(&self, template: &str) -> Result<Vec<u32>, Value> {
         let seen = self.look()?;
         let things = seen["things"].as_array().into_iter().flatten();
-        let mine = things.filter(|t| {
-            t["section"] == "mine"
-                && t["template"]
-                    .as_str()
-                    .is_some_and(|t| wake::slug(t) == wake::slug(template))
-        });
+        let mine = things.filter(|t| mine_of(t, template));
         Ok(mine
             .filter_map(|t| t["id"].as_u64().map(|id| id as u32))
             .collect())
@@ -954,21 +884,11 @@ impl Player<'_> {
 /// action buttons.
 type Showing = (Vec<(u64, bool)>, Vec<String>);
 
-fn mouse_name(mouse: Mouse) -> &'static str {
-    match mouse {
-        Mouse::Left => "left",
-        Mouse::Right => "right",
-    }
-}
-
-fn held_names(held: &[Held]) -> Vec<&'static str> {
-    (held.iter())
-        .map(|h| match h {
-            Held::Shift => "shift",
-            Held::Ctrl => "ctrl",
-            Held::Alt => "alt",
-        })
-        .collect()
+/// Whether `thing`, as `look` says it, is one of the player's of
+/// `template`.
+fn mine_of(thing: &Value, template: &str) -> bool {
+    thing["section"] == "mine"
+        && (thing["template"].as_str()).is_some_and(|t| slug(t) == slug(template))
 }
 
 fn words(things: &[Thing]) -> String {
@@ -1021,10 +941,13 @@ mod tests {
                 beside: Thing::Id(13392)
             })
         );
-        let Order::Attack { target, .. } = &orders[2] else {
+        let Order::Action { action, target, .. } = &orders[2] else {
             panic!("an attack")
         };
-        assert_eq!(*target, Place::Thing(Thing::Id(1475)));
+        assert_eq!(
+            (action.as_str(), target),
+            ("kill", &Some(Place::Thing(Thing::Id(1475))))
+        );
         assert_eq!(
             orders[3],
             Order::Action {
@@ -1090,7 +1013,6 @@ mod tests {
     struct Fake {
         asked: RefCell<Vec<Value>>,
         seen: RefCell<Value>,
-        refuse: Vec<(Value, Value)>,
     }
 
     impl Fake {
@@ -1098,7 +1020,6 @@ mod tests {
             Fake {
                 asked: RefCell::new(Vec::new()),
                 seen: RefCell::new(seen),
-                refuse: Vec::new(),
             }
         }
 
@@ -1113,11 +1034,6 @@ mod tests {
     impl Asks for Fake {
         fn ask(&self, request: Value) -> Result<Value, Value> {
             self.asked.borrow_mut().push(request.clone());
-            for (asked, refusal) in &self.refuse {
-                if request["on"] == *asked {
-                    return Err(refusal.clone());
-                }
-            }
             let mut seen = self.seen.borrow_mut();
             match request["request"].as_str() {
                 Some("look") => Ok(seen.clone()),

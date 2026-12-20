@@ -38,7 +38,7 @@ pub enum Refused {
     NotAKey { key: String },
     /// The thing clicked is one the player can't point at, as it's out of
     /// sight.
-    OutOfSight { thing: String },
+    OutOfSight { thing: u32 },
     /// A panel would take the click meant for the map: the display panel
     /// that's up, by the button that opens it, which keeps the map from
     /// clicks, or else one under the cursor.

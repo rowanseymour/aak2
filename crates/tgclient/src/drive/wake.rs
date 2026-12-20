@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use serde::Serialize;
 
 use super::look::{self, Said, Thing};
+use super::turn;
 use super::{Refused, play};
 use crate::{Orders, Sim};
 
@@ -25,47 +26,12 @@ pub(super) const MOST: f32 = 600.0;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Awaited {
     Objective { name: String, standing: String },
-    Gone(Named),
-    Exists(Named),
-    Idle(Named),
+    Gone(turn::Thing),
+    Exists(turn::Thing),
+    Idle(turn::Thing),
     Time(f32),
     Money(f32),
     End,
-}
-
-/// A thing by its id, or the player's own by its template.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum Named {
-    Id(u32),
-    Template(String),
-}
-
-impl Named {
-    pub(super) fn read(word: &str) -> Named {
-        match word.parse() {
-            Ok(id) => Named::Id(id),
-            Err(_) => Named::Template(word.to_string()),
-        }
-    }
-
-    /// Whether `thing` is what it names.
-    pub(super) fn names(&self, thing: &Thing) -> bool {
-        match self {
-            Named::Id(id) => thing.id == *id,
-            Named::Template(t) => thing.section == "mine" && slug(&thing.template) == slug(t),
-        }
-    }
-}
-
-/// A name as a button's id writes it: lower case, with `-` for whatever
-/// isn't a letter or a digit.
-pub(super) fn slug(name: &str) -> String {
-    let lower = name.to_lowercase();
-    let words = lower.split(|c: char| !c.is_ascii_alphanumeric());
-    words
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 impl Awaited {
@@ -86,9 +52,9 @@ impl Awaited {
                 name: name.into(),
                 standing: standing.into(),
             },
-            ["gone", thing] => Awaited::Gone(Named::read(thing)),
-            ["exists", thing] => Awaited::Exists(Named::read(thing)),
-            ["idle", thing] => Awaited::Idle(Named::read(thing)),
+            ["gone", thing] => Awaited::Gone(turn::Thing::read(thing)),
+            ["exists", thing] => Awaited::Exists(turn::Thing::read(thing)),
+            ["idle", thing] => Awaited::Idle(turn::Thing::read(thing)),
             ["time", at] => Awaited::Time(number(at)?),
             ["money", amount] => Awaited::Money(number(amount)?),
             ["end"] => Awaited::End,
@@ -97,7 +63,10 @@ impl Awaited {
     }
 
     fn met(&self, world: &mut World, things: &[Thing]) -> Result<bool, Refused> {
-        fn found<'a>(things: &'a [Thing], named: &'a Named) -> impl Iterator<Item = &'a Thing> {
+        fn found<'a>(
+            things: &'a [Thing],
+            named: &'a turn::Thing,
+        ) -> impl Iterator<Item = &'a Thing> {
             things.iter().filter(move |t| named.names(t))
         }
         Ok(match self {
@@ -321,11 +290,13 @@ mod tests {
         );
         assert_eq!(
             Awaited::parse("exists usa_truck_supply"),
-            Ok(Awaited::Exists(Named::Template("usa_truck_supply".into())))
+            Ok(Awaited::Exists(turn::Thing::Template(
+                "usa_truck_supply".into()
+            )))
         );
         assert_eq!(
             Awaited::parse("idle 4097"),
-            Ok(Awaited::Idle(Named::Id(4097)))
+            Ok(Awaited::Idle(turn::Thing::Id(4097)))
         );
         assert_eq!(Awaited::parse("money 300"), Ok(Awaited::Money(300.0)));
         for wrong in ["", "objective x won", "time soon", "gone", "end now"] {
@@ -353,10 +324,10 @@ mod tests {
             formation: None,
             orders: None,
         };
-        let named = Named::read("usa-truck-supply");
+        let named = turn::Thing::read("usa-truck-supply");
         assert!(named.names(&thing("mine")));
         assert!(!named.names(&thing("seen")));
-        assert!(Named::read("7").names(&thing("seen")));
+        assert!(turn::Thing::read("7").names(&thing("seen")));
     }
 
     fn playing() -> World {

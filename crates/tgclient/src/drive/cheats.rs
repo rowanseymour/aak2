@@ -72,7 +72,7 @@ const KINDS: &[Kind] = &[
 
 /// What's logged of a cheat's word that isn't usable now, as the original
 /// logs a command it doesn't know: script-commands#refused-silently.
-pub(crate) const UNKNOWN: &str = "Unknown command";
+const UNKNOWN: &str = "Unknown command";
 
 /// Runs the cheat `words` give, if the first is a cheat's word in this
 /// game: in a match whose settings allow cheats, and never in a match

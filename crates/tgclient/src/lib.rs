@@ -503,9 +503,11 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let remote = mcp_asked.map(|_| drive::Remote::new());
-    if let (Some(remote), Some(asked)) = (&remote, mcp_asked) {
-        let game = drive::Game::new(program.name, remote);
+    let mut remote = None;
+    if let Some(asked) = mcp_asked {
+        let (taking, client) = drive::Remote::new();
+        remote = Some(taking);
+        let game = drive::Game::new(program.name, client);
         let served = match asked {
             cli::Mcp::Stdio => {
                 mcp::serve_stdio(game);

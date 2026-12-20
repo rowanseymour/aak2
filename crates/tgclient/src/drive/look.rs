@@ -67,8 +67,6 @@ pub(crate) enum Heard {
     },
 }
 
-impl Heard {}
-
 /// An objective of the side played.
 #[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub(crate) struct Objective {
@@ -80,11 +78,9 @@ pub(crate) struct Objective {
     pub(crate) text: String,
 }
 
-impl Objective {}
-
 /// Hears the message log's new lines, as they're posted, and objectives
 /// as they come and change, and sends MCP clients what's been heard.
-pub(crate) fn hear(
+pub(super) fn hear(
     mut said: ResMut<Said>,
     log: Option<Res<MessageLog>>,
     sim: Option<Res<Sim>>,
@@ -111,7 +107,7 @@ pub(crate) fn hear(
     }
     if let Some(remote) = remote {
         for heard in std::mem::take(&mut said.unsent) {
-            remote.tell(&serde_json::to_string(&heard).expect("serializes"));
+            remote.tell(serde_json::to_value(&heard).expect("serializes"));
         }
     }
 }
@@ -457,7 +453,7 @@ impl Offers {
 }
 
 /// Whether the player knows of the thing with id `id`, as `look` lists it.
-pub(crate) fn knows(world: &World, id: u32) -> bool {
+pub(super) fn knows(world: &World, id: u32) -> bool {
     things(world, false).iter().any(|t| t.id == id)
 }
 
