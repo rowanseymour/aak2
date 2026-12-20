@@ -228,27 +228,51 @@ fn dimmed(
     bindings: Res<Bindings>,
     log: Option<Res<crate::messages::MessageLog>>,
 ) -> [Option<String>; super::SLOTS] {
-    let mut whys: [Option<String>; super::SLOTS] = Default::default();
     if !shown.commanded {
-        return whys;
+        return Default::default();
     }
     let (selected, building) = match crate::selection::commanded(&sim.0, local.0, &selection) {
         true => (selection.organizations(), selection.building()),
         false => (&[][..], None),
     };
     let theirs = selected.is_empty() && building.is_none();
+    let recruiter = super::recruiter(&sim.0, &selection).filter(|_| !theirs);
+    let on = (*page, selected, building, recruiter);
+    whys_of(
+        on,
+        &sim.0,
+        &looks,
+        &shown,
+        &refusal,
+        &bindings,
+        log.as_deref(),
+    )
+}
+
+/// Why each of `shown`'s buttons that can't do anything now can't, with the
+/// grid on a page for what's selected, and the recruiter its menus are of.
+pub(super) fn whys_of(
+    (page, selected, building, recruiter): (Page, &[usize], Option<usize>, Option<tgsim::Target>),
+    sim: &tgsim::World,
+    looks: &Looks,
+    shown: &Shown,
+    refusal: &Refusal,
+    bindings: &Bindings,
+    log: Option<&crate::messages::MessageLog>,
+) -> [Option<String>; super::SLOTS] {
+    let mut whys: [Option<String>; super::SLOTS] = Default::default();
     let grounds = Grounds {
-        page: *page,
-        sim: &sim.0,
-        looks: &looks,
-        shown: &shown,
+        page,
+        sim,
+        looks,
+        shown,
         selected,
         building,
-        recruiter: super::recruiter(&sim.0, &selection).filter(|_| !theirs),
-        refusal: &refusal,
-        bindings: &bindings,
+        recruiter,
+        refusal,
+        bindings,
         ally_names: &[],
-        log: log.as_deref(),
+        log,
     };
     for (slot, why) in whys.iter_mut().enumerate() {
         let dim = shown.faces[slot].as_ref().is_some_and(|f| !f.ready);

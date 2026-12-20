@@ -51,8 +51,10 @@ the match stands.
 ## Finding your way
 
 `look` says what the person playing can see: the time, what they have, what's selected, the
-buttons on screen, and the things they know of, with their ids, which clicks take. `ui` lists
-the buttons alone, with why any dimmed one is dimmed.
+buttons on screen, and the things they know of, with their ids, which clicks take. Each of the
+player's own says what orders it can be given, in the words the orders take, as selecting it
+would show, with why any it can't be given now can't. `ui` lists the buttons alone, with why
+any dimmed one is dimmed.
 
 To work out what a campaign mission waits for before playing it, print its triggers from the
 map file with `tgck`, which the workspace builds alongside the game, taking the map out of the

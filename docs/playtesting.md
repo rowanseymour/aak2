@@ -50,6 +50,7 @@ refusals. Some look between their steps, such as for the panel a press opens.
 | `recruit <template> <building> [<target>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | it's paid for |
 | `build <template> <builder> <target>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
 | `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
+| `formation <formation> <thing>...` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` | they're in it |
 | `explain <button>...` | hover over each | with each one's tooltip, such as what it costs |
 | `press <button>`, `click <target>` | the one press, for what nothing above covers | it's made |
 
@@ -176,6 +177,9 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
 - **mine**: what the player has.
 - **seen**: others' things in sight, as a click decides what can be selected.
 - **known**: buildings the fog shows as they were last seen, with when.
+- Each of the player's things says what orders it can be given, as selecting it would show,
+  by what the orders take, such as `recruit` and its templates, with why any it can't be
+  given now can't. An organization also says its formation.
 - **said**: what the screen has said since the last look: the message log's lines, each with
   the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
   panel, and objectives as they come and change.

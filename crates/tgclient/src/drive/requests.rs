@@ -79,6 +79,10 @@ pub(super) enum Request {
     Look {
         #[serde(default)]
         hidden: bool,
+        /// Leaves out what each of the player's things can be ordered to
+        /// do, for a client only checking how things stand.
+        #[serde(default)]
+        brief: bool,
     },
     /// The buttons on screen.
     Ui {},
@@ -268,7 +272,7 @@ impl Request {
     /// Its name, if it's a cheat.
     fn cheat(&self) -> Option<&'static str> {
         Some(match self {
-            Request::Look { hidden: true } => "look",
+            Request::Look { hidden: true, .. } => "look",
             Request::Create { .. } => "create",
             Request::Objects {} => "objects",
             Request::Triggers { .. } => "triggers",
@@ -352,7 +356,9 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         Request::Key { key } => interface::key(world, &key)?,
         Request::SkipScene {} => interface::skip_cutscene(world)?,
         Request::Camera { at, zoom, pitch } => super::camera::aim(world, at, zoom, pitch)?,
-        Request::Look { hidden } => return Ok(data(&look::Look::of(world, hidden)?)),
+        Request::Look { hidden, brief } => {
+            return Ok(data(&look::Look::of(world, hidden, !brief)?));
+        }
         Request::Ui {} => return Ok(data(&interface::ui(world))),
         Request::Drag { from, to } => interface::drag(world, &from, &to)?,
         Request::Slide { slider, share } => interface::slide(world, &slider, share)?,
@@ -526,7 +532,10 @@ mod tests {
         );
         assert_eq!(
             Request::parse(r#"{"request":"look"}"#),
-            Ok(Request::Look { hidden: false })
+            Ok(Request::Look {
+                hidden: false,
+                brief: false
+            })
         );
         for wrong in [
             r#"{"request":"move","things":[1]}"#,

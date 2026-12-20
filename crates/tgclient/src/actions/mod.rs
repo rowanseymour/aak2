@@ -557,8 +557,7 @@ pub fn fill_slots(
         return;
     }
     *last_people = people.clone();
-    let (selected, building) = (selection.organizations(), selection.building());
-    let behavior = groups.behavior(selected);
+    let behavior = groups.behavior(selection.organizations());
     // Others' things have no buttons of their own, nor anything for a key
     // to press, but a player with allies has the team commands whatever
     // is selected.
@@ -588,28 +587,43 @@ pub fn fill_slots(
             tint: None,
         });
     }
-    let menu = looks.menu(&sim.0, recruiter(&sim.0, &selection));
-    let list = building.map_or(&[][..], |b| sim.0.research_list(b));
-    let builds = builds(&sim.0, selected);
+    call_slots(&mut now, *page, &sim.0, &looks, &selection, local.0);
+    shown.set_if_neq(now);
+}
+
+/// Names each of `shown`'s slots for scripts, by what it does, with the
+/// commands each sends.
+fn call_slots(
+    shown: &mut Shown,
+    page: Page,
+    sim: &tgsim::World,
+    looks: &Looks,
+    selection: &Selection,
+    local: Option<u32>,
+) {
+    let (selected, building) = (selection.organizations(), selection.building());
+    let menu = looks.menu(sim, recruiter(sim, selection));
+    let list = building.map_or(&[][..], |b| sim.research_list(b));
+    let builds = builds(sim, selected);
     // The ally page's buttons are named for the sides they're for.
-    let allies: Vec<String> = (allies(&sim.0, local.0).into_iter())
-        .filter_map(|side| sim.0.sides.player(side))
+    let allies: Vec<String> = (allies(sim, local).into_iter())
+        .filter_map(|side| sim.sides.player(side))
         .map(|p| p.name.clone())
         .collect();
     let escorted = match building {
-        Some(b) => sim.0.buildings[b].airbase.escort,
-        None => layout::escorted(&sim.0, selected).unwrap_or(false),
+        Some(b) => sim.buildings[b].airbase.escort,
+        None => layout::escorted(sim, selected).unwrap_or(false),
     };
     for slot in 0..SLOTS {
-        let entry = now.entries[slot]
+        let entry = shown.entries[slot]
             .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
             .filter(|e| !matches!(e, Entry::Research(i) if *i >= list.len()));
         if let Some(entry) = entry {
-            let mut names = press::bound(entry, slot, *page, (menu, &builds, &looks.team), list);
+            let mut names = press::bound(entry, slot, page, (menu, &builds, &looks.team), list);
             // Leaving out its widget's name.
             names.pop();
-            now.carries[slot] = names;
-            now.names[slot] = press::called(
+            shown.carries[slot] = names;
+            shown.names[slot] = press::called(
                 entry,
                 (menu, &builds, &looks.team),
                 list,
@@ -617,7 +631,110 @@ pub fn fill_slots(
             );
         }
     }
-    shown.set_if_neq(now);
+}
+
+/// An order a grid button gives, as the driver's orders name it: the
+/// order, such as `recruit`, or `order` for an action of its own, what it
+/// takes, such as the template, if anything, and why it can't be given now,
+/// if it can't.
+pub(crate) struct Given {
+    pub(crate) order: &'static str,
+    pub(crate) what: Option<String>,
+    pub(crate) why: Option<String>,
+}
+
+/// What the grid offers `selection` selected alone: each button on its
+/// orders page and on each menu one of them opens. A menu that can't be
+/// opened stands for what's in it. For the driver, which says what each of
+/// the player's things can be ordered to do without selecting it.
+pub(crate) fn offered_to(world: &mut World, selection: Selection) -> Vec<Given> {
+    use bevy::ecs::system::RunSystemOnce;
+    world
+        .run_system_once_with(offers, selection)
+        .unwrap_or_default()
+}
+
+/// [`offered_to`], as a system.
+fn offers(
+    In(selection): In<Selection>,
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    local: Res<Local>,
+    (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
+    bindings: Res<crate::keys::Bindings>,
+    log: Option<Res<crate::messages::MessageLog>>,
+) -> Vec<Given> {
+    let people = crate::chat::people(&orders, local.0);
+    let (selected, building) = (selection.organizations(), selection.building());
+    let behavior = groups.behavior(selected);
+    let recruiter = recruiter(&sim.0, &selection);
+    let menu = looks.menu(&sim.0, recruiter);
+    let mut pages = vec![Page::Orders];
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(&page) = pages.get(at) {
+        at += 1;
+        let mut shown = contents(page, &sim.0, &looks, &selection, local.0, behavior, &people);
+        call_slots(&mut shown, page, &sim.0, &looks, &selection, local.0);
+        let on = (page, selected, building, recruiter);
+        let refusal = Refusal::default();
+        let whys = tips::whys_of(
+            on,
+            &sim.0,
+            &looks,
+            &shown,
+            &refusal,
+            &bindings,
+            log.as_deref(),
+        );
+        for slot in 0..SLOTS {
+            let (Some(entry), Some(name)) = (shown.entries[slot], &shown.names[slot]) else {
+                continue;
+            };
+            let why = whys[slot].clone();
+            let delivered = match entry {
+                Entry::Recruit(i) => menu.get(i).is_some_and(|r| r.menu == Menu::Location),
+                _ => false,
+            };
+            match entry {
+                Entry::Open(menu) if why.is_none() => pages.push(Page::Menu(menu)),
+                _ => out.extend(given(entry, name, why, delivered)),
+            }
+        }
+    }
+    out
+}
+
+/// The order the grid button `name`, holding `entry`, gives, with why it
+/// can't be given now; none for what orders nothing. A recruit that's
+/// `delivered` to a place is `recruit_at`, as `recruit` with an `at`.
+fn given(entry: Entry, name: &str, why: Option<String>, delivered: bool) -> Option<Given> {
+    // What follows `action.` and the menu's command.
+    let what = name.splitn(3, '.').nth(2).map(String::from);
+    let order = match entry {
+        Entry::Open(Menu::Research) | Entry::Research(_) => "research",
+        Entry::Open(Menu::Build) | Entry::Build(_) => "build",
+        Entry::Open(Menu::Location) => "recruit_at",
+        Entry::Recruit(_) if delivered => "recruit_at",
+        Entry::Open(_) | Entry::Recruit(_) => "recruit",
+        // Neither orders anything.
+        Entry::Cancel | Entry::CommandAll => return None,
+        // The allies' are the side's, whatever is selected.
+        Entry::TeamCommands
+        | Entry::AllAllies
+        | Entry::Ally(_)
+        | Entry::Team(_)
+        | Entry::TeamCancel => return None,
+        _ => {
+            let what = name.strip_prefix("action.").map(String::from);
+            return Some(Given {
+                order: "order",
+                what,
+                why,
+            });
+        }
+    };
+    Some(Given { order, what, why })
 }
 
 #[cfg(test)]
@@ -675,6 +792,39 @@ mod tests {
 
     fn page(app: &App) -> Page {
         *app.world().resource::<Page>()
+    }
+
+    #[test]
+    fn grid_buttons_are_given_as_the_driver_s_orders() {
+        let given = |entry, name: &str, why: Option<&str>| {
+            let delivered = name.starts_with("action.recruit-location.");
+            let g = given(entry, name, why.map(String::from), delivered)?;
+            Some((g.order, g.what, g.why))
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            given(Entry::Order(0), "action.hq-attach", None),
+            Some(("order", some("hq-attach"), None))
+        );
+        assert_eq!(
+            given(
+                Entry::Recruit(0),
+                "action.recruit-location.usa-truck-supply",
+                Some("Need 150")
+            ),
+            Some(("recruit_at", some("usa-truck-supply"), some("Need 150")))
+        );
+        assert_eq!(
+            given(Entry::Build(0), "action.construct.usa-bunker", None),
+            Some(("build", some("usa-bunker"), None))
+        );
+        // A menu that can't be opened stands for all of it.
+        assert_eq!(
+            given(Entry::Open(Menu::Deploy), "action.recruit", Some("Packing")),
+            Some(("recruit", None, some("Packing")))
+        );
+        assert_eq!(given(Entry::Cancel, "action.cancel", None), None);
+        assert_eq!(given(Entry::TeamCommands, "action.team", None), None);
     }
 
     #[test]
