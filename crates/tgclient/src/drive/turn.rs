@@ -484,15 +484,20 @@ impl Player<'_> {
     /// Calls in a special operation, on its target if it takes one. One
     /// that waits for a target given none is called off again.
     fn special(&self, special: &Special) -> Result<Value, Value> {
-        let button = format!("special_op.{}", wake::slug(&special.op));
-        self.press(&button, Mouse::Left)?;
+        let op = wake::slug(&special.op);
+        if let Some(why) = self.look()?["special"]["cannot"][&op].as_str() {
+            return Err(json!({"error": "dimmed", "why": why}));
+        }
+        self.press(&format!("special_op.{op}"), Mouse::Left)?;
+        // One used at once, with no target to aim at, takes no click.
+        let aiming = self.look()?["aiming"] == true;
         match &special.at {
-            Some(at) => self.click(at, Mouse::Left, None, false),
-            None if self.look()?["aiming"] == true => {
+            Some(at) if aiming => self.click(at, Mouse::Left, None, false),
+            None if aiming => {
                 self.ask("key", json!({"key": "esc"}))?;
                 Err(failed(format!("{} takes an `at`", special.op)))
             }
-            None => Ok(Value::Null),
+            _ => Ok(Value::Null),
         }
     }
 
@@ -1062,6 +1067,22 @@ mod tests {
         assert_eq!(taken["orders"][0]["do"], "select");
         assert_eq!(taken["orders"][0]["refused"]["error"], "unknown");
         assert_eq!(taken["open"], json!({"ok": null}));
+    }
+
+    #[test]
+    fn a_special_operation_the_side_cannot_call_in_is_refused_with_why() {
+        let fake = Fake::new(
+            json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
+            "special": {"cannot": {"drop": "Insufficient experience"}}, "things": []}),
+        );
+        let player = Player { game: &fake };
+        let turn = Turn::read(json!({"special": {"op": "drop", "at": 7}})).unwrap();
+        let taken = player.take(&turn);
+        assert_eq!(
+            taken["special"]["refused"]["why"],
+            "Insufficient experience"
+        );
+        assert!(!fake.asked.borrow().iter().any(|r| r["request"] == "press"));
     }
 
     /// A game of one paused match, whose look is what's given, keeping
