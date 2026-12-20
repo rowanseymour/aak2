@@ -10,16 +10,14 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
   Among them are `marker`s, what the minimap marks with nothing on the map to click, such as
   where an objective wants you: give one's id as a place to go.
 - What the screen says (messages, subtitles, objectives) comes in `heard`. Tutorials and
-  missions say what they want there, and often wait for you to press what they name, such as
-  the message log's button (`panel.messages`).
-- Each of yours lists the orders it can be given in `orders`, in the words the orders take
-  (an `action` for `order`, a template for `recruit`), and in `cannot`, why the rest can't be
-  given now. `explain` a button, such as `action.recruit.<template>`, to read its tooltip:
-  name, cost, upkeep and what it's for.
-- While a panel such as the message log is up, the map takes no clicks: close it
-  (`panel.close`) once you've read it.
-- A click on a thing is refused as `out_of_sight` where the fog hides it. With an order
-  waiting for its target, a click on the minimap gives it there instead.
+  missions say what they want there, and often wait for you to do what they name, such as
+  open the message log (`open` `messages`).
+- Each of yours lists the orders it can be given in `orders`: an `action` is a `do` of its
+  own, such as `unpack`; a `recruit` template is the `what` of `do` `recruit`. `cannot` says
+  why the rest can't be given now. `explain` an order, such as
+  `{"things": [1220], "do": "recruit", "what": "rus-truck-ammo"}`, to read its tooltip: name,
+  cost, upkeep and what it's for.
+- An order on a thing the fog hides is refused as `out_of_sight`.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
 - Missions also give timed prompts, such as to retreat before a regiment routs. A turn stops
@@ -27,10 +25,9 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 
 ## Orders
 
-- A button that asks for a place next, such as UNPACK, says so in `tip`: `order` with a target
-  presses it and clicks there in one go.
-- A special operation goes on what it's clicked on if it works on that, else on the ground
-  there.
+- An order that takes a place, such as `unpack`, takes it as `at`.
+- A special operation, from `look`'s `special`, goes on what its `at` names if it works on
+  that, else on the ground there.
 
 ## Money and supply
 

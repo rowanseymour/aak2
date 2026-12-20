@@ -9,7 +9,7 @@ it as a player would, then quits and says how it ended.
 Requests come on stdin, a JSON object a line, naming one of the game's MCP
 tools and its arguments by name, such as a turn of orders:
 
-    {"request": "turn", "orders": [{"order": "move", "things": [4097], "to": [140, 96]}]}
+    {"request": "turn", "orders": [{"things": [4097], "do": "move", "at": [140, 96]}]}
 
 Each is answered on stdout by a line of {"answer": ...}, or {"error": ...}
 if it couldn't be done, with the game's refusal in "refused", whose own
@@ -21,7 +21,7 @@ As a module, Match asks the same tools, as methods taking their arguments:
 
     with Match("tutorial01") as match:
         match.move([4097], [140, 96])
-        match.turn(orders=[{"order": "select", "things": [4097]}], at_most=30)
+        match.turn(orders=[{"things": [4097], "do": "select"}], at_most=30)
 
 The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
 It plays the game through the game's own MCP tools, on its stdin and

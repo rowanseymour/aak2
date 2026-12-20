@@ -30,6 +30,8 @@ const CLICK_GAP: f32 = MIN_STEP;
 /// The button that shows the formation buttons, where they're kept behind
 /// one.
 const PICKER: &str = "formation.picker";
+/// The button that closes the panel that's up.
+const CLOSE: &str = "panel.close";
 /// Real time waited between looks at a match playing in real time.
 const REAL_WAIT: Duration = Duration::from_millis(50);
 
@@ -157,36 +159,34 @@ pub(super) enum Order {
     SkipScene {},
 }
 
-impl Order {
-    /// Its name, as its `order` gives it.
-    pub(super) fn name(&self) -> &'static str {
-        match self {
-            Order::Select { .. } => "select",
-            Order::Move { .. } => "move",
-            Order::Attack { .. } => "attack",
-            Order::Action { .. } => "order",
-            Order::Recruit { .. } => "recruit",
-            Order::Build { .. } => "build",
-            Order::Research { .. } => "research",
-            Order::Formation { .. } => "formation",
-            Order::Explain { .. } => "explain",
-            Order::Press { .. } => "press",
-            Order::Click { .. } => "click",
-            Order::Key { .. } => "key",
-            Order::Camera { .. } => "camera",
-            Order::SkipScene {} => "skip_scene",
-        }
-    }
-}
-
 /// Gives orders, plays the match on until something needs the player, and
-/// looks. Orders are carried out in turn, and a refused one doesn't stop
-/// the rest. Each may take a `why`, as the turn does, for a log.
+/// looks. A panel left open is closed first. Then the camera is pointed, a
+/// scene skipped, the orders given in turn, a special operation called in,
+/// what's asked explained and a panel opened, each as asked; a refused one
+/// doesn't stop the rest. Each order may take a `why`, as the turn does,
+/// for a log.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Turn {
     #[serde(default)]
-    pub(super) orders: Vec<Order>,
+    pub(super) orders: Vec<Command>,
+    /// A special operation to call in.
+    #[serde(default)]
+    pub(super) special: Option<Special>,
+    /// A panel to open, as `look`'s `panels` lists them, such as
+    /// `messages`; it's closed at the start of the next turn.
+    #[serde(default)]
+    pub(super) open: Option<String>,
+    /// Where to point the camera.
+    #[serde(default)]
+    pub(super) camera: Option<View>,
+    /// Hurries on the scripted scene playing, as Escape does.
+    #[serde(default)]
+    pub(super) skip_scene: bool,
+    /// Orders or special operations to read the tooltips of, such as what
+    /// they cost, rather than give.
+    #[serde(default)]
+    pub(super) explain: Vec<Explained>,
     /// What to play on until, rather than what the player would turn to,
     /// as `play_on` takes it.
     #[serde(default)]
@@ -197,6 +197,105 @@ pub(super) struct Turn {
     /// What the turn is meant to do, for a log.
     #[serde(default)]
     pub(super) why: Option<String>,
+}
+
+/// What some of the player's things are to do, in the words their
+/// `orders` in `look` give.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Command {
+    /// What it's for: things by id, or one of yours by template.
+    pub(super) things: Vec<Thing>,
+    /// What they're to do: `select`, or one of their `orders`, such as
+    /// `move`, `kill`, `unpack`, `recruit`, `research`, `build` or
+    /// `formation`.
+    #[serde(rename = "do")]
+    pub(super) act: String,
+    /// What it takes, for `recruit`, `research`, `build` and `formation`:
+    /// the template, technology or formation.
+    #[serde(default)]
+    pub(super) what: Option<String>,
+    /// Where it goes, for what takes a place or a thing, such as `move`,
+    /// `unpack` or `build`; and for `recruit`, where what's in
+    /// `recruit_at` is delivered.
+    #[serde(default)]
+    pub(super) at: Option<Place>,
+}
+
+impl Command {
+    /// The order it gives.
+    pub(super) fn order(&self) -> Result<Order, Value> {
+        let things = self.things.clone();
+        let act = &self.act;
+        let what = || (self.what.clone()).ok_or_else(|| bad(format!("{act} takes a `what`")));
+        let at = || (self.at.clone()).ok_or_else(|| bad(format!("{act} takes an `at`")));
+        let one = || match things.as_slice() {
+            [one] => Ok(one.clone()),
+            _ => Err(bad(format!("{act} is for one thing"))),
+        };
+        Ok(match act.as_str() {
+            "select" => Order::Select { things },
+            "move" => Order::Move { to: at()?, things },
+            "kill" => Order::Attack {
+                target: at()?,
+                things,
+            },
+            "recruit" => Order::Recruit {
+                template: what()?,
+                building: one()?,
+                at: self.at.clone(),
+            },
+            "research" => Order::Research {
+                technology: what()?,
+                building: one()?,
+            },
+            "build" => Order::Build {
+                template: what()?,
+                builder: one()?,
+                at: at()?,
+            },
+            "formation" => Order::Formation {
+                formation: what()?,
+                things,
+            },
+            action => Order::Action {
+                action: action.into(),
+                things,
+                target: self.at.clone(),
+            },
+        })
+    }
+}
+
+/// A special operation the side calls in, by its id as `look`'s
+/// `special` lists it, on a thing or place where it takes one.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Special {
+    pub(super) op: String,
+    #[serde(default)]
+    pub(super) at: Option<Place>,
+}
+
+/// Where to point the camera: at a place or thing, zoomed from 0, all the
+/// way out, to 1, all the way in, and tilted a pitch in degrees down.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct View {
+    #[serde(default)]
+    pub(super) at: Option<Place>,
+    #[serde(default)]
+    pub(super) zoom: Option<f32>,
+    #[serde(default)]
+    pub(super) pitch: Option<f32>,
+}
+
+/// What to explain: an order as a turn gives it, or a special operation.
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(super) enum Explained {
+    Order(Command),
+    Special { special: String },
 }
 
 fn a_minute() -> f32 {
@@ -212,6 +311,9 @@ impl Turn {
             }
         }
         let turn: Turn = serde_json::from_value(arguments).map_err(|e| bad(e.to_string()))?;
+        for command in &turn.orders {
+            command.order()?;
+        }
         if let Some(until) = &turn.until {
             wake::Awaited::parse(until).map_err(|e| json!(e))?;
         }
@@ -332,6 +434,131 @@ impl Player<'_> {
         }
     }
 
+    /// Carries out what a turn asks before it plays on, answering with how
+    /// each part went, each `ok` with what it found or `refused`.
+    pub(super) fn take(&self, turn: &Turn) -> Value {
+        let result = |done: Result<Value, Value>| match done {
+            Ok(ok) => json!({"ok": ok}),
+            Err(refused) => json!({"refused": refused}),
+        };
+        let mut out = serde_json::Map::new();
+        if let Err(refused) = self.close_panel() {
+            out.insert("closed".into(), json!({"refused": refused}));
+        }
+        if let Some(View { at, zoom, pitch }) = &turn.camera {
+            let (at, zoom, pitch) = (at.clone(), *zoom, *pitch);
+            let pointed = self.give(&Order::Camera { at, zoom, pitch });
+            out.insert("camera".into(), result(pointed));
+        }
+        if turn.skip_scene {
+            out.insert("skip_scene".into(), result(self.give(&Order::SkipScene {})));
+        }
+        let orders = (turn.orders.iter()).map(|command| {
+            let mut done = result(command.order().and_then(|o| self.give(&o)));
+            done["do"] = json!(command.act);
+            done
+        });
+        out.insert("orders".into(), orders.collect());
+        if let Some(special) = &turn.special {
+            out.insert("special".into(), result(self.special(special)));
+        }
+        if !turn.explain.is_empty() {
+            let tips = turn.explain.iter().map(|e| result(self.explain(e)));
+            out.insert("explained".into(), tips.collect());
+        }
+        if let Some(panel) = &turn.open {
+            let button = format!("panel.{}", wake::slug(panel));
+            out.insert("open".into(), result(self.press(&button, Mouse::Left)));
+        }
+        Value::Object(out)
+    }
+
+    /// Closes the panel that's up, if one is.
+    fn close_panel(&self) -> Result<(), Value> {
+        if self.buttons()?.iter().any(|b| b == CLOSE) {
+            self.press(CLOSE, Mouse::Left)?;
+        }
+        Ok(())
+    }
+
+    /// Calls in a special operation, on its target if it takes one. One
+    /// that waits for a target given none is called off again.
+    fn special(&self, special: &Special) -> Result<Value, Value> {
+        let op = wake::slug(&special.op);
+        if let Some(why) = self.look()?["special"]["cannot"][&op].as_str() {
+            return Err(json!({"error": "dimmed", "why": why}));
+        }
+        self.press(&format!("special_op.{op}"), Mouse::Left)?;
+        // One used at once, with no target to aim at, takes no click.
+        let aiming = self.look()?["aiming"] == true;
+        match &special.at {
+            Some(at) if aiming => self.click(at, Mouse::Left, None, false),
+            None if aiming => {
+                self.ask("key", json!({"key": "esc"}))?;
+                Err(failed(format!("{} takes an `at`", special.op)))
+            }
+            _ => Ok(Value::Null),
+        }
+    }
+
+    /// What the tooltip of the button for an order or special operation
+    /// says, such as what it costs, with what the order's for selected.
+    fn explain(&self, explained: &Explained) -> Result<Value, Value> {
+        let button = match explained {
+            Explained::Special { special } => format!("special_op.{}", wake::slug(special)),
+            Explained::Order(command) => {
+                self.select(&command.things)?;
+                self.shown(command)?
+            }
+        };
+        self.ask("hover", json!({"button": button}))?;
+        let tip = self.look()?["tip"].take();
+        self.ask("hover", json!({}))?;
+        Ok(tip)
+    }
+
+    /// The button that gives `command` to what's selected, put on screen:
+    /// its menu opened, or the formations shown, where it's in one.
+    fn shown(&self, command: &Command) -> Result<String, Value> {
+        let act = &command.act;
+        let what = || {
+            let what = command.what.as_deref();
+            what.map(wake::slug)
+                .ok_or_else(|| bad(format!("{act} takes a `what`")))
+        };
+        let entry = |menu: &str| -> Result<String, Value> {
+            let button = format!("{menu}.{}", what()?);
+            if !self.buttons()?.contains(&button) {
+                self.back_out(menu)?;
+                self.press(menu, Mouse::Left)?;
+            }
+            Ok(button)
+        };
+        match act.as_str() {
+            "recruit" if command.at.is_some() => entry("action.recruit-location"),
+            "recruit" => entry("action.recruit"),
+            "research" => entry("action.research"),
+            "build" => entry("action.construct"),
+            "formation" => self.formations_shown(&what()?),
+            act => {
+                let button = format!("action.{}", wake::slug(act));
+                self.back_out(&button)?;
+                Ok(button)
+            }
+        }
+    }
+
+    /// The button for `formation`, shown where the formations are kept
+    /// behind a button of their own.
+    fn formations_shown(&self, formation: &str) -> Result<String, Value> {
+        let button = format!("formation.{formation}");
+        let buttons = self.buttons()?;
+        if !buttons.contains(&button) && buttons.iter().any(|b| b == PICKER) {
+            self.press(PICKER, Mouse::Left)?;
+        }
+        Ok(button)
+    }
+
     fn select(&self, things: &[Thing]) -> Result<Vec<u32>, Value> {
         let (first, rest) = things.split_first().ok_or_else(|| failed("select what?"))?;
         let before = self.look()?["selected"].take();
@@ -406,12 +633,7 @@ impl Player<'_> {
         if self.in_formation(&selected, &formation)? {
             return Err(failed(format!("they're in {formation} already")));
         }
-        let button = format!("formation.{formation}");
-        let buttons = self.buttons()?;
-        // The modern interface keeps them behind a button of their own.
-        if !buttons.contains(&button) && buttons.iter().any(|b| b == PICKER) {
-            self.press(PICKER, Mouse::Left)?;
-        }
+        let button = self.formations_shown(&formation)?;
         self.press(&button, Mouse::Left)?;
         let failing = format!("they didn't take up {formation}");
         let taken = |p: &Player| p.in_formation(&selected, &formation);
@@ -767,41 +989,100 @@ mod tests {
     fn a_turn_reads_its_orders_and_what_it_waits_for() {
         let turn = Turn::read(json!({
             "orders": [
-                {"order": "move", "things": [13399, "usa_truck_supply"], "to": [60, 380],
+                {"things": [13399, "usa_truck_supply"], "do": "move", "at": [60, 380],
                  "why": "to the depot"},
-                {"order": "recruit", "template": "usa-truck-supply", "building": 13392,
+                {"things": [13392], "do": "recruit", "what": "usa-truck-supply",
                  "at": {"beside": 13392}},
-                {"order": "attack", "things": [1], "target": 1475},
+                {"things": [1], "do": "kill", "at": 1475},
+                {"things": [1], "do": "hq-attach"},
             ],
+            "special": {"op": "supply-drop", "at": 2146},
+            "open": "messages",
             "until": "objective take active",
             "why": "set up",
         }))
         .unwrap();
         assert_eq!(turn.at_most, 60.0);
+        let orders: Vec<Order> = turn.orders.iter().map(|c| c.order().unwrap()).collect();
         assert_eq!(
-            turn.orders[0],
+            orders[0],
             Order::Move {
                 things: vec![Thing::Id(13399), Thing::Template("usa_truck_supply".into())],
                 to: Place::At([60.0, 380.0]),
             }
         );
-        let Order::Recruit { at, .. } = &turn.orders[1] else {
+        let Order::Recruit { at, building, .. } = &orders[1] else {
             panic!("a recruit")
         };
+        assert_eq!(*building, Thing::Id(13392));
         assert_eq!(
             *at,
             Some(Place::Beside {
                 beside: Thing::Id(13392)
             })
         );
-        let Order::Attack { target, .. } = &turn.orders[2] else {
+        let Order::Attack { target, .. } = &orders[2] else {
             panic!("an attack")
         };
         assert_eq!(*target, Place::Thing(Thing::Id(1475)));
-        let wrong = Turn::read(json!({"until": "later"})).unwrap_err();
-        assert_eq!(wrong["error"], "bad_request");
-        let wrong = Turn::read(json!({"orders": [{"order": "fly"}]})).unwrap_err();
-        assert_eq!(wrong["error"], "bad_request");
+        assert_eq!(
+            orders[3],
+            Order::Action {
+                action: "hq-attach".into(),
+                things: vec![Thing::Id(1)],
+                target: None,
+            }
+        );
+        assert_eq!(turn.special.unwrap().op, "supply-drop");
+        assert_eq!(turn.open.as_deref(), Some("messages"));
+        let wrong = |turn| Turn::read(turn).unwrap_err()["error"].clone();
+        assert_eq!(wrong(json!({"until": "later"})), "bad_request");
+        assert_eq!(wrong(json!({"orders": [{"order": "move"}]})), "bad_request");
+        // What it takes, and who it's for, are checked before anything's given.
+        assert_eq!(
+            wrong(json!({"orders": [{"things": [1], "do": "move"}]})),
+            "bad_request"
+        );
+        let two = json!({"orders": [{"things": [1, 2], "do": "recruit", "what": "x"}]});
+        assert_eq!(wrong(two), "bad_request");
+        assert_eq!(wrong(json!({"press": "action.move"})), "bad_request");
+    }
+
+    #[test]
+    fn a_turn_closes_a_panel_left_open_then_says_how_each_part_went() {
+        let fake = Fake::new(json!({"time": 0.0, "paused": true, "selected": [],
+            "buttons": [{"id": "panel.close"}], "resources": {"money": 100.0}, "things": []}));
+        let player = Player { game: &fake };
+        let turn = Turn::read(json!({
+            "orders": [{"things": [9], "do": "select"}],
+            "open": "objectives",
+        }))
+        .unwrap();
+        let taken = player.take(&turn);
+        let pressed: Vec<Value> = (fake.asked.borrow().iter())
+            .filter(|r| r["request"] == "press")
+            .map(|r| r["button"].clone())
+            .collect();
+        assert_eq!(pressed, [json!("panel.close"), json!("panel.objectives")]);
+        assert_eq!(taken["orders"][0]["do"], "select");
+        assert_eq!(taken["orders"][0]["refused"]["error"], "unknown");
+        assert_eq!(taken["open"], json!({"ok": null}));
+    }
+
+    #[test]
+    fn a_special_operation_the_side_cannot_call_in_is_refused_with_why() {
+        let fake = Fake::new(
+            json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
+            "special": {"cannot": {"drop": "Insufficient experience"}}, "things": []}),
+        );
+        let player = Player { game: &fake };
+        let turn = Turn::read(json!({"special": {"op": "drop", "at": 7}})).unwrap();
+        let taken = player.take(&turn);
+        assert_eq!(
+            taken["special"]["refused"]["why"],
+            "Insufficient experience"
+        );
+        assert!(!fake.asked.borrow().iter().any(|r| r["request"] == "press"));
     }
 
     /// A game of one paused match, whose look is what's given, keeping
@@ -840,6 +1121,7 @@ mod tests {
             let mut seen = self.seen.borrow_mut();
             match request["request"].as_str() {
                 Some("look") => Ok(seen.clone()),
+                Some("ui") => Ok(json!({"buttons": seen["buttons"]})),
                 Some("advance") => {
                     let time =
                         seen["time"].as_f64().unwrap() + request["seconds"].as_f64().unwrap();

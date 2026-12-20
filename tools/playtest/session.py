@@ -188,9 +188,13 @@ class Run:
         return answer
 
     def _count_refusals(self, answer):
-        """Counts a turn's refused orders among the requests that failed."""
-        orders = (answer or {}).get("orders") or []
-        self.failed += sum("refused" in o for o in orders)
+        """Counts what a turn had refused, its orders and the rest it asked
+        for, among the requests that failed."""
+        answer = answer or {}
+        parts = [*(answer.get("orders") or []), *(answer.get("explained") or [])]
+        parts += [answer[k] for k in ("special", "open", "camera", "skip_scene", "closed")
+                  if isinstance(answer.get(k), dict)]
+        self.failed += sum("refused" in p for p in parts)
 
     def start(self, map, game="aa", hud="modern", seed=1, limit=GAME_TIME, turns=TURNS,
               model=None, judge=None):
