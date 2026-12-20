@@ -24,7 +24,7 @@ use super::Refused;
 use crate::{Orders, Screen};
 
 use super::interface::{self, Click, Lands};
-use super::{Driver, SETTLE_FRAMES, look, play, wake, watch};
+use super::{Driver, SETTLE_FRAMES, look, overhead, play, wake, watch};
 
 /// A request, by what it's named in its `request`.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -127,6 +127,15 @@ pub(super) enum Request {
     /// the map's x runs right and its y up, under a grid labelled in
     /// metres, answering with a [`Minimap`].
     Minimap { file: String },
+    /// Saves a picture of the world straight down around where the camera
+    /// looks, `across` metres wide, with no interface over it, to a PNG
+    /// file under a grid labelled in metres, x running right and y up,
+    /// answering with an [`overhead::Taking`] once it's written.
+    Overhead {
+        file: String,
+        #[serde(default = "overhead_across")]
+        across: f32,
+    },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
 
@@ -365,6 +374,9 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             });
         }
         Request::Minimap { file } => return Ok(data(&minimap(world, &file)?)),
+        Request::Overhead { file, across } => {
+            return Ok(data(&overhead::take(world, &file, across)?));
+        }
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {
             template,
@@ -434,6 +446,7 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "ui" => schema::<interface::Ui>(),
         "advance" => schema::<Played>(),
         "minimap" => schema::<Minimap>(),
+        "overhead" => schema::<overhead::Taking>(),
         "play_on" => schema::<wake::PlayedOn>(),
         "outcome" | "decide" => schema::<play::Outcome>(),
         "record" => schema::<play::Recorded>(),
@@ -444,6 +457,10 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "stranded" => schema::<String>(),
         _ => schema::<()>(),
     }
+}
+
+fn overhead_across() -> f32 {
+    overhead::ACROSS
 }
 
 /// Game seconds playing on takes unless told otherwise.

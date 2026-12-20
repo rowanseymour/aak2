@@ -226,27 +226,23 @@ class Run:
                                "look": self.match.look()})
 
     def _pictures(self, answer):
-        """`answer` with the files the minimap and the screen are saved to
-        now, for the playtester to read or leave, and what the screen said
-        while they were taken. A picture the game couldn't take is left
-        out. Only the last few turns' screens are kept, since each is
-        large; a finding takes its own."""
+        """`answer` with pictures saved now, for the playtester to read or
+        leave: the minimap, and the world straight down around where the
+        camera looks, each with where its grid falls. Also what the screen
+        said while they were taken. A picture the game couldn't take is
+        left out."""
         pictures = {}
         (self.dir / "turns").mkdir(exist_ok=True)
-        old = self.dir / "turns" / f"{self.turn - MOMENT:03}-screen.png"
-        old.unlink(missing_ok=True)
-        for name, tool in (("minimap", "minimap"), ("screen", "screenshot")):
+        for name in ("minimap", "overhead"):
             file = self.dir / "turns" / f"{self.turn:03}-{name}.png"
             try:
-                result = self.match.mcp.call(tool, {"file": str(file)})
+                result = self.match.mcp.call(name, {"file": str(file)})
             except play.Failed:
                 continue
             got = result.get("structuredContent") or {}
             answer.setdefault("heard", []).extend(got.get("heard", []))
             if not result.get("isError") and file.exists():
-                pictures[name] = str(file)
-                if name == "minimap":
-                    pictures["grid_metres"] = got.get("ok", {}).get("step")
+                pictures[name] = {**(got.get("ok") or {}), "file": str(file)}
         return {**answer, "pictures": pictures}
 
     def _seen(self):

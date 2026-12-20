@@ -29,11 +29,12 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
   what they name. Don't read the map's triggers or files to find out what it wants: a mission
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.
-- Each turn's `pictures` are files of the minimap and the screen as they are then. `Read` one
-  when you need it: the minimap to find your way (ground, roads, water, the fog, where fights
-  are), its grid labelled in the metres orders take; the screen to see what a player sees, and
-  anything drawn wrong. Read nothing else with it. Take places to give orders from the grid or
-  the things listed, never from guessing at pixels.
+- Each turn's `pictures` are files you can `Read` when you need them, both north up under a
+  grid labelled in the metres orders take: the `minimap`, the whole map, to find your way
+  (water, roads, the fog, where fights are), and the `overhead`, the world straight down around
+  where the camera looks, to see what's there (buildings, trees, bridges, vehicles; soldiers
+  are only dots). Read nothing else with it. Take places to give orders from the grid or the
+  things listed, never from guessing at pixels, and `screenshot` to see what a player sees.
 - Give each turn a `why`, for the run's log.
 
 ## Reporting
