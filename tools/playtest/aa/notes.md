@@ -16,8 +16,7 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
   tooltip: name, cost, upkeep and what it's for.
 - While a panel such as the message log is up, the map takes no clicks: close it
   (`panel.close`) once you've read it.
-- A click is refused as `out_of_view` where the view doesn't show what it's on. Click the
-  minimap there first (`click` with `minimap: true`) to bring it into view. With an order
+- A click on a thing is refused as `out_of_sight` where the fog hides it. With an order
   waiting for its target, a click on the minimap gives it there instead.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.

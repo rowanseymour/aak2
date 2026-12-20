@@ -17,6 +17,13 @@ use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 #[derive(Resource, Default)]
 pub struct Placed(pub Option<[f32; 2]>);
 
+/// What the driver's cursor on the map is over, by name rather than by
+/// what's drawn nearest [`Placed`]: a thing, or the ground itself. The
+/// interface takes it as it would what a mouse there points at, if the
+/// player could point at it: it's to be seen and picked.
+#[derive(Resource, Default)]
+pub struct Named(pub Option<Focus>);
+
 /// Where across the minimap the driver has put the cursor, -0.5 to
 /// 0.5 from its centre each way, for a run with no window to have one.
 #[derive(Resource, Default)]
@@ -81,6 +88,12 @@ pub(crate) struct GroundCursor<'w, 's> {
 }
 
 impl GroundCursor<'_, '_> {
+    /// Whether the driver has put the cursor on the map, which then
+    /// reaches anywhere on it, as scrolling there first would.
+    pub(crate) fn driven(&self) -> bool {
+        self.placed.as_ref().is_some_and(|p| p.0.is_some())
+    }
+
     /// The point on the ground under the cursor, in world units.
     pub(crate) fn at(&self, ground: &Ground) -> Option<[f32; 2]> {
         match self.placed.as_ref().and_then(|p| p.0) {
@@ -118,27 +131,6 @@ impl GroundCursor<'_, '_> {
         }
         camera.viewport_to_world(transform, cursor).ok()
     }
-}
-
-/// Whether the driver's cursor is on the map out of the view, so a
-/// script clicking there is told rather than nothing happening. Read from
-/// the camera's own transform, which the driver's camera requests set at
-/// once, ahead of the frame's propagation.
-pub(crate) fn placed_out_of_view(world: &mut bevy::ecs::world::World) -> bool {
-    let Some([x, y]) = world.get_resource::<Placed>().and_then(|p| p.0) else {
-        return false;
-    };
-    let Some(z) = (world.get_resource::<Loaded>()).map(|l| l.map.ground.float_at([x, y])) else {
-        return false;
-    };
-    let mut cameras = world.query_filtered::<(&Camera, &Transform), With<RtsCamera>>();
-    let Ok((camera, transform)) = cameras.single(world) else {
-        return false;
-    };
-    let at = tgrender::space::world(x, y, z);
-    let drawn = camera.world_to_viewport(&GlobalTransform::from(*transform), at);
-    let view = camera.logical_viewport_rect();
-    !drawn.ok().zip(view).is_some_and(|(at, v)| v.contains(at))
 }
 
 /// What the cursor points at on the map, on the ground or through the
@@ -238,6 +230,7 @@ pub(crate) fn focus(
         Res<Flights>,
         Query<(&GlobalTransform, &InheritedVisibility)>,
     ),
+    named: Option<Res<Named>>,
     mut focus: ResMut<Focus>,
 ) {
     const REACH: f32 = 2.0;
@@ -249,6 +242,14 @@ pub(crate) fn focus(
         .is_some_and(|(at, (c, ..))| c.logical_viewport_rect().is_some_and(|r| !r.contains(at)));
     if !minimap::pointer_away(minimap) || panels.under_cursor() || beside {
         focus.set_if_neq(Focus::Nothing);
+        return;
+    }
+    // Named by the driver, the cursor is on that thing; on the ground, it
+    // takes a flare within reach of the point, as a flare has no id to name.
+    let named = (named.and_then(|n| n.0)).filter(|_| cursor.driven());
+    if let Some(named) = named.filter(|&n| n != Focus::Nothing) {
+        let seen = pickable(&sim.0, &fog, &scenery, local.0, named);
+        focus.set_if_neq(if seen { named } else { Focus::Nothing });
         return;
     }
     // An HQ's banner may outlast it by a frame.
@@ -269,7 +270,8 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Organization(r));
         return;
     }
-    if let Some(found) = banners::under_cursor(at, &banners, &hq_banners).filter(flying) {
+    let banner = banners::under_cursor(at, &banners, &hq_banners).filter(flying);
+    if let Some(found) = banner.filter(|_| named.is_none()) {
         focus.set_if_neq(found);
         return;
     }
@@ -291,6 +293,10 @@ pub(crate) fn focus(
     };
     if let Some(id) = flare {
         focus.set_if_neq(Focus::Flare(id));
+        return;
+    }
+    if named.is_some() {
+        focus.set_if_neq(Focus::Nothing);
         return;
     }
     let unit = nearest(
@@ -332,6 +338,28 @@ pub(crate) fn focus(
         None => building().map_or(Focus::Nothing, Focus::Building),
     };
     focus.set_if_neq(found);
+}
+
+/// Whether the player could point at `focus`: what's in sight of it, or
+/// the ground.
+pub(crate) fn pickable(
+    sim: &World,
+    fog: &fog::Fog,
+    scenery: &banners::Scenery,
+    player: Option<u32>,
+    focus: Focus,
+) -> bool {
+    match focus {
+        Focus::Nothing => true,
+        Focus::Organization(r) => {
+            !sim.destroyed(r) && fog.shows_organization(sim, r) && !scenery.unpickable(sim, r)
+        }
+        Focus::Building(b) => !sim.buildings[b].gone() && fog.building(b) == fog::Look::Shown,
+        Focus::Flare(id) => sim
+            .flares
+            .iter()
+            .any(|f| f.id == id && player.is_none_or(|p| sim.sees_flare(p, f))),
+    }
 }
 
 /// The organization of the nearest of `planes`, each with where it's

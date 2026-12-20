@@ -38,7 +38,8 @@ match another machine shares.
 
 Each request is a tool, answered once what it did shows on the screen, together with what the
 screen has said since the call before, such as messages. Orders, such as `move` or `recruit`,
-are tools too, each made of the presses and clicks a player would make, and `turn` gives a list
+are tools too, each made of the presses and clicks a player would make, a click on the map
+naming what it lands on rather than where on the screen it is, and `turn` gives a list
 of them, plays the match on until something needs the player and looks, in one call: how a
 model plays, as [playtesting](playtesting.md#1-a-turn) says.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which

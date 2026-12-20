@@ -27,9 +27,6 @@ const SHOWN_WITHIN: f32 = 5.0;
 /// person takes at least that before their next click: a map's triggers
 /// see the selection only once a tick has passed.
 const CLICK_GAP: f32 = MIN_STEP;
-/// Where beside a place to click, in metres, when something stands on it:
-/// a ring around it, then a wider one.
-const RINGS: [f32; 2] = [3.0, 6.0];
 /// Real time waited between looks at a match playing in real time.
 const REAL_WAIT: Duration = Duration::from_millis(50);
 
@@ -51,7 +48,7 @@ impl std::fmt::Display for Thing {
 }
 
 /// Where an order goes: a place `[x, y]` in metres, a thing, or
-/// `{"beside": thing}`, a clear place next to it.
+/// `{"beside": thing}`, clear ground next to it.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(super) enum Place {
@@ -473,56 +470,27 @@ impl Player<'_> {
         Ok(Value::Null)
     }
 
-    /// Clicks a thing or place on the map as a person would: a place where
-    /// nothing stands, beside it if something does; a thing once whatever's
-    /// in the way has moved off it, waiting a little; a marker at its
-    /// place.
+    /// Clicks on a place: the ground there, whatever stands on it; the
+    /// ground beside a thing; a thing itself, which the click names
+    /// rather than finds where it's drawn; or a marker's place.
     fn click_on(&self, mouse: Mouse, at: &Place, held: &[Held]) -> Result<Value, Value> {
         let click = |on: Value| {
             let fields = json!({"mouse": mouse_name(mouse), "held": held_names(held), "on": on});
             self.ask("click", fields)
         };
-        let clear = |[x, y]: [f32; 2], around: bool| {
-            let mut refused = None;
-            let ring = (RINGS.iter()).flat_map(|r| {
-                (0..8).map(move |a| {
-                    let a = a as f32 * std::f32::consts::FRAC_PI_4;
-                    [r * a.cos(), r * a.sin()]
-                })
-            });
-            let offsets = (!around).then_some([0.0, 0.0]).into_iter().chain(ring);
-            for [dx, dy] in offsets {
-                match click(json!({"map": [x + dx, y + dy]})) {
-                    Err(e) if e["error"] == "not_clear" => refused = Some(e),
-                    clicked => return clicked,
-                }
-            }
-            Err(refused.expect("a place is tried at least once"))
-        };
         match at {
-            Place::At(at) => clear(*at, false),
-            Place::Beside { beside } => clear(self.found(beside)?.1, true),
+            Place::At(at) => click(json!({"map": at})),
+            Place::Beside { beside } => {
+                let (found, _) = self.found(beside)?;
+                click(json!({"beside": found["id"]}))
+            }
             Place::Thing(thing) => {
                 let (found, place) = self.found(thing)?;
                 // A minimap marker has nothing on the map to click but its place.
                 if found["kind"] == "marker" {
-                    return clear(place, false);
+                    return click(json!({"map": place}));
                 }
-                let on = json!({"object": found["id"]});
-                let refused = std::cell::RefCell::new(None);
-                let clicked = |_: &Player| match click(on.clone()) {
-                    Ok(_) => Ok(true),
-                    Err(e) if e["error"] == "not_under_cursor" => {
-                        *refused.borrow_mut() = Some(e);
-                        Ok(false)
-                    }
-                    Err(e) => Err(e),
-                };
-                if !clicked(self)? {
-                    self.play_until(SHOWN_WITHIN, clicked, Some("in the way"))
-                        .map_err(|e| refused.take().unwrap_or(e))?;
-                }
-                Ok(Value::Null)
+                click(json!({"object": found["id"]}))
             }
         }
     }
@@ -849,31 +817,29 @@ mod tests {
     }
 
     #[test]
-    fn a_place_with_something_on_it_is_clicked_beside_it() {
-        let mut fake = Fake::new(match_of(json!([])));
-        let not_clear = json!({"error": "not_clear", "at": [10.0, 20.0], "by": 7});
-        fake.refuse.push((json!({"map": [10.0, 20.0]}), not_clear));
-        let player = Player { game: &fake };
-        player
-            .click_on(Mouse::Right, &Place::At([10.0, 20.0]), &[])
-            .unwrap();
-        assert_eq!(
-            fake.clicks(),
-            [json!({"map": [10.0, 20.0]}), json!({"map": [13.0, 20.0]})]
-        );
-    }
-
-    #[test]
-    fn beside_a_thing_is_a_clear_place_next_to_it() {
+    fn a_place_is_clicked_on_the_ground_there_or_beside_a_thing() {
         let things = json!([{"section": "mine", "kind": "building", "template": "usa_corps",
                              "id": 7, "at": [10.0, 20.0], "moving": false}]);
         let fake = Fake::new(match_of(things));
         let player = Player { game: &fake };
+        player
+            .click_on(Mouse::Right, &Place::At([10.0, 20.0]), &[])
+            .unwrap();
         let beside = Place::Beside {
             beside: Thing::Template("usa-corps".into()),
         };
         player.click_on(Mouse::Left, &beside, &[]).unwrap();
-        assert_eq!(fake.clicks(), [json!({"map": [13.0, 20.0]})]);
+        player
+            .click_on(Mouse::Left, &Place::Thing(Thing::Id(7)), &[])
+            .unwrap();
+        assert_eq!(
+            fake.clicks(),
+            [
+                json!({"map": [10.0, 20.0]}),
+                json!({"beside": 7}),
+                json!({"object": 7})
+            ]
+        );
     }
 
     #[test]

@@ -111,12 +111,16 @@ pub(crate) fn select(
     let at = pointer.on_screen(&loaded.map.ground);
     let view = (cameras.single().ok()).and_then(|(c, ..)| c.logical_viewport_rect());
     // The view may be cut narrower than the window: a drag starts in it and
-    // stays within it.
-    let cursor = at.map(|at| view.map_or(at, |v| at.clamp(v.min, v.max)));
+    // stays within it. The driver's clicks name what they land on, wherever
+    // it's drawn, and never drag a box.
+    let cursor = match pointer.driven() {
+        true => Some(Vec2::ZERO),
+        false => at.map(|at| view.map_or(at, |v| at.clamp(v.min, v.max))),
+    };
     if buttons.just_pressed(MouseButton::Left)
         && minimap::pointer_away(minimap)
         && ui::pointer_away(panels)
-        && at.zip(view).is_none_or(|(at, v)| v.contains(at))
+        && (pointer.driven() || at.zip(view).is_none_or(|(at, v)| v.contains(at)))
     {
         *start = cursor;
     }

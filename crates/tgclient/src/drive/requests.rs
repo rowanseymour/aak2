@@ -44,7 +44,11 @@ pub(super) enum Request {
     },
     /// Clicks the map, on a thing the player knows of or the ground at a
     /// place, or the minimap at a place, with keys held; on the minimap,
-    /// with `to`, drags across it to there before letting go.
+    /// with `to`, drags across it to there before letting go. A click on
+    /// the map names what it lands on rather than finding it where it's
+    /// drawn, so it reaches anywhere, as scrolling there first would, and
+    /// on the ground whatever stands there; it's refused on a thing out of
+    /// sight.
     Click {
         #[serde(default)]
         mouse: Mouse,
@@ -224,13 +228,16 @@ pub(super) enum Held {
     Alt,
 }
 
-/// Where a click lands: `{"object": id}`, `{"map": [x, y]}` or
-/// `{"minimap": [x, y]}`, the minimap where it draws that place.
+/// Where a click lands: `{"object": id}`, `{"map": [x, y]}`,
+/// `{"beside": id}`, the nearest ground next to a thing that nothing
+/// stands on, or `{"minimap": [x, y]}`, the minimap where it draws that
+/// place.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Target {
     Object(u32),
     Map([f32; 2]),
+    Beside(u32),
     Minimap([f32; 2]),
 }
 
@@ -324,8 +331,11 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
                 (Target::Minimap(at), to) => Lands::Minimap { at, to },
                 (_, Some(_)) => return Err("only a click on the minimap drags".into()),
                 (Target::Object(id), _) if look::knows(world, id) => Lands::On(id.to_string()),
-                (Target::Object(id), _) => return Err(Refused::Unknown { thing: id }),
-                (Target::Map(at), _) => Lands::Clear(at),
+                (Target::Beside(id), _) if look::knows(world, id) => Lands::Beside(id.to_string()),
+                (Target::Object(id) | Target::Beside(id), _) => {
+                    return Err(Refused::Unknown { thing: id });
+                }
+                (Target::Map(at), _) => Lands::Ground(at),
             };
             let keys = held.iter().map(|held| match held {
                 Held::Shift => KeyCode::ShiftLeft,
@@ -542,14 +552,12 @@ mod tests {
             reply(Err(dimmed)),
             r#"{"error":"dimmed","button":"action.pack","why":"Cannot pack"}"#
         );
-        let blocked = Refused::NotClear {
-            at: [10.0, 20.0],
-            by: Some(13392),
-            under: "building usa_corps 13392 is".into(),
+        let hidden = Refused::OutOfSight {
+            thing: "13392".into(),
         };
         assert_eq!(
-            reply(Err(blocked)),
-            r#"{"error":"not_clear","at":[10.0,20.0],"by":13392,"under":"building usa_corps 13392 is"}"#
+            reply(Err(hidden)),
+            r#"{"error":"out_of_sight","thing":"13392"}"#
         );
         assert_eq!(reply(Ok("null".into())), r#"{"ok":null}"#);
     }

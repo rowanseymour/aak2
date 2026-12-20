@@ -13,7 +13,7 @@ tools and its arguments by name, such as a turn of orders:
 
 Each is answered on stdout by a line of {"answer": ...}, or {"error": ...}
 if it couldn't be done, with the game's refusal in "refused", whose own
-"error" is its kind, such as "dimmed" or "not_clear". Once the mission ends,
+"error" is its kind, such as "dimmed" or "out_of_sight". Once the mission ends,
 a last line of {"ended": ...} says how, and it quits, as it does when stdin
 ends. It exits 0 only if the player won.
 

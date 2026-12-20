@@ -848,6 +848,7 @@ fn plays(app: &mut App) {
         )
         .init_per_match::<Focus>()
         .init_per_match::<pointing::Placed>()
+        .init_per_match::<pointing::Named>()
         .init_per_match::<pointing::OnMinimap>()
         .init_per_match::<ghost::Ghost>()
         .init_per_match::<placing::Anchor>()
