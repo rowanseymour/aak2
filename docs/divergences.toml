@@ -492,7 +492,7 @@ plays-out = "same"
 rules = ["script-commands#sources", "script-commands#listed-commands", "script-commands#dev-only"]
 text = '''The game runs no script commands from the command line or from files with `exec`, and has none of the developer commands, the cheats' long names among them. The chat bar's cheat words are the only commands it takes, and hotkeys and buttons do what the commands they're bound to would.'''
 why = '''Neither retail game has a console to type them into, and scripts and agents drive the game through its MCP tools instead.'''
-see = ["crates/tgclient/src/drive/cheats.rs"]
+see = ["crates/tgclient/src/cheats.rs"]
 
 [[group.divergence]]
 id = "dev-switch"
