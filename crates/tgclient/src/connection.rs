@@ -1137,8 +1137,7 @@ mod tests {
             .insert_resource(confirm::Words::default())
             .insert_resource(orders)
             .insert_resource(Sim(fresh()))
-            .init_resource::<ui::Gem>()
-            .init_resource::<crate::drive::Driver>();
+            .init_resource::<ui::Gem>();
             app.update();
             Match {
                 app,

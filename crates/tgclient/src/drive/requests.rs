@@ -25,7 +25,7 @@ use super::Refused;
 use crate::{Orders, Screen};
 
 use super::interface::{self, Click, Lands};
-use super::{Driver, SETTLE_FRAMES, look, overhead, play, wake, watch};
+use super::{Driver, SETTLE_FRAMES, look, overhead, play, wake};
 
 /// A request, by what it's named in its `request`.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -171,7 +171,7 @@ pub(super) enum Request {
     /// come out.
     Decide { kingdom: Kingdom, won: bool },
     /// The units that have had a route for a while without leaving where
-    /// they stand, as [`watch::Stuck`]s.
+    /// they stand, as [`crate::watch::Stuck`]s.
     Stuck {},
     /// Destroys the organizations selected.
     DestroySelected {},
@@ -419,9 +419,9 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             let id = kingdom.id(world)?;
             return Ok(data(&play::decide(world, id, won)?));
         }
-        Request::Stuck {} => return Ok(data(&watch::stuck_units(world))),
+        Request::Stuck {} => return Ok(data(&crate::watch::stuck_units(world))),
         Request::DestroySelected {} => play::destroy_selected(world)?,
-        Request::Trace { id } => watch::trace(world, id)?,
+        Request::Trace { id } => crate::watch::trace(world, id)?,
         Request::Stranded {} => {
             return Ok(data(&play::stranded(&world.resource::<crate::Sim>().0)));
         }
@@ -439,7 +439,7 @@ struct Minimap {
 }
 
 fn minimap(world: &World, file: &str) -> Result<Minimap, Refused> {
-    let step = crate::minimap::save_picture(world, std::path::Path::new(file))?;
+    let step = super::gridded::save_minimap(world, std::path::Path::new(file))?;
     Ok(Minimap {
         file: file.into(),
         step,
@@ -455,7 +455,7 @@ struct Played {
 /// A JSON schema of what a request, by name, answers with when it's
 /// done, which is `null` unless it says.
 pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
-    use crate::mcp::schema;
+    use super::server::schema;
     match request {
         "look" => schema::<look::Look>(),
         "ui" => schema::<interface::Ui>(),
@@ -468,7 +468,7 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "create" => schema::<play::Raised>(),
         "objects" => schema::<Vec<play::Object>>(),
         "triggers" => schema::<Vec<play::Trigger>>(),
-        "stuck" => schema::<Vec<watch::Stuck>>(),
+        "stuck" => schema::<Vec<crate::watch::Stuck>>(),
         "stranded" => schema::<Vec<play::Stranded>>(),
         _ => schema::<()>(),
     }

@@ -1418,22 +1418,19 @@ pub fn steer(
     }
 }
 
-/// Saves the minimap [as a picture](crate::gridded), turned so the map's
-/// x runs right and its y up, which turns the player's minimap without
-/// mirroring it, answering with its grid's step.
-pub(crate) fn save_picture(world: &World, file: &std::path::Path) -> Result<f32, String> {
-    let minimap = (world.get_resource::<Minimap>()).ok_or("the match has no minimap")?;
-    let image = world.resource::<Assets<Image>>().get(&minimap.image);
-    let drawn = (image.and_then(|i| i.data.as_ref())).ok_or("the minimap isn't drawn")?;
-    let (map, step) = turned(drawn, minimap.size);
-    crate::gridded::save(&map, file)?;
-    Ok(step)
+impl Minimap {
+    /// What it draws, turned so the map's x runs right and its y up, which
+    /// turns it without mirroring: RGBA pixels `side` each way, and how
+    /// far across the map they span, in world units.
+    pub(crate) fn upright(&self, images: &Assets<Image>, side: usize) -> Option<(Vec<u8>, f32)> {
+        let drawn = images.get(&self.image)?.data.as_ref()?;
+        Some((turned(drawn, self.size, side), self.size))
+    }
 }
 
-/// `drawn`, the minimap's pixels, as a [gridded](crate::gridded) picture of
-/// a map `size` metres across, and its grid's step.
-fn turned(drawn: &[u8], size: f32) -> (Vec<u8>, f32) {
-    let side = crate::gridded::SIDE;
+/// `drawn`, the minimap's pixels for a map `size` across, turned upright,
+/// `side` each way.
+fn turned(drawn: &[u8], size: f32, side: usize) -> Vec<u8> {
     let mut map = vec![0; side * side * 4];
     let metres = |i: usize| (i as f32 + 0.5) / side as f32 * size;
     for j in 0..side {
@@ -1449,8 +1446,7 @@ fn turned(drawn: &[u8], size: f32) -> (Vec<u8>, f32) {
             map[to + 3] = 255;
         }
     }
-    let gridded = crate::gridded::grid(&map, [0.0, 0.0], size);
-    (gridded.0, gridded.1)
+    map
 }
 
 #[cfg(test)]
@@ -1471,12 +1467,12 @@ mod tests {
                 }
             }
         }
-        let (pixels, step) = super::turned(&drawn, size);
-        let at = |i: usize, j: usize| crate::gridded::at(&pixels, i, j)[0];
+        let side = 512;
+        let pixels = super::turned(&drawn, size, side);
+        let at = |i: usize, j: usize| pixels[(j * side + i) * 4];
         // Left of x 100 is red, top to bottom, and right of it isn't.
         assert_eq!((at(60, 30), at(60, 480)), (200, 200));
         assert_eq!((at(200, 30), at(200, 480)), (0, 0));
-        assert_eq!(step, 50.0);
         // Not mirrored: the minimap's left corner, world (0, 0), is the
         // picture's bottom left, and its top corner, (0, size), its top left.
         assert_eq!(super::to_px(size, [0.0, 0.0]).x, 0.0);

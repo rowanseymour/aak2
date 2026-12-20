@@ -10,7 +10,7 @@ use bevy::ui_widgets::Activate;
 use tgrender::camera::{self, RtsCamera};
 use tgsim::{Action, Channel, Relation, World};
 
-use crate::drive::Driver;
+use crate::cheats::Sent;
 use crate::fields::type_into;
 use crate::keys::Bindings;
 use crate::messages::MessageLog;
@@ -296,7 +296,7 @@ pub fn keys(
     leaders: Res<Leaders>,
     mut log: ResMut<MessageLog>,
     time: Res<Time>,
-    mut driver: ResMut<Driver>,
+    mut sent: ResMut<Sent>,
 ) {
     let local = speaker(&sim.0, &local);
     let activate = crate::intent::asked(&mut intents, ACTIVATE);
@@ -342,7 +342,7 @@ pub fn keys(
             &leaders,
             &mut log,
             &time,
-            &mut driver,
+            &mut sent,
         );
         return;
     }
@@ -412,7 +412,7 @@ fn send(
     leaders: &Leaders,
     log: &mut MessageLog,
     time: &Time,
-    driver: &mut Driver,
+    sent: &mut Sent,
 ) {
     chat.shut();
     let words = std::mem::take(&mut chat.input);
@@ -422,7 +422,7 @@ fn send(
     if chat.sent.last() != Some(&words) {
         chat.sent.push(words.clone());
     }
-    driver.chatted(&words);
+    sent.line(&words);
     if words.starts_with('/') {
         return;
     }
@@ -651,7 +651,7 @@ pub(crate) fn send_pressed(
     leaders: Res<Leaders>,
     mut log: ResMut<MessageLog>,
     time: Res<Time>,
-    mut driver: ResMut<Driver>,
+    mut sent: ResMut<Sent>,
 ) {
     send(
         &mut chat,
@@ -661,7 +661,7 @@ pub(crate) fn send_pressed(
         &leaders,
         &mut log,
         &time,
-        &mut driver,
+        &mut sent,
     );
 }
 
@@ -703,7 +703,7 @@ mod tests {
             .insert_resource(crate::messages::testing::log())
             .init_resource::<Leaders>()
             .init_resource::<crate::displays::Displays>()
-            .init_resource::<Driver>()
+            .init_resource::<Sent>()
             .add_message::<crate::intent::Intent>()
             .add_systems(
                 Update,

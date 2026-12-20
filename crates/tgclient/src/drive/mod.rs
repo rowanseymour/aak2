@@ -3,10 +3,9 @@
 //!
 //! Requests run in turn, each once the one before has finished: a
 //! screenshot is on disk, and the screen a click or a key leads to is up.
-//! The chat bar's [cheats] take their turns among them.
 
 mod camera;
-mod cheats;
+mod gridded;
 mod input;
 mod interface;
 mod look;
@@ -15,19 +14,19 @@ mod overhead;
 mod play;
 mod remote;
 mod requests;
+mod server;
 mod turn;
 mod wake;
-mod watch;
 
-pub use cheats::Cheats;
 #[cfg(test)]
 pub(crate) use input::press;
 pub(crate) use input::release;
 use input::{Over, Refused, hold_over, mouse};
 use interface::shot_taken;
-pub(crate) use look::{Said, subtitle};
+use look::Said;
 pub(crate) use mcp::{Game, tools};
 pub(crate) use remote::Remote;
+pub(crate) use server::{serve_http, serve_stdio};
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::Sender;
@@ -55,19 +54,15 @@ pub struct DrivePlugin;
 
 impl Plugin for DrivePlugin {
     fn build(&self, app: &mut App) {
+        use crate::PerMatch;
         app.init_resource::<Driver>()
-            .init_resource::<watch::Watch>()
+            .init_per_match::<crate::pointing::Placed>()
+            .init_per_match::<crate::pointing::Named>()
+            .init_per_match::<input::OnMinimap>()
             .init_resource::<Said>()
             .init_resource::<Over>()
-            .add_systems(
-                FixedUpdate,
-                watch::look
-                    .after(crate::ticking::Ticks)
-                    .run_if(in_state(Screen::Match)),
-            )
-            .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
-                commands.insert_resource(watch::Watch::default());
-                commands.insert_resource(Said::default());
+            .add_systems(OnExit(Screen::Match), |mut said: ResMut<Said>| {
+                *said = Said::default();
             })
             .add_systems(PostUpdate, look::hear.run_if(in_state(Screen::Match)))
             .add_observer(shot_taken)
@@ -75,7 +70,7 @@ impl Plugin for DrivePlugin {
                 PreUpdate,
                 (
                     hold_over.after(bevy::picking::PickingSystems::Hover),
-                    crate::pointing::hold_on_minimap.after(bevy::ui::UiSystems::Focus),
+                    input::hold_on_minimap.after(bevy::ui::UiSystems::Focus),
                 ),
             )
             .add_systems(Startup, |mut driver: ResMut<Driver>| {
@@ -86,13 +81,12 @@ impl Plugin for DrivePlugin {
     }
 }
 
-/// Whether everything asked has run.
-pub fn idle(driver: Res<Driver>) -> bool {
-    driver.queued.is_empty() && !driver.waiting()
+/// Whether everything asked over MCP has run, if anything is.
+pub fn idle(driver: Option<Res<Driver>>) -> bool {
+    driver.is_none_or(|d| d.queued.is_empty() && !d.waiting())
 }
 
-/// What's asked of the game, over MCP and by the chat bar, run in
-/// turn.
+/// What's asked of the game over MCP, run in turn.
 #[derive(Resource, Default)]
 pub struct Driver {
     /// What it has said, oldest first.
@@ -131,15 +125,6 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// Runs the cheat a line sent from the chat bar gives, if it gives one:
-    /// script-commands#chat-runs-cheats.
-    pub(crate) fn chatted(&mut self, line: &str) {
-        let words: Vec<String> = line.split_whitespace().map(String::from).collect();
-        if !words.is_empty() {
-            self.queued.push_back(Step::Chatted(words));
-        }
-    }
-
     fn say(&mut self, text: &str) {
         for line in text.lines() {
             info!("drive: {line}");
@@ -184,8 +169,6 @@ enum Step {
     Drive(requests::Request, Sender<remote::Answer>),
     /// Answers a request, once what it did has settled.
     Reply(Sender<remote::Answer>),
-    /// A line sent from the chat bar, which runs only a cheat.
-    Chatted(Vec<String>),
 }
 
 /// Runs what's been queued.
@@ -201,7 +184,7 @@ pub(crate) fn run(world: &mut World) {
     // click is answered as its button comes up, so the keys held with it
     // stay down a frame longer.
     if let Some(across) = world.resource_mut::<Driver>().dragged.take() {
-        world.resource_mut::<crate::pointing::OnMinimap>().0 = Some(across);
+        world.resource_mut::<input::OnMinimap>().0 = Some(across);
     } else if let Some(button) = world.resource_mut::<Driver>().held_mouse.take() {
         mouse(world, button, bevy::input::ButtonState::Released);
     } else {
@@ -316,7 +299,6 @@ fn run_queued(world: &mut World, loading: bool) {
             break;
         };
         match step {
-            Step::Chatted(words) => cheats::run(world, &words),
             Step::Drive(request, out) => {
                 info!("drive: {request:?}");
                 driver.queued.push_front(Step::Reply(out));
@@ -337,7 +319,6 @@ fn runs_while_loading(step: &Step) -> bool {
     match step {
         Step::Drive(request, _) => request.on_screen(),
         Step::Reply(_) => true,
-        Step::Chatted(_) => false,
     }
 }
 
@@ -366,7 +347,7 @@ mod tests {
         driver.settling = 1;
         assert!(driver.busy());
         driver.settling = 0;
-        driver.chatted("hello");
+        driver.queued.push_back(Step::Reply(channel().0));
         assert!(driver.busy());
         driver.scene_since = Some(1.0);
         assert!(!driver.busy());
@@ -424,21 +405,16 @@ mod tests {
 
     #[test]
     fn only_what_is_about_the_screen_runs_while_a_match_loads() {
-        let mut world = cheatable();
+        let mut world = driving();
         world.insert_resource(State::new(Screen::Loading));
         let pressed = ask(&mut world, r#"{"request":"press","button":"missing"}"#);
-        world.resource_mut::<Driver>().chatted("enigma");
+        let outcome = ask(&mut world, OUTCOME);
         run(&mut world);
         assert!(matches!(
             pressed.try_recv().unwrap(),
             Err(Refused::Missing { .. })
         ));
-        assert!(!lifted(&world));
-        world.insert_resource(State::new(Screen::Match));
-        for _ in 0..=SETTLE_FRAMES {
-            run(&mut world);
-        }
-        assert!(lifted(&world));
+        assert!(outcome.try_recv().is_err(), "it's about the match");
     }
 
     #[test]
@@ -506,72 +482,5 @@ mod tests {
         world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;
         run(&mut world);
         assert!(after.try_recv().is_ok());
-    }
-
-    /// A match whose settings allow cheats, played here alone.
-    fn cheatable() -> World {
-        let mut world = driving();
-        world.insert_resource(State::new(Screen::Match));
-        world.init_resource::<crate::fog::Fog>();
-        world.insert_resource(Cheats {
-            words: &[("enigma", "fog")],
-            allowed: true,
-        });
-        world
-    }
-
-    fn lifted(world: &World) -> bool {
-        world.resource::<crate::fog::Fog>().lifted
-    }
-
-    fn chat(world: &mut World, line: &str) {
-        world.resource_mut::<Driver>().chatted(line);
-        run(world);
-    }
-
-    #[test]
-    fn a_cheat_word_runs_only_in_a_single_player_match_that_allows_cheats() {
-        let mut world = cheatable();
-        chat(&mut world, "ENIGMA");
-        assert!(lifted(&world));
-        world.resource_mut::<Cheats>().allowed = false;
-        chat(&mut world, "enigma");
-        assert!(lifted(&world), "AllowCheats is off");
-        assert_eq!(said(&world), ["Unknown command: enigma"]);
-        world.resource_mut::<Cheats>().allowed = true;
-        let (_host, joined, _) = crate::orders::testing::joined(&[1]);
-        world.insert_resource(joined);
-        chat(&mut world, "enigma");
-        assert!(lifted(&world), "a multiplayer match takes no cheats");
-    }
-
-    #[test]
-    fn a_cheat_word_is_unknown_outside_a_match() {
-        let mut world = cheatable();
-        world.insert_resource(State::new(Screen::MainMenu));
-        chat(&mut world, "enigma");
-        assert!(!lifted(&world));
-        assert_eq!(said(&world), ["Unknown command: enigma"]);
-    }
-
-    #[test]
-    fn the_chat_bar_runs_cheats_and_nothing_else() {
-        let mut world = cheatable();
-        world.insert_resource(crate::Dev(true));
-        for line in ["fog", "echo hi", "quit", "help"] {
-            chat(&mut world, line);
-        }
-        assert!(!lifted(&world), "a cheat's long name is only chat");
-        assert!(said(&world).is_empty());
-        chat(&mut world, "enigma");
-        assert!(lifted(&world));
-    }
-
-    #[test]
-    fn a_cheat_given_the_wrong_words_says_how_it_is_given() {
-        let mut world = cheatable();
-        chat(&mut world, "enigma now");
-        assert!(!lifted(&world));
-        assert_eq!(said(&world), ["enigma: takes no words"]);
     }
 }

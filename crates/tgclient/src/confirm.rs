@@ -470,7 +470,6 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, ConfirmPlugin))
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<crate::drive::Driver>()
             .init_resource::<Answered>();
         app.update();
         app

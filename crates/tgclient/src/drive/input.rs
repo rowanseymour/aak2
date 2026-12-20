@@ -15,7 +15,7 @@ use bevy::picking::events::{Pointer, PointerDragDrop};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerId};
 use bevy::prelude::*;
-use bevy::ui::UiGlobalTransform;
+use bevy::ui::{CalculatedClip, RelativeCursorPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::PrimaryWindow;
 
@@ -435,11 +435,108 @@ fn send(world: &mut World, key_code: KeyCode, logical_key: Key, state: ButtonSta
     });
 }
 
+/// Where across the minimap the driver has put the cursor, -0.5 to
+/// 0.5 from its centre each way, for a run with no window to have one.
+#[derive(Resource, Default)]
+pub struct OnMinimap(pub Option<Vec2>);
+
+/// Has the interface find the cursor where [`OnMinimap`] puts it, as it
+/// would a mouse there: over the minimap, and over whatever else is drawn
+/// at that point of the screen.
+pub(crate) fn hold_on_minimap(
+    on: Res<OnMinimap>,
+    mut held: Local<bool>,
+    views: Query<
+        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility),
+        With<crate::minimap::MinimapView>,
+    >,
+    mut nodes: Query<(
+        &mut RelativeCursorPosition,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+        Option<&CalculatedClip>,
+    )>,
+) {
+    let Some(across) = on.0 else {
+        // The interface leaves what it doesn't show as it was, so what
+        // this held the cursor over is let go of here.
+        if std::mem::take(&mut *held) {
+            for (mut cursor, ..) in &mut nodes {
+                cursor.set_if_neq(RelativeCursorPosition::default());
+            }
+        }
+        return;
+    };
+    *held = true;
+    let shown = views.iter().find(|(.., shown)| shown.get());
+    let point = shown.map(|(node, at, _)| at.transform_point2(across * node.size));
+    for (mut cursor, node, at, shown, clip) in &mut nodes {
+        let over = point.is_some_and(|p| {
+            shown.get() && node.contains_point(*at, p) && clip.is_none_or(|c| c.contains_point(p))
+        });
+        cursor.set_if_neq(RelativeCursorPosition {
+            cursor_over: over,
+            normalized: point.and_then(|p| node.normalize_point(*at, p)),
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::ui::ComputedNode;
 
     use super::*;
+
+    #[test]
+    fn the_driven_cursor_on_the_minimap_is_over_what_is_drawn_there() {
+        let mut world = bevy::ecs::world::World::new();
+        let node = |size: f32, x: f32| {
+            let node = ComputedNode {
+                size: Vec2::splat(size),
+                ..default()
+            };
+            let at = UiGlobalTransform::from_translation(Vec2::new(x, 100.0));
+            (
+                node,
+                at,
+                InheritedVisibility::VISIBLE,
+                RelativeCursorPosition::default(),
+            )
+        };
+        let minimap = world
+            .spawn((node(100.0, 100.0), crate::minimap::MinimapView))
+            .id();
+        let over = world.spawn(node(20.0, 125.0)).id();
+        let away = world.spawn(node(20.0, 300.0)).id();
+        world.insert_resource(OnMinimap(Some(Vec2::new(0.25, 0.0))));
+        world.run_system_cached(hold_on_minimap).unwrap();
+        let cursor =
+            |world: &bevy::ecs::world::World, e| *world.get::<RelativeCursorPosition>(e).unwrap();
+        assert!(cursor(&world, minimap).cursor_over);
+        assert_eq!(
+            cursor(&world, minimap).normalized,
+            Some(Vec2::new(0.25, 0.0))
+        );
+        assert!(cursor(&world, over).cursor_over, "drawn at the same point");
+        assert!(!cursor(&world, away).cursor_over);
+        world
+            .entity_mut(minimap)
+            .insert(InheritedVisibility::HIDDEN);
+        world.run_system_cached(hold_on_minimap).unwrap();
+        assert!(!cursor(&world, over).cursor_over, "no minimap to be on");
+        // Taken off the minimap, a hidden one isn't left with it.
+        world
+            .entity_mut(minimap)
+            .insert(InheritedVisibility::VISIBLE);
+        world.run_system_cached(hold_on_minimap).unwrap();
+        world
+            .entity_mut(minimap)
+            .insert(InheritedVisibility::HIDDEN);
+        world.resource_mut::<OnMinimap>().0 = None;
+        world.run_system_cached(hold_on_minimap).unwrap();
+        assert!(!cursor(&world, minimap).cursor_over, "let go of");
+    }
     use crate::ui::{called, scrim};
 
     #[derive(Resource, Default)]

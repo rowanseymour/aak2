@@ -2387,8 +2387,7 @@ mod tests {
             .insert_resource(confirm::Words::default())
             .insert_resource(Leaving::of(&tgdata::Strings::default()))
             .init_resource::<TeamLabels>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<crate::drive::Driver>();
+            .init_resource::<ButtonInput<KeyCode>>();
         app.world_mut()
             .spawn(crate::ui::button("Exit", Font::Large))
             .observe(ask_exit);

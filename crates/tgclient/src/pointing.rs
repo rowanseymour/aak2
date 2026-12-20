@@ -2,7 +2,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::ui::{CalculatedClip, RelativeCursorPosition, UiGlobalTransform};
+use bevy::ui::RelativeCursorPosition;
 use bevy::window::PrimaryWindow;
 use tgmap::Ground;
 use tgrender::camera::RtsCamera;
@@ -23,53 +23,6 @@ pub struct Placed(pub Option<[f32; 2]>);
 /// player could point at it: it's to be seen and picked.
 #[derive(Resource, Default)]
 pub struct Named(pub Option<Focus>);
-
-/// Where across the minimap the driver has put the cursor, -0.5 to
-/// 0.5 from its centre each way, for a run with no window to have one.
-#[derive(Resource, Default)]
-pub struct OnMinimap(pub Option<Vec2>);
-
-/// Has the interface find the cursor where [`OnMinimap`] puts it, as it
-/// would a mouse there: over the minimap, and over whatever else is drawn
-/// at that point of the screen.
-pub(crate) fn hold_on_minimap(
-    on: Res<OnMinimap>,
-    mut held: Local<bool>,
-    views: Query<
-        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility),
-        With<minimap::MinimapView>,
-    >,
-    mut nodes: Query<(
-        &mut RelativeCursorPosition,
-        &ComputedNode,
-        &UiGlobalTransform,
-        &InheritedVisibility,
-        Option<&CalculatedClip>,
-    )>,
-) {
-    let Some(across) = on.0 else {
-        // The interface leaves what it doesn't show as it was, so what
-        // this held the cursor over is let go of here.
-        if std::mem::take(&mut *held) {
-            for (mut cursor, ..) in &mut nodes {
-                cursor.set_if_neq(RelativeCursorPosition::default());
-            }
-        }
-        return;
-    };
-    *held = true;
-    let shown = views.iter().find(|(.., shown)| shown.get());
-    let point = shown.map(|(node, at, _)| at.transform_point2(across * node.size));
-    for (mut cursor, node, at, shown, clip) in &mut nodes {
-        let over = point.is_some_and(|p| {
-            shown.get() && node.contains_point(*at, p) && clip.is_none_or(|c| c.contains_point(p))
-        });
-        cursor.set_if_neq(RelativeCursorPosition {
-            cursor_over: over,
-            normalized: point.and_then(|p| node.normalize_point(*at, p)),
-        });
-    }
-}
 
 /// The cursor's point on the ground: the window's, or the driver's.
 #[derive(SystemParam)]
@@ -295,6 +248,7 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Flare(id));
         return;
     }
+    // Named, the cursor is on the ground and nothing else.
     if named.is_some() {
         focus.set_if_neq(Focus::Nothing);
         return;
@@ -304,8 +258,8 @@ pub(crate) fn focus(
             .filter(|&(u, unit)| unit.alive() && fog.shows_unit(u))
             .filter(|(_, unit)| !scenery.unpickable(&sim.0, unit.organization))
             // A plane is picked where it's drawn, up in the air, not at the
-            // ground under it; with no ray to find it by, it is.
-            .filter(|(_, unit)| ray.is_none() || !sim.0.flown(unit.organization))
+            // ground under it.
+            .filter(|(_, unit)| !sim.0.flown(unit.organization))
             .map(|(_, unit)| (unit.organization, unit.position)),
         point,
         REACH,
@@ -319,20 +273,6 @@ pub(crate) fn focus(
                     .is_some_and(|o| o.distance(point) == 0.0)
         })
     };
-    // Nor can it point at a banner: a regiment's centre, where the driver
-    // lists it, stands in for one.
-    let unit = unit.or_else(|| {
-        ray.is_none().then(|| {
-            nearest(
-                (0..sim.0.organizations.len())
-                    .filter(|&r| !sim.0.destroyed(r) && fog.shows_organization(&sim.0, r))
-                    .filter(|&r| !scenery.unpickable(&sim.0, r))
-                    .map(|r| (r, sim.0.centre(r))),
-                point,
-                REACH,
-            )
-        })?
-    });
     let found = match unit {
         Some(r) => Focus::Organization(r),
         None => building().map_or(Focus::Nothing, Focus::Building),
@@ -418,54 +358,6 @@ fn pick_ground(ground: &Ground, ray: Ray3d) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_driven_cursor_on_the_minimap_is_over_what_is_drawn_there() {
-        let mut world = bevy::ecs::world::World::new();
-        let node = |size: f32, x: f32| {
-            let node = ComputedNode {
-                size: Vec2::splat(size),
-                ..default()
-            };
-            let at = UiGlobalTransform::from_translation(Vec2::new(x, 100.0));
-            (
-                node,
-                at,
-                InheritedVisibility::VISIBLE,
-                RelativeCursorPosition::default(),
-            )
-        };
-        let minimap = world.spawn((node(100.0, 100.0), minimap::MinimapView)).id();
-        let over = world.spawn(node(20.0, 125.0)).id();
-        let away = world.spawn(node(20.0, 300.0)).id();
-        world.insert_resource(OnMinimap(Some(Vec2::new(0.25, 0.0))));
-        world.run_system_cached(hold_on_minimap).unwrap();
-        let cursor =
-            |world: &bevy::ecs::world::World, e| *world.get::<RelativeCursorPosition>(e).unwrap();
-        assert!(cursor(&world, minimap).cursor_over);
-        assert_eq!(
-            cursor(&world, minimap).normalized,
-            Some(Vec2::new(0.25, 0.0))
-        );
-        assert!(cursor(&world, over).cursor_over, "drawn at the same point");
-        assert!(!cursor(&world, away).cursor_over);
-        world
-            .entity_mut(minimap)
-            .insert(InheritedVisibility::HIDDEN);
-        world.run_system_cached(hold_on_minimap).unwrap();
-        assert!(!cursor(&world, over).cursor_over, "no minimap to be on");
-        // Taken off the minimap, a hidden one isn't left with it.
-        world
-            .entity_mut(minimap)
-            .insert(InheritedVisibility::VISIBLE);
-        world.run_system_cached(hold_on_minimap).unwrap();
-        world
-            .entity_mut(minimap)
-            .insert(InheritedVisibility::HIDDEN);
-        world.resource_mut::<OnMinimap>().0 = None;
-        world.run_system_cached(hold_on_minimap).unwrap();
-        assert!(!cursor(&world, minimap).cursor_over, "let go of");
-    }
 
     #[test]
     fn a_ray_over_the_sea_meets_its_surface() {
