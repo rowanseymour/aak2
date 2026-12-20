@@ -22,14 +22,16 @@ use super::{Remote, look};
 use crate::mcp::{Tools, schema, variants};
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
-    play: it gives a list of orders, plays the match on until something needs you, and says \
-    what the screen shows then. `look` says what the screen shows, with the ids of what can be \
-    clicked. The other tools are single orders and the presses, clicks and keys they're made \
-    of. Each result also says what the screen has said since the call before. Cheats are \
+    play: it gives orders to your things in the words `look` lists for each, and calls in \
+    special operations and opens panels, then plays the match on until something needs you, \
+    and says what the screen shows then. `look` says what the screen shows, with the ids of \
+    what can be clicked. The other tools are single orders and the presses, clicks and keys \
+    they're made of, for testing the interface itself. Each result also says what the screen has said since the call before. Cheats are \
     refused unless the game runs with --dev.";
 
-const TURN: &str = "Plays a turn: gives the orders in turn, then plays the match on until \
-    something needs you, and answers with each order's result, why play stopped and what the \
+const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in turn, each \
+    with what one of the things' `orders` in `look` lists, and does the rest of what's asked, \
+    then plays the match on until something needs you, and answers with each order's result, why play stopped and what the \
     screen shows then. A refused order doesn't stop the rest. Play stops for what you'd turn \
     to (something said, one of yours attacked, lost, come out or stopped, an enemy's thing \
     first in sight), or with `until` only for what it names, and in any case once the match is \
@@ -73,13 +75,7 @@ impl Game {
             Ok(turn) => turn,
             Err(refused) => return refused_with(refused, self.heard()),
         };
-        let player = Player { game: self };
-        let orders: Vec<Value> = (turn.orders.iter())
-            .map(|order| match player.give(order) {
-                Ok(ok) => json!({"order": order.name(), "ok": ok}),
-                Err(refused) => json!({"order": order.name(), "refused": refused}),
-            })
-            .collect();
+        let mut taken = Player { game: self }.take(&turn);
         let played = match turn.at_most > 0.0 {
             true => {
                 let asked = json!({"request": "play_on", "at_most": turn.at_most,
@@ -93,8 +89,16 @@ impl Game {
         if seen.as_ref().is_err_and(|e| e["error"] == "ended") {
             return CallToolResult::error(vec![ContentBlock::text("the game has ended")]);
         }
-        let structured = json!({"orders": orders, "played": played,
-                                "look": seen.unwrap_or(Value::Null), "heard": self.heard()});
+        let mut seen = seen.unwrap_or(Value::Null);
+        // A turn is played by what's to be done, not by what's pressed.
+        if let Some(seen) = seen.as_object_mut() {
+            seen.remove("buttons");
+            seen.remove("tip");
+        }
+        taken["played"] = played;
+        taken["look"] = seen;
+        taken["heard"] = Value::Array(self.heard());
+        let structured = taken;
         let mut called = CallToolResult::success(vec![ContentBlock::text(structured.to_string())]);
         called.structured_content = Some(structured);
         called
@@ -317,10 +321,7 @@ mod tests {
         assert_eq!(names.iter().filter(|n| **n == "press").count(), 1);
         let turn = tools.iter().find(|t| t.name == "turn").unwrap();
         let orders = &turn.input_schema["properties"]["orders"]["items"];
-        assert!(
-            orders["oneOf"].as_array().is_some_and(|o| o.len() > 10),
-            "{orders}"
-        );
+        assert!(orders.to_string().contains("\"do\""), "{orders}");
         let press = tools.iter().find(|t| t.name == "press").unwrap();
         let input = Value::Object((*press.input_schema).clone());
         assert_eq!(input["required"], json!(["button"]));

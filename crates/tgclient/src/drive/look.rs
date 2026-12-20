@@ -152,6 +152,11 @@ pub(crate) struct Look {
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
     pub(crate) buttons: Vec<UiButton>,
+    /// The special operations the side can call in now, as a turn's
+    /// `special` takes them, and why any it can't can't.
+    pub(crate) special: Offered,
+    /// The panels a turn can `open`, such as `messages`.
+    pub(crate) panels: Vec<String>,
     /// What the tooltip of what's under the pointer says: an action grid
     /// button's, or any other part's.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,6 +254,8 @@ impl Look {
             resources,
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
             selected,
+            special: Offered::of(crate::special_ops::readiness(world)),
+            panels: panels(&buttons),
             buttons,
             tip,
             aiming,
@@ -281,6 +288,18 @@ fn ordered(world: &mut World, mut things: Vec<Thing>, orders: bool) -> Vec<Thing
         }
     }
     things
+}
+
+/// The panels the buttons open, in order of their names, so that two
+/// looks compare.
+fn panels(buttons: &[UiButton]) -> Vec<String> {
+    let mut panels: Vec<String> = (buttons.iter())
+        .filter_map(|b| b.id.strip_prefix("panel."))
+        .filter(|p| *p != "close")
+        .map(String::from)
+        .collect();
+    panels.sort();
+    panels
 }
 
 /// The objectives the side played holds, in the order they show, each with
@@ -346,6 +365,30 @@ pub(crate) struct Thing {
     /// What the player can order it to do, for one of theirs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) orders: Option<Offers>,
+}
+
+/// What can be done now, of what the buttons under a name offer, and why
+/// any of the rest can't be.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub(crate) struct Offered {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) can: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) cannot: BTreeMap<String, String>,
+}
+
+impl Offered {
+    /// Of each name, with why it can't be done now if it can't.
+    fn of(names: Vec<(String, Option<String>)>) -> Offered {
+        let mut offered = Offered::default();
+        for (name, why) in names {
+            match why {
+                Some(why) => _ = offered.cannot.insert(name, why),
+                None => offered.can.push(name),
+            }
+        }
+        offered
+    }
 }
 
 /// What one of the player's things can be ordered to do, selected alone,

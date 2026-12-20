@@ -322,31 +322,51 @@ impl User<'_> {
 
     /// Tells the player why the `index`th operation can't be used.
     fn refuse(&mut self, index: usize, refused: tgsim::Refused) {
-        let Some(panel) = &self.panel else {
+        let Some(text) = (self.panel.as_ref()).and_then(|p| p.why(index, refused)) else {
             return;
         };
-        let Some(operation) = panel.operation(index) else {
-            return;
-        };
-        let name = operation.name.as_str();
-        let summons = operation.summons.as_deref().unwrap_or_default();
-        let said = match refused {
-            tgsim::Refused::Recharging => &panel.words.unready,
-            tgsim::Refused::Unaffordable => &panel.words.short,
-            tgsim::Refused::Summoned => &panel.words.summoned,
-            tgsim::Refused::Misplaced => &panel.words.misplaced,
-            e => {
-                debug!("can't use {name}: {e:?}");
-                return;
-            }
-        };
-        let text = fill(said, &[name, summons]);
         self.failed.write(Failed {
             text,
             about: None,
             at: None,
         });
     }
+}
+
+impl Panel {
+    /// Why the `index`th operation can't be used, as the player is told.
+    fn why(&self, index: usize, refused: tgsim::Refused) -> Option<String> {
+        let operation = self.operation(index)?;
+        let name = operation.name.as_str();
+        let summons = operation.summons.as_deref().unwrap_or_default();
+        let said = match refused {
+            tgsim::Refused::Recharging => &self.words.unready,
+            tgsim::Refused::Unaffordable => &self.words.short,
+            tgsim::Refused::Summoned => &self.words.summoned,
+            tgsim::Refused::Misplaced => &self.words.misplaced,
+            e => {
+                debug!("can't use {name}: {e:?}");
+                return None;
+            }
+        };
+        Some(fill(said, &[name, summons]))
+    }
+}
+
+/// Each of the player's side's operations, by the name its button goes by,
+/// with why it can't be used now where it can't; for the driver.
+pub(crate) fn readiness(world: &World) -> Vec<(String, Option<String>)> {
+    let (Some(panel), Some(sim)) = (world.get_resource::<Panel>(), world.get_resource::<Sim>())
+    else {
+        return Vec::new();
+    };
+    (panel.operations.iter())
+        .map(|op| {
+            let refused = sim.0.check(panel.player, &probe(op.index)).err();
+            let why = refused.map(|e| panel.why(op.index, e).unwrap_or_else(|| format!("{e:?}")));
+            (crate::ui::slug(op.id.as_str()), why)
+        })
+        .collect()
 }
 
 /// An operation's button clicked.

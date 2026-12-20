@@ -46,9 +46,11 @@ class Mcp:
                 return {"isError": True, "content": [{"type": "text", "text": "refused"}],
                         "structuredContent": {"refused": refused}}
             self.match.wait(arguments.get("at_most", 60))
-            orders = [{"order": "move", "refused": {"error": "dimmed"}}] * len(
+            orders = [{"do": "move", "refused": {"error": "dimmed"}}] * len(
                 arguments.get("orders", []))
             turned = {"orders": orders, "look": {"time": self.match.time}}
+            if "special" in arguments:
+                turned["special"] = {"refused": {"error": "missing"}}
             return {"content": [{"type": "text", "text": json.dumps(turned)}],
                     "structuredContent": turned}
         if tool in ("minimap", "overhead"):
@@ -153,7 +155,7 @@ class Runs(unittest.TestCase):
     def test_a_turn_is_passed_on_and_logged_with_its_why_and_the_hash(self):
         started = self.run.start("tutorial01")
         self.assertEqual(len(started["look"]["things"]), 2)
-        turned = self.run.call("turn", {"orders": [{"order": "move"}], "at_most": 2,
+        turned = self.run.call("turn", {"orders": [{"things": [1], "do": "move"}], "at_most": 2,
                                         "why": "to see what it can do"})
         self.assertEqual(turned["look"], {"time": 2.0})
         pictures = turned["pictures"]
@@ -172,7 +174,9 @@ class Runs(unittest.TestCase):
         self.assertEqual(turn["record"]["hash"], f"{32:016x}")
         self.assertEqual(refused["refused"], {"error": "bad_request", "why": "no such order"})
         self.assertEqual(self.run.failed, 2, "the refused order and the refused turn")
-        for _ in range(3):
+        self.run.call("turn", {"special": {"op": "flare"}, "at_most": 0})
+        self.assertEqual(self.run.failed, 3, "and a refused special operation")
+        for _ in range(2):
             self.run.call("turn", {"at_most": 0})
         turns = sorted(f.name for f in (self.run.dir / "turns").iterdir())
         self.assertEqual(len([f for f in turns if "overhead" in f]), 5, "none for the refused turn")

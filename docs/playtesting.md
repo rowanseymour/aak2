@@ -28,11 +28,28 @@ decision rather than a call per click, and waiting, which is most of a match, ha
 game rather than in calls.
 
 ```
-turn(orders=[...], until=..., at_most=60, why="...")
+turn(orders=[...], special=..., open=..., until=..., at_most=60, why="...")
   → each order's result, why play stopped, what was said, what changed
 ```
 
 A turn with no orders is a wait, and one that plays no time only gives orders.
+
+A turn is given in what's to be done, never in what's pressed: buttons, clicks and keys are the
+game's business, and its orders press them. Orders go to the player's things, in the words
+each thing's `orders` in [`look`](#look) list; beside them, a turn can call in a special
+operation, open a panel, point the camera, skip a scene and ask what an order would cost. For
+example:
+
+```json
+{"orders": [{"things": [3868, 5717], "do": "move", "at": [150, 128]},
+            {"things": [1220], "do": "recruit", "what": "rus-truck-ammo"},
+            {"things": [3868], "do": "formation", "what": "regiment-column"}],
+ "special": {"op": "rus-supply-drop-tutorial", "at": 2146},
+ "open": "messages"}
+```
+
+A panel left open is closed at the start of the next turn, so the map always takes the turn's
+clicks.
 
 ### Orders
 
@@ -41,18 +58,18 @@ Each order makes the presses a person would make, each an ordinary request of th
 gives, never the sim. So an order can't do anything a player couldn't, and meets the same
 refusals. Some look between their steps, such as for the panel a press opens.
 
-| Order | Presses | Its result, once |
+| Asked | Presses | Its result, once |
 |---|---|---|
-| `select <thing>...` | a left click on the first, a shift-click on the rest | it's selected |
-| `move <thing>... <target>` | select them, a right click on the target | the order shows on them |
-| `attack <thing>... <target>` | select them, press `action.kill`, a left click on the target | the order shows on them |
-| `order <action> <thing>... [<target>]` | select them, press `action.<action>`, a left click on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
-| `recruit <template> <building> [<target>]` | select the building, press `action.recruit`, press `action.recruit.<template>`, a place if it's delivered | it's paid for |
-| `build <template> <builder> <target>` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
-| `research <technology> <building>` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
-| `formation <formation> <thing>...` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` | they're in it |
-| `explain <button>...` | hover over each | with each one's tooltip, such as what it costs |
-| `press <button>`, `click <target>` | the one press, for what nothing above covers | it's made |
+| `do: select` | a left click on the first thing, a shift-click on the rest | they're selected |
+| `do: move`, `at` | select them, a right click on the target | the order shows on them |
+| `do` an action, such as `kill` or `unpack`, `at` if it takes one | select them, press `action.<action>`, a left click on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
+| `do: recruit`, `what`, `at` if it's delivered | select the building, press `action.recruit` (or `action.recruit-location`), press its entry for `what`, a place if it's delivered | it's paid for |
+| `do: build`, `what`, `at` | select the builder, press `action.construct`, press `action.construct.<template>`, `mouse left` | the site is laid, with its id, or the builder sets out to lay it |
+| `do: research`, `what` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
+| `do: formation`, `what` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` | they're in it |
+| `special`: `op`, `at` | press `special_op.<op>`, a left click on the target | it's given |
+| `open` | press `panel.<panel>` | it's open |
+| `explain`: orders or special operations | select what an order's for and open its menu, hover over its button | with its tooltip, such as what it costs |
 
 A target is a thing, a place, or a place beside a thing, since models place things by what's
 there far better than by coordinates. A click names the thing or ground it lands on rather
@@ -67,8 +84,8 @@ interface. An order never waits for what takes a while to come about: a buy that
 money is refused at once, saying by how much, and a recruit is done once it's paid for. A later
 reply says when it's out, with its id.
 
-Each order is also a tool of its own, and the raw requests stay, for testing the interface
-itself.
+The game also serves each order, and each of its requests, such as `press` and `click`, as a
+tool of its own, for scripts that test the interface itself.
 
 ### Playing on
 
@@ -88,13 +105,13 @@ watches the match play.
 
 ### The reply
 
-The reply is JSON: each order's result, why play stopped, what the screen has said, and the
-whole of the next [`look`](#look), so a turn never needs a look of its own and each reply
-stands on its own. For example, cut down:
+The reply is JSON: each order's result, and of the rest asked, why play stopped, what the
+screen has said, and the whole of the next [`look`](#look) apart from its buttons, so a turn
+never needs a look of its own and each reply stands on its own. For example, cut down:
 
 ```json
-{"orders": [{"order": "move", "ok": [13399]},
-            {"order": "recruit", "refused": {"error": "dimmed", "why": "Need 150"}}],
+{"orders": [{"do": "move", "ok": [13399]},
+            {"do": "recruit", "refused": {"error": "dimmed", "why": "Need 150"}}],
  "played": {"from": 10.3, "to": 28.1, "stopped": [{"why": "attacked", "thing": 13402}]},
  "look": {"time": 28.1, "paused": true,
           "things": [{"section": "mine", "template": "usa_rifle", "id": 13402,
@@ -180,6 +197,8 @@ known building ger_bunker 1475 of kingdom 2 at 42 148, health 40%, last seen 180
 - Each of the player's things says what orders it can be given, as selecting it would show,
   by what the orders take, such as `recruit` and its templates, with why any it can't be
   given now can't. An organization also says its formation.
+- **special**: the side's special operations it can call in now, and why the rest can't be.
+- **panels**: what a turn can `open`.
 - **said**: what the screen has said since the last look: the message log's lines, each with
   the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
   panel, and objectives as they come and change.
@@ -322,13 +341,16 @@ Each step is one pull request, in this order. The first five are useful without 
 10. **Pictures each turn**: the playtest server saves the minimap and the world straight down
    around the camera, both north up under a grid in metres, into the run, and the reply names
    the files, so a model reads one only when it needs to find its way or see what's there.
-11. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
+11. **Play by what's to be done**: a turn's orders go to things in the words `look` lists for
+   each, beside special operations, panels, the camera and scenes, and the reply leaves out
+   the buttons.
+12. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
    interfaces.
-12. **Play in real time**, without pausing: the model leaves orders running and turns it can
+13. **Play in real time**, without pausing: the model leaves orders running and turns it can
    come back to, and takes the ones that can't wait quickly.
-13. **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
+14. **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
    where finer control of the context and cost pays for it.
-14. **K2**, once its own screens (designing companies, building) have names. Most of this comes
+15. **K2**, once its own screens (designing companies, building) have names. Most of this comes
    for free, since names come from the data.
 
 Once a model can play a map through, the same runs can do more, such as watching how fast the

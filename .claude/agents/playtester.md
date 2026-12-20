@@ -19,14 +19,15 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
 - Aim to complete every objective the map gives, secondary ones included, not only what wins
   it. Before doing what ends the match, check the objectives the last turn showed and finish the rest
   first if you can.
-- Play a `turn` at a time: give the orders you mean to, and it plays the match on until
+- Play a `turn` at a time: give the orders you mean to, each to some of your things with what
+  they're to `do`, one of the words their `orders` in `look` list, and it plays the match on until
   something needs you (something said, one of yours attacked, lost, come out or stopped, an
   enemy in sight), then says each order's result and what the screen shows. The match is
   paused while you think, so take the time you need. Give `until` only to wait for one thing
   in particular, and `at_most` 0 to give orders, or just look, without playing on.
 - Go by what the screen says, as a player would: each turn's `look`, the messages and
-  objectives `heard`, buttons and why they're dimmed, and tooltips (the `explain` order). Missions often wait for you to press
-  what they name. Don't read the map's triggers or files to find out what it wants: a mission
+  objectives `heard`, what each of your things can be ordered to do and why it can't, and
+  tooltips (`explain`). Missions often wait for you to do what they name. Don't read the map's triggers or files to find out what it wants: a mission
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.
 - Each turn's `pictures` are files you can `Read` when you need them, both north up under a
@@ -40,7 +41,7 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
 ## Reporting
 
 - `report` each finding at the moment you meet it, as a playtester would tell it: what you did,
-  what you expected from what the screen said, and what happened. Examples: a press refused for
+  what you expected from what the screen said, and what happened. Examples: an order refused for
   no reason you could see, an order not followed, a unit stuck, a mission waiting on something
   it never said, text that's wrong or missing. Findings don't end the run.
 - Don't report your own mistakes, or a request's error that the screen explains.
