@@ -1424,7 +1424,7 @@ const PICTURE_MAP: usize = 512;
 const PICTURE_MARGIN: usize = 36;
 
 /// The minimap as last drawn, turned so the map's x runs right and its y
-/// down, under a grid every `step` metres labelled along the top and left,
+/// up, which turns the player's minimap without mirroring it, under a grid every `step` metres labelled along the top and left,
 /// for one that reads a picture to tell where things are in the
 /// coordinates orders take. Its pixels are RGBA, `side` each way.
 struct Turned {
@@ -1467,7 +1467,7 @@ fn turned(drawn: &[u8], size: f32) -> Turned {
     let metres = |i: usize| (i as f32 + 0.5) / PICTURE_MAP as f32 * size;
     for j in 0..PICTURE_MAP {
         for i in 0..PICTURE_MAP {
-            let from = to_px(size, [metres(i), metres(j)]);
+            let from = to_px(size, [metres(i), size - metres(j)]);
             let (x, y) = (from.x as usize, from.y as usize);
             if x >= PIXELS || y >= PIXELS {
                 continue;
@@ -1481,8 +1481,9 @@ fn turned(drawn: &[u8], size: f32) -> Turned {
     let mut at = 0.0;
     while at < size {
         let p = PICTURE_MARGIN + (at / size * PICTURE_MAP as f32) as usize;
+        let q = (side - 1).saturating_sub(p - PICTURE_MARGIN);
         for k in PICTURE_MARGIN..side {
-            for (x, y) in [(p, k), (k, p)] {
+            for (x, y) in [(p, k), (k, q)] {
                 let i = (y * side + x) * 4;
                 // Lightened, so the map shows through.
                 for c in &mut pixels[i..i + 3] {
@@ -1492,7 +1493,7 @@ fn turned(drawn: &[u8], size: f32) -> Turned {
         }
         let label = format!("{at:.0}");
         write(&mut pixels, side, p + 2, 4, &label);
-        write(&mut pixels, side, 1, p + 2, &label);
+        write(&mut pixels, side, 1, q.saturating_sub(12), &label);
         at += step;
     }
     Turned { side, pixels, step }
@@ -1562,8 +1563,13 @@ mod tests {
         assert_eq!((at(60, 30), at(60, 480)), (200, 200));
         assert_eq!((at(200, 30), at(200, 480)), (0, 0));
         assert_eq!(turned.step, 50.0);
-        // The grid line at y 50 lightens what's under it.
-        assert_eq!(at(200, 64), 128);
+        // The grid line at y 50, counting up from the bottom, lightens
+        // what's under it.
+        assert_eq!(at(200, 511 - 64), 128);
+        // Not mirrored: the minimap's left corner, world (0, 0), is the
+        // picture's bottom left, and its top corner, (0, size), its top left.
+        assert_eq!(super::to_px(size, [0.0, 0.0]).x, 0.0);
+        assert!(super::to_px(size, [0.0, size]).y < 1.0);
     }
 
     use super::*;

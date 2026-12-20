@@ -124,7 +124,7 @@ pub(super) enum Request {
         file: Option<String>,
     },
     /// Saves the minimap as the player sees it to a PNG file, turned so
-    /// the map's x runs right and its y down, under a grid labelled in
+    /// the map's x runs right and its y up, under a grid labelled in
     /// metres, answering with a [`Minimap`].
     Minimap { file: String },
     /// Ends the program, as the game menu's Quit would.
