@@ -98,23 +98,46 @@ pub(super) fn slide(world: &mut World, id: &str, share: f32) -> Result<(), Strin
     Ok(())
 }
 
-/// Points the cursor at what a click is to land on, looking at it if it's
-/// out of view, and gives the click once what's under the cursor has
-/// caught up with it.
+/// Puts the cursor on what a click is to land on, naming it rather than
+/// finding it where it's drawn, so the click reaches it wherever it is,
+/// and gives the click once the interface has taken in what it's over.
 pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
-    let at = match &click.lands {
+    let (at, named) = match &click.lands {
         Lands::On(word) => {
             let sim = world
                 .get_resource::<crate::Sim>()
                 .ok_or(Refused::NotInMatch)?;
             let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
-            super::play::thing_at(&sim.0, player, word)?
+            let at = super::play::thing_at(&sim.0, player, word)?;
+            let piece = super::play::first_named(&sim.0, player, word);
+            let named = match piece {
+                Some(tgsim::Piece::Organization(r)) => crate::Focus::Organization(r),
+                Some(tgsim::Piece::Building(b)) => crate::Focus::Building(b),
+                None => return Err(format!("nothing on the map is {word}").into()),
+            };
+            (at, named)
         }
-        Lands::Clear(at) => {
+        Lands::Ground(at) => {
             let loaded = world
                 .get_resource::<crate::Loaded>()
                 .ok_or(Refused::NotInMatch)?;
-            super::camera::on_map(&loaded.map.ground, *at)?
+            let at = super::camera::on_map(&loaded.map.ground, *at)?;
+            (at, crate::Focus::Nothing)
+        }
+        Lands::Beside(word) => {
+            let (Some(sim), Some(loaded)) = (
+                world.get_resource::<crate::Sim>(),
+                world.get_resource::<crate::Loaded>(),
+            ) else {
+                return Err(Refused::NotInMatch);
+            };
+            let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+            let at = super::play::thing_at(&sim.0, player, word)?;
+            let size = loaded.map.ground.size();
+            let fog = world.get_resource::<crate::fog::Fog>();
+            let at =
+                beside(&sim.0, fog, size, at).ok_or(format!("no clear ground beside {word}"))?;
+            (at, crate::Focus::Nothing)
         }
         Lands::Minimap { at, to } => {
             let loaded = world
@@ -127,6 +150,7 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
                 (world.get_resource::<crate::minimap::Minimap>()).ok_or("there's no minimap")?;
             let across = minimap.across(*at);
             world.resource_mut::<crate::pointing::Placed>().0 = None;
+            world.resource_mut::<crate::pointing::Named>().0 = None;
             world.resource_mut::<crate::pointing::OnMinimap>().0 = Some(across);
             let mut driver = world.resource_mut::<Driver>();
             driver.click = Some(click);
@@ -136,9 +160,7 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
     };
     world.resource_mut::<crate::pointing::OnMinimap>().0 = None;
     world.resource_mut::<crate::pointing::Placed>().0 = Some(at);
-    if crate::pointing::placed_out_of_view(world) {
-        super::camera::aim(world, Some(at), None, None)?;
-    }
+    world.resource_mut::<crate::pointing::Named>().0 = Some(named);
     let mut driver = world.resource_mut::<Driver>();
     driver.click = Some(click);
     driver.settling = SETTLE_FRAMES;
@@ -174,20 +196,20 @@ pub(super) struct Click {
 pub(super) enum Lands {
     /// The thing a word names, by id or template.
     On(String),
-    /// The ground, at x y, with nothing standing on it there.
-    Clear([f32; 2]),
+    /// The ground at x y, whatever stands there.
+    Ground([f32; 2]),
+    /// The nearest clear ground beside the thing a word names.
+    Beside(String),
     /// The minimap, where it draws x y, dragged across it to `to` if
     /// that's given.
     Minimap { at: [f32; 2], to: Option<[f32; 2]> },
 }
 
 impl Click {
-    /// Presses it where the cursor is, unless what it's to land on isn't
-    /// what's under it there.
+    /// Presses it where the cursor is, unless the interface wouldn't take
+    /// what it's to land on: a thing the player can't point at, as it's
+    /// out of sight, say.
     pub(super) fn press(self, world: &mut World) -> Result<(), Refused> {
-        if crate::pointing::placed_out_of_view(world) {
-            return Err(Refused::OutOfView);
-        }
         // A panel takes the click, whatever stands on the map beneath it.
         if let Some(panel) = covered(world) {
             return Err(Refused::Covered { panel });
@@ -205,20 +227,10 @@ impl Click {
             Lands::On(word) => {
                 let wanted = super::play::first_named(sim, player, word);
                 if wanted.is_none() || under.piece() != wanted {
-                    return Err(Refused::NotUnderCursor {
+                    return Err(Refused::OutOfSight {
                         thing: word.clone(),
-                        by: id_of(sim, under),
-                        under: described(sim, under),
                     });
                 }
-            }
-            // A click meant for the ground would be taken by what's on it.
-            Lands::Clear(at) if under != crate::Focus::Nothing => {
-                return Err(Refused::NotClear {
-                    at: *at,
-                    by: id_of(sim, under),
-                    under: described(sim, under),
-                });
             }
             Lands::Minimap { .. } if !on_minimap(world) => {
                 return Err("the minimap isn't on screen to click".into());
@@ -269,30 +281,41 @@ fn on_minimap(world: &mut World) -> bool {
     matches!(spot, Ok(Some(crate::minimap::Spot::At(_))))
 }
 
-/// The id of what the cursor's over, if it has one.
-fn id_of(sim: &tgsim::World, under: crate::Focus) -> Option<u32> {
-    match under {
-        crate::Focus::Nothing => None,
-        crate::Focus::Flare(id) => Some(id),
-        crate::Focus::Organization(r) => Some(sim.organizations[r].id),
-        crate::Focus::Building(b) => Some(sim.buildings[b].id),
-    }
-}
-
-/// What the cursor's over, as a refused click says it.
-fn described(sim: &tgsim::World, under: crate::Focus) -> String {
-    match under {
-        crate::Focus::Nothing => "nothing is".into(),
-        crate::Focus::Flare(id) => format!("flare {} is", id),
-        crate::Focus::Organization(r) => {
-            let o = &sim.organizations[r];
-            format!("organization {} {} is", o.template, o.id)
-        }
-        crate::Focus::Building(b) => {
-            let b = &sim.buildings[b];
-            format!("building {} {} is", b.template, b.id)
-        }
-    }
+/// The nearest point on a map `size` across to `at`, out from it in
+/// rings, that's clear by a little of the buildings and units the player
+/// sees, as they would pick ground beside something to put a thing down
+/// on.
+fn beside(
+    sim: &tgsim::World,
+    fog: Option<&crate::fog::Fog>,
+    size: f32,
+    at: [f32; 2],
+) -> Option<[f32; 2]> {
+    const GAP: f32 = 2.0;
+    let clear = |p: [f32; 2]| {
+        let building = sim.buildings.iter().enumerate().any(|(i, b)| {
+            !b.gone()
+                && fog.is_none_or(|f| f.building(i) != crate::fog::Look::Hidden)
+                && match &b.obstacle {
+                    Some(o) => o.distance(p) < GAP,
+                    None => (b.position[0] - p[0]).hypot(b.position[1] - p[1]) < GAP,
+                }
+        });
+        let unit = (sim.units.iter().enumerate())
+            .filter(|&(i, u)| u.alive() && fog.is_none_or(|f| f.shows_unit(i)))
+            .any(|(_, u)| (u.position[0] - p[0]).hypot(u.position[1] - p[1]) < GAP);
+        !building && !unit
+    };
+    let rings = (1..=16).map(|r| r as f32 * 3.0);
+    rings
+        .flat_map(|r| {
+            (0..8).map(move |a| {
+                let a = a as f32 * std::f32::consts::FRAC_PI_4;
+                [at[0] + r * a.cos(), at[1] + r * a.sin()]
+            })
+        })
+        .filter(|&[x, y]| (0.0..=size).contains(&x) && (0.0..=size).contains(&y))
+        .find(|&p| clear(p))
 }
 
 /// Presses a key as a hotkey file writes it, letting go of it a frame
@@ -353,64 +376,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_click_on_a_thing_is_refused_where_something_else_is_under_the_cursor() {
+    fn a_click_on_a_thing_the_player_cant_point_at_is_refused() {
         let mut world = World::new();
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         world.insert_resource(crate::Local(Some(1)));
-        world.insert_resource(crate::Focus::Organization(1));
+        // What the cursor names, out of sight, leaves it over nothing.
+        world.insert_resource(crate::Focus::Nothing);
         world.init_resource::<Driver>();
         let click = |on: &str| Click {
             button: MouseButton::Left,
             keys: Vec::new(),
             lands: Lands::On(on.into()),
         };
-        let said = |click: Click, world: &mut World| click.press(world).map_err(|e| e.to_string());
         assert_eq!(
-            said(click("1"), &mut world),
-            Err("1 isn't under the cursor: organization squad 3 is".into())
-        );
-        *world.resource_mut::<crate::Focus>() = crate::Focus::Nothing;
-        assert_eq!(
-            said(click("squad"), &mut world),
-            Err("squad isn't under the cursor: nothing is".into())
-        );
-        assert_eq!(
-            click("tank").press(&mut world),
-            Err(Refused::NotUnderCursor {
-                thing: "tank".into(),
-                by: None,
-                under: "nothing is".into()
-            })
+            click("squad").press(&mut world).map_err(|e| e.to_string()),
+            Err("squad can't be clicked: it's out of sight".into())
         );
         world.remove_resource::<crate::Sim>();
         assert_eq!(click("squad").press(&mut world), Err(Refused::NotInMatch));
     }
 
     #[test]
-    fn a_click_on_the_ground_is_refused_where_a_thing_stands() {
+    fn a_click_on_the_ground_lands_whatever_stands_there() {
         let mut world = World::new();
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         world.insert_resource(crate::Local(Some(1)));
-        world.insert_resource(crate::Focus::Organization(1));
+        world.insert_resource(crate::Focus::Nothing);
         world.init_resource::<Driver>();
+        world.init_resource::<ButtonInput<MouseButton>>();
+        world.init_resource::<ButtonInput<KeyCode>>();
         let click = Click {
             button: MouseButton::Left,
             keys: Vec::new(),
-            lands: Lands::Clear([10.0, 20.0]),
+            lands: Lands::Ground([10.0, 20.0]),
         };
-        let refused = click.press(&mut world).unwrap_err();
-        assert_eq!(
-            refused.to_string(),
-            "10 20 isn't clear: organization squad 3 is"
-        );
-        assert_eq!(
-            refused,
-            Refused::NotClear {
-                at: [10.0, 20.0],
-                by: Some(3),
-                under: "organization squad 3 is".into()
-            }
-        );
+        assert_eq!(click.press(&mut world), Ok(()));
+    }
+
+    #[test]
+    fn beside_is_the_nearest_ground_on_the_map_nothing_stands_on() {
+        let sim = crate::orders::testing::fresh();
+        // A soldier stands at 10 10, so the first try east is too near it.
+        let [x, y] = beside(&sim, None, 100.0, [8.0, 10.0]).unwrap();
+        let away = 3.0 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((x - (8.0 + away)).abs() < 1e-4 && (y - (10.0 + away)).abs() < 1e-4);
+        // Nor off the map's edge.
+        assert_eq!(beside(&sim, None, 100.0, [99.0, 50.0]), Some([99.0, 53.0]));
     }
 
     #[test]
@@ -429,7 +440,7 @@ mod tests {
             InheritedVisibility::VISIBLE,
             bevy::ui::ComputedStackIndex(1),
         ));
-        for lands in [Lands::Clear([10.0, 20.0]), Lands::On("squad".into())] {
+        for lands in [Lands::Ground([10.0, 20.0]), Lands::On("squad".into())] {
             let click = Click {
                 button: MouseButton::Left,
                 keys: Vec::new(),
@@ -446,7 +457,7 @@ mod tests {
         let click = Click {
             button: MouseButton::Left,
             keys: Vec::new(),
-            lands: Lands::Clear([10.0, 20.0]),
+            lands: Lands::Ground([10.0, 20.0]),
         };
         let refused = click.press(&mut world).unwrap_err();
         assert_eq!(

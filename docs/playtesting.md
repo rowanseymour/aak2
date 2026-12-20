@@ -54,8 +54,9 @@ refusals. Some look between their steps, such as for the panel a press opens.
 | `press <button>`, `click <target>` | the one press, for what nothing above covers | it's made |
 
 A target is a thing, a place, or a place beside a thing, since models place things by what's
-there far better than by coordinates. A place is clicked where nothing stands on it, beside it
-if something does, as a person would, since the click would go to that instead.
+there far better than by coordinates. A click names the thing or ground it lands on rather
+than where it's drawn, so it reaches anywhere on the map; one on a thing out of sight is
+refused. That leaves picking and hit-testing to tests of the interface itself.
 
 Orders run in turn and don't hang on each other: a refused one doesn't stop the rest. Each
 result is ok, with what it found, such as the ids it selected, or refused at the first press
@@ -204,7 +205,7 @@ own:
   match and saying what's stuck, for working on a feature or a bug. Without it, each is refused
   as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
-  `{"error": "dimmed", "why": "…"}` or `{"error": "not_clear", "by": 13392}`, so neither
+  `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": "13392"}`, so neither
   a script nor the model reads wording to tell failures apart.
 - **What was said**: each reply carries what the screen has said since the request before
   (messages, subtitles, objectives as they change), which `look`'s *said* gathers.
