@@ -102,8 +102,9 @@ impl Awaited {
         }
         Ok(match self {
             Awaited::Objective { name, standing } => {
-                let seen = look::Look::of(world, false)?;
-                (seen.objectives.iter()).any(|o| o.name == *name && o.standing == standing)
+                let player = (world.resource::<crate::Local>().0).ok_or("nobody to play")?;
+                let held = look::objectives(&world.resource::<Sim>().0, player);
+                (held.iter()).any(|(_, o)| o.name == *name && o.standing == standing)
             }
             Awaited::Gone(named) => found(things, named).next().is_none(),
             Awaited::Exists(named) => found(things, named).next().is_some(),
@@ -349,6 +350,8 @@ mod tests {
             moving: false,
             last_seen: None,
             relation: None,
+            formation: None,
+            orders: None,
         };
         let named = Named::read("usa-truck-supply");
         assert!(named.names(&thing("mine")));

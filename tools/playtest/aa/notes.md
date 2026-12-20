@@ -12,8 +12,10 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 - What the screen says (messages, subtitles, objectives) comes in `heard`. Tutorials and
   missions say what they want there, and often wait for you to press what they name, such as
   the message log's button (`panel.messages`).
-- Buttons are named for what they do. A dimmed one says why. `explain` one to read its
-  tooltip: name, cost, upkeep and what it's for.
+- Each of yours lists the orders it can be given in `orders`, in the words the orders take
+  (an `action` for `order`, a template for `recruit`), and in `cannot`, why the rest can't be
+  given now. `explain` a button, such as `action.recruit.<template>`, to read its tooltip:
+  name, cost, upkeep and what it's for.
 - While a panel such as the message log is up, the map takes no clicks: close it
   (`panel.close`) once you've read it.
 - A click on a thing is refused as `out_of_sight` where the fog hides it. With an order

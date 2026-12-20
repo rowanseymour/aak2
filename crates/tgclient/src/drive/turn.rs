@@ -27,6 +27,9 @@ const SHOWN_WITHIN: f32 = 5.0;
 /// person takes at least that before their next click: a map's triggers
 /// see the selection only once a tick has passed.
 const CLICK_GAP: f32 = MIN_STEP;
+/// The button that shows the formation buttons, where they're kept behind
+/// one.
+const PICKER: &str = "formation.picker";
 /// Real time waited between looks at a match playing in real time.
 const REAL_WAIT: Duration = Duration::from_millis(50);
 
@@ -110,6 +113,12 @@ pub(super) enum Order {
     },
     /// Has a building research a technology from its menu.
     Research { technology: String, building: Thing },
+    /// Selects organizations and presses the formation button for one of
+    /// the formations they offer, answering once they're all in it.
+    Formation {
+        formation: String,
+        things: Vec<Thing>,
+    },
     /// Holds the pointer over each button, by its id, answering with what
     /// its tooltip says, such as what it costs and what it's for.
     Explain { buttons: Vec<String> },
@@ -159,6 +168,7 @@ impl Order {
             Order::Recruit { .. } => "recruit",
             Order::Build { .. } => "build",
             Order::Research { .. } => "research",
+            Order::Formation { .. } => "formation",
             Order::Explain { .. } => "explain",
             Order::Press { .. } => "press",
             Order::Click { .. } => "click",
@@ -237,8 +247,10 @@ impl Player<'_> {
         self.game.ask(fields)
     }
 
+    /// What the screen shows, without what each thing can be ordered to
+    /// do, which an order checking how things stand doesn't need.
     fn look(&self) -> Result<Value, Value> {
-        self.ask("look", json!({}))
+        self.ask("look", json!({"brief": true}))
     }
 
     /// The order carried out, answering with what it found, if anything.
@@ -275,6 +287,7 @@ impl Player<'_> {
                 self.choose("action.research", &wake::slug(technology))?;
                 Ok(Value::Null)
             }
+            Order::Formation { formation, things } => self.formation(formation, things),
             Order::Explain { buttons } => {
                 let mut tips = Vec::new();
                 for button in buttons {
@@ -385,6 +398,38 @@ impl Player<'_> {
                 Ok(json!(selected))
             }
         }
+    }
+
+    fn formation(&self, formation: &str, things: &[Thing]) -> Result<Value, Value> {
+        let selected = self.select(things)?;
+        let formation = wake::slug(formation);
+        if self.in_formation(&selected, &formation)? {
+            return Err(failed(format!("they're in {formation} already")));
+        }
+        let button = format!("formation.{formation}");
+        let buttons = self.buttons()?;
+        // The modern interface keeps them behind a button of their own.
+        if !buttons.contains(&button) && buttons.iter().any(|b| b == PICKER) {
+            self.press(PICKER, Mouse::Left)?;
+        }
+        self.press(&button, Mouse::Left)?;
+        let failing = format!("they didn't take up {formation}");
+        let taken = |p: &Player| p.in_formation(&selected, &formation);
+        self.play_until(SHOWN_WITHIN, taken, Some(&failing))?;
+        Ok(json!(selected))
+    }
+
+    /// Whether each of the things with `ids` is in `formation`, as `look`
+    /// says it.
+    fn in_formation(&self, ids: &[u32], formation: &str) -> Result<bool, Value> {
+        let seen = self.look()?;
+        let things = seen["things"].as_array().into_iter().flatten();
+        let mut of = things.filter(|t| {
+            t["id"]
+                .as_u64()
+                .is_some_and(|id| ids.contains(&(id as u32)))
+        });
+        Ok(of.all(|t| t["formation"].as_str() == Some(formation)))
     }
 
     fn recruit(

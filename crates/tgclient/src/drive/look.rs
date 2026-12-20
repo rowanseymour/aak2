@@ -3,7 +3,7 @@
 //! order, so two looks compare part by part; and what the screen says as
 //! it says it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy::prelude::*;
 use serde::Serialize;
@@ -219,8 +219,9 @@ impl Tooltip {
 }
 
 impl Look {
-    /// What the screen shows; with `hidden`, what the fog hides too.
-    pub(crate) fn of(world: &mut World, hidden: bool) -> Result<Look, String> {
+    /// What the screen shows; with `hidden`, what the fog hides too, and
+    /// with `orders`, what each of the player's things can be ordered to do.
+    pub(crate) fn of(world: &mut World, hidden: bool, orders: bool) -> Result<Look, String> {
         let player = (world.resource::<Local>().0).ok_or("nobody to play")?;
         let time = world.resource::<Sim>().0.time;
         let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
@@ -251,14 +252,40 @@ impl Look {
             buttons,
             tip,
             aiming,
-            things: things(world, hidden),
+            things: ordered(world, things(world, hidden), orders),
         })
     }
 }
 
+/// `things` with the formation each of the player's organizations is in,
+/// and with `orders`, what each of the player's things can be ordered to do.
+fn ordered(world: &mut World, mut things: Vec<Thing>, orders: bool) -> Vec<Thing> {
+    for thing in things.iter_mut().filter(|t| t.section == "mine") {
+        let sim = &world.resource::<Sim>().0;
+        let selection = match thing.kind {
+            "building" => (sim.buildings.iter())
+                .position(|b| b.id == thing.id)
+                .map(Selection::Building),
+            "organization" => {
+                let r = sim.organizations.iter().position(|o| o.id == thing.id);
+                let o = r.map(|r| &sim.organizations[r]);
+                thing.formation = (o.filter(|o| !o.broken()))
+                    .and_then(|o| o.formations.get(o.current_formation()))
+                    .map(|f| crate::ui::slug(&f.id));
+                r.map(|r| Selection::Organizations(vec![r]))
+            }
+            _ => None,
+        };
+        if let Some(selection) = selection.filter(|_| orders) {
+            thing.orders = Some(Offers::of(world, selection));
+        }
+    }
+    things
+}
+
 /// The objectives the side played holds, in the order they show, each with
 /// where it stands.
-fn objectives(sim: &tgsim::World, player: u32) -> Vec<(tgsim::Standing, Objective)> {
+pub(super) fn objectives(sim: &tgsim::World, player: u32) -> Vec<(tgsim::Standing, Objective)> {
     let held = sim.objectives.get(&player).map_or(&[][..], |o| &o.0);
     (held.iter())
         .map(|o| {
@@ -312,9 +339,79 @@ pub(crate) struct Thing {
     /// ally, enemy or neutral, for another's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) relation: Option<&'static str>,
+    /// The formation an organization of the player's is in, as the
+    /// `formation` order takes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) formation: Option<String>,
+    /// What the player can order it to do, for one of theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) orders: Option<Offers>,
 }
 
-impl Thing {}
+/// What one of the player's things can be ordered to do, selected alone,
+/// by what each of `turn`'s orders takes. What it can't do now is left out
+/// of the lists and said with why in `cannot`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub(crate) struct Offers {
+    /// For `order`'s `action`, such as `move` or `unpack`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) action: Vec<String>,
+    /// For `recruit`'s `template`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recruit: Vec<String>,
+    /// For `recruit`'s `template` with an `at`, delivered there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recruit_at: Vec<String>,
+    /// For `research`'s `technology`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) research: Vec<String>,
+    /// For `build`'s `template`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) build: Vec<String>,
+    /// For `formation`'s `formation`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) formation: Vec<String>,
+    /// Each order it can't be given now, as the order and what it takes,
+    /// such as `recruit rus-truck-ammo`, or the order alone where none of
+    /// it can be, with why.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) cannot: BTreeMap<String, String>,
+}
+
+impl Offers {
+    /// What the player's thing `selection` alone can be ordered to do.
+    fn of(world: &mut World, selection: Selection) -> Offers {
+        let mut offers = Offers::default();
+        for offer in crate::actions::offered_to(world, selection.clone()) {
+            let list = match offer.order {
+                "recruit" => &mut offers.recruit,
+                "recruit_at" => &mut offers.recruit_at,
+                "research" => &mut offers.research,
+                "build" => &mut offers.build,
+                _ => &mut offers.action,
+            };
+            match (offer.why, offer.what) {
+                (None, Some(what)) => list.push(what),
+                (None, None) => {}
+                (Some(why), Some(what)) if offer.order == "order" => {
+                    _ = offers.cannot.insert(format!("order {what}"), why);
+                }
+                (Some(why), Some(what)) => {
+                    _ = offers.cannot.insert(format!("{} {what}", offer.order), why);
+                }
+                (Some(why), None) => _ = offers.cannot.insert(offer.order.to_string(), why),
+            }
+        }
+        let sim = &world.resource::<Sim>().0;
+        let player = world.resource::<Local>().0;
+        let formations = crate::formations::offered(sim, player, selection.organizations());
+        offers.formation = formations
+            .iter()
+            .map(|f| crate::ui::slug(f.as_str()))
+            .collect();
+        offers
+    }
+}
 
 /// Whether the player knows of the thing with id `id`, as `look` lists it.
 pub(crate) fn knows(world: &World, id: u32) -> bool {
@@ -355,6 +452,8 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
             moving: false,
             last_seen: None,
             relation: relation(owner).filter(|_| section != "mine"),
+            formation: None,
+            orders: None,
         };
         match look {
             _ if Some(building.owner) == player => {
@@ -392,6 +491,8 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
             moving: false,
             last_seen: None,
             relation: None,
+            formation: None,
+            orders: None,
         });
     }
     for r in 0..sim.organizations.len() {
@@ -420,6 +521,8 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
             moving: survivors.iter().any(|&u| sim.units[u].moving()),
             last_seen: None,
             relation: relation(o.owner).filter(|_| section != "mine"),
+            formation: None,
+            orders: None,
         };
         let shows = fog.is_none_or(|f| f.shows_organization(sim, r));
         match () {
