@@ -155,7 +155,7 @@ impl Plugin for ShotPlugin {
 }
 
 /// An image for cameras to draw into, which can be copied back off the GPU.
-pub(crate) fn target(size: UVec2) -> Image {
+pub fn target(size: UVec2) -> Image {
     let mut image = Image::new_fill(
         Extent3d {
             width: size.x,

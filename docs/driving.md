@@ -76,7 +76,8 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   whom. They get to a situation quickly but skip whatever a mission's triggers would have done
   on the way there, so use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open, and
-  `minimap` the minimap, turned upright under a grid in the metres orders take.
+  `minimap` the minimap and `overhead` the world straight down around the camera, with no
+  interface, both north up under a grid in the metres orders take.
 
 ## Playing a map from a script
 

@@ -11,6 +11,7 @@ mod input;
 mod interface;
 mod look;
 mod mcp;
+mod overhead;
 mod play;
 mod remote;
 mod requests;
@@ -78,7 +79,7 @@ impl Plugin for DrivePlugin {
                 // The first screen isn't laid out yet.
                 driver.settling = SETTLE_FRAMES;
             })
-            .add_systems(Update, run);
+            .add_systems(Update, (run, overhead::shoot));
     }
 }
 
