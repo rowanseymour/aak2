@@ -12,7 +12,6 @@ use tgrender::camera::RtsCamera;
 use tgrender::shot::Taken;
 use tgrender::space::{self, map_point};
 
-use super::Driver;
 use crate::gridded::SIDE;
 
 /// How far across the picture is unless asked, in metres.
@@ -88,7 +87,7 @@ pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking,
             frames: 0,
         },
     ));
-    world.resource_mut::<Driver>().shots += 1;
+    super::awaiting_shot(world);
     Ok(Taking {
         from: origin,
         across,
@@ -147,6 +146,7 @@ fn gridded(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Driver;
     use super::*;
 
     #[test]
@@ -156,7 +156,7 @@ mod tests {
             .add_observer(super::super::shot_taken)
             .add_systems(Update, shoot);
         app.world_mut().resource_mut::<Driver>().shots = 1;
-        app.world_mut().resource_mut::<Driver>().driven = Some(Ok("{}".into()));
+        app.world_mut().resource_mut::<Driver>().driven = Some(Ok(serde_json::json!({})));
         // Never captured: past the frame it's asked for already.
         app.world_mut().spawn(Overhead {
             file: "lost.png".into(),

@@ -22,14 +22,17 @@ mod watch;
 pub use cheats::Cheats;
 #[cfg(test)]
 pub(crate) use input::press;
-pub(crate) use input::{Over, Refused, hold_over, mouse, release};
-pub(crate) use interface::shot_taken;
+pub(crate) use input::release;
+use input::{Over, Refused, hold_over, mouse};
+use interface::shot_taken;
 pub(crate) use look::{Said, subtitle};
 pub(crate) use mcp::{Game, tools};
 pub(crate) use remote::Remote;
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::Sender;
+
+use serde_json::Value;
 
 use bevy::prelude::*;
 use bevy::time::Real;
@@ -98,7 +101,7 @@ pub struct Driver {
     queued: VecDeque<Step>,
     /// How the request running went, for replying with
     /// once the screen has settled.
-    driven: Option<Result<String, Refused>>,
+    driven: Option<remote::Answer>,
     /// Screenshots asked for and not yet saved, which the next request
     /// waits for.
     shots: usize,
@@ -166,12 +169,21 @@ impl Driver {
     }
 }
 
+/// Has the next request wait for a picture asked for now to be saved, or
+/// given up on.
+fn awaiting_shot(world: &mut World) {
+    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
+    let mut driver = world.resource_mut::<Driver>();
+    driver.shots += 1;
+    driver.shot_asked = now;
+}
+
 /// Something to run.
 enum Step {
-    /// A request over MCP, with where its reply goes.
-    Drive(String, Sender<String>),
-    /// Replies to a request, once what it did has settled.
-    Reply(Sender<String>),
+    /// A request over MCP, with where its answer goes.
+    Drive(requests::Request, Sender<remote::Answer>),
+    /// Answers a request, once what it did has settled.
+    Reply(Sender<remote::Answer>),
     /// A line sent from the chat bar, which runs only a cheat.
     Chatted(Vec<String>),
 }
@@ -181,8 +193,8 @@ pub(crate) fn run(world: &mut World) {
     if let Some(remote) = world.get_resource::<Remote>() {
         let asked = remote.take();
         let mut driver = world.resource_mut::<Driver>();
-        for (line, out) in asked {
-            driver.queued.push_back(Step::Drive(line, out));
+        for (request, out) in asked {
+            driver.queued.push_back(Step::Drive(request, out));
         }
     }
     // A frame after they went down, so they were seen held together. A
@@ -305,15 +317,15 @@ fn run_queued(world: &mut World, loading: bool) {
         };
         match step {
             Step::Chatted(words) => cheats::run(world, &words),
-            Step::Drive(line, out) => {
-                info!("drive: {line}");
+            Step::Drive(request, out) => {
+                info!("drive: {request:?}");
                 driver.queued.push_front(Step::Reply(out));
-                let driven = requests::run(world, &line);
+                let driven = requests::run(world, request);
                 world.resource_mut::<Driver>().driven = Some(driven);
             }
             Step::Reply(out) => {
-                let replied = driver.driven.take().unwrap_or(Ok("null".into()));
-                let _ = out.send(requests::reply(replied));
+                let replied = driver.driven.take().unwrap_or(Ok(Value::Null));
+                let _ = out.send(replied);
             }
         }
     }
@@ -323,7 +335,7 @@ fn run_queued(world: &mut World, loading: bool) {
 /// match loads.
 fn runs_while_loading(step: &Step) -> bool {
     match step {
-        Step::Drive(line, _) => requests::Request::parse(line).is_ok_and(|r| r.on_screen()),
+        Step::Drive(request, _) => request.on_screen(),
         Step::Reply(_) => true,
         Step::Chatted(_) => false,
     }
@@ -370,10 +382,11 @@ mod tests {
         world
     }
 
-    /// Queues a request, for its reply.
-    fn ask(world: &mut World, request: &str) -> Receiver<String> {
+    /// Queues a request, for its answer.
+    fn ask(world: &mut World, request: &str) -> Receiver<remote::Answer> {
         let (tx, rx) = channel();
-        let asked = Step::Drive(request.into(), tx);
+        let request = requests::Request::read(serde_json::from_str(request).unwrap()).unwrap();
+        let asked = Step::Drive(request, tx);
         world.resource_mut::<Driver>().queued.push_back(asked);
         rx
     }
@@ -402,7 +415,7 @@ mod tests {
             assert!(after.try_recv().is_err(), "still settling");
         }
         run(&mut world);
-        assert!(after.try_recv().unwrap().contains("not_in_match"));
+        assert_eq!(after.try_recv().unwrap(), Err(Refused::NotInMatch));
         let mut keys = world.resource_mut::<Messages<KeyboardInput>>();
         let keys = keys.drain();
         let states: Vec<ButtonState> = keys.map(|k| k.state).collect();
@@ -416,7 +429,10 @@ mod tests {
         let pressed = ask(&mut world, r#"{"request":"press","button":"missing"}"#);
         world.resource_mut::<Driver>().chatted("enigma");
         run(&mut world);
-        assert!(pressed.try_recv().unwrap().contains(r#""error":"missing""#));
+        assert!(matches!(
+            pressed.try_recv().unwrap(),
+            Err(Refused::Missing { .. })
+        ));
         assert!(!lifted(&world));
         world.insert_resource(State::new(Screen::Match));
         for _ in 0..=SETTLE_FRAMES {
@@ -434,7 +450,7 @@ mod tests {
             assert!(rx.try_recv().is_err(), "still settling");
         }
         run(&mut world);
-        assert_eq!(rx.try_recv().unwrap(), r#"{"ok":null}"#);
+        assert_eq!(rx.try_recv().unwrap(), Ok(Value::Null));
     }
 
     #[test]
@@ -448,7 +464,7 @@ mod tests {
         world.trigger(Taken(Ok("a.png".into())));
         run(&mut world);
         assert_eq!(said(&world), ["saved a.png"]);
-        assert_eq!(shot.try_recv().unwrap(), r#"{"ok":null}"#);
+        assert_eq!(shot.try_recv().unwrap(), Ok(Value::Null));
         assert!(after.try_recv().is_ok());
     }
 
@@ -460,7 +476,21 @@ mod tests {
         pass(&mut world, SHOT_WAIT + 1.0);
         run(&mut world);
         assert_eq!(said(&world), ["screenshot: no frame came to save"]);
-        assert!(shot.try_recv().unwrap().contains("no frame came to save"));
+        assert_eq!(
+            shot.try_recv().unwrap(),
+            Err("no frame came to save".to_string().into())
+        );
+    }
+
+    #[test]
+    fn a_picture_is_waited_for_from_when_it_was_asked() {
+        let mut world = driving();
+        pass(&mut world, SHOT_WAIT + 1.0);
+        awaiting_shot(&mut world);
+        let after = ask(&mut world, OUTCOME);
+        run(&mut world);
+        assert!(after.try_recv().is_err(), "the picture isn't saved yet");
+        assert!(said(&world).is_empty());
     }
 
     #[test]

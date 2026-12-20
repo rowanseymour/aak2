@@ -5,7 +5,7 @@
 //! Without it, a cheat is refused as one, so a pure test can't use one by
 //! mistake. A request is a JSON object naming it, such as
 //! `{"request": "press", "button": "action.recruit"}`, and is answered with
-//! `{"ok": ...}`, or with a refusal, whose `error` is its kind, such as
+//! what it found, or with a refusal, whose `error` is its kind, such as
 //! `{"error": "dimmed", "button": ..., "why": ...}`.
 //!
 //! [`Request`] lists the requests, each named in snake case. What they
@@ -18,7 +18,8 @@
 //! it.
 
 use bevy::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::Refused;
 use crate::{Orders, Screen};
@@ -125,8 +126,7 @@ pub(super) enum Request {
     /// Saves the match to a file, as the game menu's Save would.
     Save { file: String },
     /// Saves what the screen shows to a PNG file, replying once it's written.
-    /// Over MCP it comes back as a picture too, kept in no file unless given
-    /// one.
+    /// It comes back as a picture too, kept in no file unless given one.
     Screenshot {
         #[serde(default)]
         file: Option<String>,
@@ -207,7 +207,7 @@ impl Kingdom {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mouse {
     #[default]
@@ -224,7 +224,7 @@ impl From<Mouse> for MouseButton {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Held {
     Shift,
@@ -246,8 +246,8 @@ pub(super) enum Target {
 }
 
 impl Request {
-    pub(super) fn parse(line: &str) -> Result<Request, Refused> {
-        serde_json::from_str(line).map_err(|e| Refused::BadRequest { why: e.to_string() })
+    pub(super) fn read(asked: Value) -> Result<Request, Refused> {
+        serde_json::from_value(asked).map_err(|e| Refused::BadRequest { why: e.to_string() })
     }
 
     /// Whether it's only about what's on the screen, so runs while a match
@@ -289,8 +289,7 @@ impl Request {
 }
 
 /// Carries out a request, answering with what it found, if anything.
-pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
-    let request = Request::parse(line)?;
+pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused> {
     if (world.get_resource::<Orders>()).is_some_and(Orders::multiplayer) {
         return Err(Refused::Shared);
     }
@@ -334,8 +333,8 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             let lands = match (on, to) {
                 (Target::Minimap(at), to) => Lands::Minimap { at, to },
                 (_, Some(_)) => return Err("only a click on the minimap drags".into()),
-                (Target::Object(id), _) if look::knows(world, id) => Lands::On(id.to_string()),
-                (Target::Beside(id), _) if look::knows(world, id) => Lands::Beside(id.to_string()),
+                (Target::Object(id), _) if look::knows(world, id) => Lands::On(id),
+                (Target::Beside(id), _) if look::knows(world, id) => Lands::Beside(id),
                 (Target::Object(id) | Target::Beside(id), _) => {
                     return Err(Refused::Unknown { thing: id });
                 }
@@ -372,8 +371,8 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
             let losing = std::mem::take(&mut world.resource_mut::<Driver>().losing);
             let playing = wake::PlayingOn::begin(world, at_most, awaited, losing)?;
             world.resource_mut::<Driver>().playing = Some(playing);
-            // Its reply comes once play stops.
-            return Ok("null".into());
+            // Its answer comes once play stops.
+            return Ok(Value::Null);
         }
         Request::Outcome {} => {
             let sim = &world.resource::<crate::Sim>().0;
@@ -428,7 +427,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
         }
         Request::Sun { preset } => play::sun(world, &preset)?,
     }
-    Ok("null".into())
+    Ok(Value::Null)
 }
 
 /// A minimap saved as a picture: where, and how far apart its grid lines
@@ -470,7 +469,7 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "objects" => schema::<Vec<play::Object>>(),
         "triggers" => schema::<Vec<play::Trigger>>(),
         "stuck" => schema::<Vec<watch::Stuck>>(),
-        "stranded" => schema::<String>(),
+        "stranded" => schema::<Vec<play::Stranded>>(),
         _ => schema::<()>(),
     }
 }
@@ -480,31 +479,31 @@ fn overhead_across() -> f32 {
 }
 
 /// Game seconds playing on takes unless told otherwise.
-fn a_minute() -> f32 {
+pub(super) fn a_minute() -> f32 {
     60.0
 }
 
-/// What a reply holds, as JSON, its fields in the order they're declared.
-pub(super) fn data(value: &impl serde::Serialize) -> String {
-    serde_json::to_string(value).expect("replies serialize")
-}
-
-/// A request's reply, as the line sent back.
-pub(super) fn reply(replied: Result<String, Refused>) -> String {
-    match replied {
-        Ok(value) => format!(r#"{{"ok":{value}}}"#),
-        Err(refused) => data(&refused),
-    }
+/// What an answer holds, as JSON.
+pub(super) fn data(value: &impl serde::Serialize) -> Value {
+    serde_json::to_value(value).expect("answers serialize")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn parse(asked: &str) -> Result<Request, Refused> {
+        Request::read(serde_json::from_str(asked).unwrap())
+    }
+
+    fn run(world: &mut World, asked: &str) -> Result<Value, Refused> {
+        super::run(world, parse(asked).unwrap())
+    }
+
     #[test]
     fn requests_are_read_by_name() {
         assert_eq!(
-            Request::parse(r#"{"request":"click","mouse":"right","on":{"map":[10,20.5]}}"#),
+            parse(r#"{"request":"click","mouse":"right","on":{"map":[10,20.5]}}"#),
             Ok(Request::Click {
                 mouse: Mouse::Right,
                 held: Vec::new(),
@@ -513,7 +512,7 @@ mod tests {
             })
         );
         assert_eq!(
-            Request::parse(r#"{"request":"click","held":["shift"],"on":{"object":13392}}"#),
+            parse(r#"{"request":"click","held":["shift"],"on":{"object":13392}}"#),
             Ok(Request::Click {
                 mouse: Mouse::Left,
                 held: vec![Held::Shift],
@@ -522,7 +521,7 @@ mod tests {
             })
         );
         assert_eq!(
-            Request::parse(r#"{"request":"click","on":{"minimap":[5,6]},"to":[7,8]}"#),
+            parse(r#"{"request":"click","on":{"minimap":[5,6]},"to":[7,8]}"#),
             Ok(Request::Click {
                 mouse: Mouse::Left,
                 held: Vec::new(),
@@ -531,7 +530,7 @@ mod tests {
             })
         );
         assert_eq!(
-            Request::parse(r#"{"request":"look"}"#),
+            parse(r#"{"request":"look"}"#),
             Ok(Request::Look {
                 hidden: false,
                 brief: false
@@ -541,9 +540,9 @@ mod tests {
             r#"{"request":"move","things":[1]}"#,
             r#"{"request":"press"}"#,
             r#"{"request":"look","seen":true}"#,
-            "look",
+            r#""look""#,
         ] {
-            let refused = Request::parse(wrong);
+            let refused = parse(wrong);
             assert!(
                 matches!(refused, Err(Refused::BadRequest { .. })),
                 "{wrong}: {refused:?}"
@@ -558,17 +557,14 @@ mod tests {
             why: "Cannot pack".into(),
         };
         assert_eq!(
-            reply(Err(dimmed)),
-            r#"{"error":"dimmed","button":"action.pack","why":"Cannot pack"}"#
+            data(&dimmed),
+            serde_json::json!({"error": "dimmed", "button": "action.pack", "why": "Cannot pack"})
         );
-        let hidden = Refused::OutOfSight {
-            thing: "13392".into(),
-        };
+        let hidden = Refused::OutOfSight { thing: 13392 };
         assert_eq!(
-            reply(Err(hidden)),
-            r#"{"error":"out_of_sight","thing":"13392"}"#
+            data(&hidden),
+            serde_json::json!({"error": "out_of_sight", "thing": 13392})
         );
-        assert_eq!(reply(Ok("null".into())), r#"{"ok":null}"#);
     }
 
     #[test]
@@ -592,25 +588,22 @@ mod tests {
         ] {
             assert_eq!(run(&mut world, line), Err(Refused::Cheat { request }));
         }
-        assert_eq!(
-            reply(run(&mut world, r#"{"request":"objects"}"#)),
-            r#"{"error":"cheat","request":"objects"}"#
-        );
         world.insert_resource(crate::Dev(true));
         let objects = run(&mut world, r#"{"request":"objects"}"#).unwrap();
-        assert!(objects.starts_with(r#"[{"kind":"organization","template":"squad","id":1,"#));
+        assert_eq!(objects[0]["kind"], "organization");
+        assert_eq!(objects[0]["template"], "squad");
     }
 
     #[test]
     fn a_kingdom_is_named_by_id_or_name() {
         assert_eq!(
-            Request::parse(r#"{"request":"play_as","kingdom":782}"#),
+            parse(r#"{"request":"play_as","kingdom":782}"#),
             Ok(Request::PlayAs {
                 kingdom: Kingdom::Id(782)
             })
         );
         assert_eq!(
-            Request::parse(r#"{"request":"decide","kingdom":"kingdom_1","won":false}"#),
+            parse(r#"{"request":"decide","kingdom":"kingdom_1","won":false}"#),
             Ok(Request::Decide {
                 kingdom: Kingdom::Name("kingdom_1".into()),
                 won: false

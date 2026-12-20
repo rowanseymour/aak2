@@ -123,10 +123,6 @@ pub(super) fn save(world: &World, file: &str) -> Result<(), String> {
     crate::saves::game_menu::save_as(world, file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// The money a side has, its experience if it has a faction, then each
-/// resource's net per minute, as its resource bar shows them; for the side
-/// played, then the same after what the hovered button buys, as the
-/// preview bar shows it.
 /// What a kingdom has: money, each resource's net a minute, experience
 /// for special operations if it gathers any, and the same after what the
 /// button hovered buys.
@@ -271,17 +267,11 @@ pub(crate) fn objects(sim: &tgsim::World) -> Vec<Object> {
     buildings.chain(organizations).chain(flares).collect()
 }
 
-/// Where to point at the thing `word` names, by id or by template, for a
-/// click on it to land on it: a building's place, or for an organization
-/// the place of its member nearest its centre. Of several with a template,
-/// one of `player`'s.
-pub(crate) fn thing_at(
-    sim: &tgsim::World,
-    player: Option<u32>,
-    word: &str,
-) -> Result<[f32; 2], String> {
-    let found = first_named(sim, player, word);
-    found
+/// Where to point at the thing with `id` for a click on it to land on it:
+/// a building's place, or for an organization the place of its member
+/// nearest its centre.
+pub(super) fn thing_at(sim: &tgsim::World, id: u32) -> Result<[f32; 2], String> {
+    piece(sim, id)
         .map(|piece| match piece {
             tgsim::Piece::Building(b) => sim.buildings[b].position,
             tgsim::Piece::Organization(r) => {
@@ -294,38 +284,20 @@ pub(crate) fn thing_at(
                 nearest.map_or(centre, |u| sim.units[u].position)
             }
         })
-        .ok_or_else(|| format!("nothing on the map is {word}"))
+        .ok_or_else(|| format!("nothing on the map is {id}"))
 }
 
-/// The building or organization `word` names, by id or template: of those
-/// it names, buildings before organizations, the first of `player`'s, else
-/// the first.
-pub(crate) fn first_named(
-    sim: &tgsim::World,
-    player: Option<u32>,
-    word: &str,
-) -> Option<tgsim::Piece> {
-    let id: Option<u32> = word.parse().ok();
-    let named = |thing_id: u32, template: &str| match id {
-        Some(id) => thing_id == id,
-        None => template.eq_ignore_ascii_case(word),
+/// The building or organization with `id`, if it's still there.
+pub(super) fn piece(sim: &tgsim::World, id: u32) -> Option<tgsim::Piece> {
+    let building = (0..sim.buildings.len())
+        .find(|&b| !sim.buildings[b].gone() && sim.buildings[b].id == id)
+        .map(tgsim::Piece::Building);
+    let organization = || {
+        (0..sim.organizations.len())
+            .find(|&r| !sim.destroyed(r) && sim.organizations[r].id == id)
+            .map(tgsim::Piece::Organization)
     };
-    let buildings = (0..sim.buildings.len())
-        .filter(|&b| !sim.buildings[b].gone())
-        .filter(|&b| named(sim.buildings[b].id, sim.buildings[b].template.as_str()))
-        .map(|b| (sim.buildings[b].owner, tgsim::Piece::Building(b)));
-    let organizations = (0..sim.organizations.len())
-        .filter(|&r| !sim.destroyed(r))
-        .filter(|&r| {
-            named(
-                sim.organizations[r].id,
-                sim.organizations[r].template.as_str(),
-            )
-        })
-        .map(|r| (sim.organizations[r].owner, tgsim::Piece::Organization(r)));
-    let found: Vec<(u32, tgsim::Piece)> = buildings.chain(organizations).collect();
-    let own = found.iter().find(|(owner, _)| Some(*owner) == player);
-    own.or(found.first()).map(|&(_, piece)| piece)
+    building.or_else(organization)
 }
 
 /// The units standing where they'd have no room were the match saved and
@@ -333,26 +305,33 @@ pub(crate) fn first_named(
 /// the map keeps a unit out ([objects#units-load-past-things]).
 ///
 /// [objects#units-load-past-things]: ../../../../docs/spec/objects.toml
-pub(crate) fn stranded(sim: &tgsim::World) -> String {
-    let lines: Vec<String> = (sim.stranded().into_iter())
+pub(super) fn stranded(sim: &tgsim::World) -> Vec<Stranded> {
+    (sim.stranded().into_iter())
         .filter_map(|(u, blocker)| {
-            let tgsim::Blocker::Ground(t) = blocker else {
+            let tgsim::Blocker::Ground(tile) = blocker else {
                 return None;
             };
             let unit = &sim.units[u];
-            let o = &sim.organizations[unit.organization];
-            let [x, y] = unit.position;
-            let (template, id) = (unit.template.as_str(), unit.id);
-            Some(format!(
-                "unit {template} {} of organization {} at {x:.1} {y:.1}: ground at tile {} {}",
-                id, o.id, t.x, t.y
-            ))
+            Some(Stranded {
+                unit: unit.id,
+                template: unit.template.to_string(),
+                organization: sim.organizations[unit.organization].id,
+                at: unit.position,
+                tile: [tile.x, tile.y],
+            })
         })
-        .collect();
-    match lines.is_empty() {
-        true => "no unit stranded".into(),
-        false => lines.join("\n"),
-    }
+        .collect()
+}
+
+/// A unit standing on ground it can't cross.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+pub(super) struct Stranded {
+    unit: u32,
+    template: String,
+    organization: u32,
+    at: [f32; 2],
+    /// The tile it's closed out of.
+    tile: [i32; 2],
 }
 
 /// Has a kingdom win or lose the match, as a map's triggers can.
@@ -521,8 +500,8 @@ pub(super) fn cheat(
 /// Plays the game on at once for `seconds` of game time, however far the
 /// match's speed has each step go, answering with the game time reached.
 pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
-    if !(0.0..=600.0).contains(&seconds) {
-        return Err("takes 0 to 600 seconds".into());
+    if !(0.0..=super::wake::MOST).contains(&seconds) {
+        return Err(format!("takes 0 to {} seconds", super::wake::MOST));
     }
     let mut orders = world.remove_resource::<Orders>().ok_or("no match")?;
     let mut selection = world.resource::<Selection>().clone();
@@ -776,25 +755,22 @@ mod tests {
     }
 
     #[test]
-    fn thing_at_finds_a_member_by_id_or_template_preferring_the_players() {
+    fn thing_at_finds_a_member_by_id() {
         let sim = crate::orders::testing::fresh();
-        assert_eq!(thing_at(&sim, None, "3"), Ok([10.0, 20.0]));
-        assert_eq!(thing_at(&sim, Some(2), "squad"), Ok([10.0, 20.0]));
-        assert_eq!(thing_at(&sim, Some(1), "SQUAD"), Ok([10.0, 10.0]));
-        assert!(thing_at(&sim, None, "tank").is_err());
+        assert_eq!(thing_at(&sim, 3), Ok([10.0, 20.0]));
+        assert_eq!(thing_at(&sim, 1), Ok([10.0, 10.0]));
+        assert!(thing_at(&sim, 99).is_err());
     }
 
     #[test]
     fn stranded_lists_units_on_ground_they_cant_stand_on() {
         let mut sim = crate::orders::testing::fresh();
-        assert_eq!(stranded(&sim), "no unit stranded");
+        assert_eq!(stranded(&sim), []);
         sim.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
         let at = sim.units[0].position;
         sim.pathing.close(tgmap::Tile::at(at));
-        let line = stranded(&sim);
-        assert!(
-            line.starts_with("unit ") && line.contains(": ground at tile 5 5"),
-            "{line}"
-        );
+        let stranded = stranded(&sim);
+        assert_eq!(stranded.len(), 1);
+        assert_eq!(stranded[0].tile, [5, 5]);
     }
 }

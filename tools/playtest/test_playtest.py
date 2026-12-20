@@ -79,7 +79,7 @@ class Match:
 
     def look(self):
         return {"time": self.time, "things": [dict(t) for t in self.things],
-                "buttons": [], "said": [], "objectives": list(self.objectives),
+                "buttons": [], "heard": [], "objectives": list(self.objectives),
                 "camera": dict(self.at)}
 
     def camera(self, at=None, zoom=None, pitch=None):

@@ -10,9 +10,6 @@
 //! their `Origin` and `Host`, so a site can't reach it by rebinding its name
 //! to here.
 //!
-//! Nothing here is about matches, so the map editor can serve its own tools
-//! the same way.
-//!
 //! [Model Context Protocol]: https://modelcontextprotocol.io
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -214,7 +211,7 @@ impl ServerHandler for Handler {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpStream;
 
@@ -224,7 +221,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Tools that answer with what they're given, one failing.
-    pub(crate) struct Echo(Vec<Tool>);
+    struct Echo(Vec<Tool>);
 
     impl Echo {
         fn tools() -> Arc<dyn Tools> {
