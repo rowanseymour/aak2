@@ -177,6 +177,7 @@ class Run:
         if result.get("isError"):
             raise play.Failed(text(result), (answer or {}).get("refused"))
         self._count_refusals(entry["answer"])
+        answer = self._pictures(answer)
         if not (self.dir / "start.png").exists() and self.match.now() >= FADED_IN:
             self._shot("start.png", "The start", must=False)
         try:
@@ -221,8 +222,32 @@ class Run:
                                  args=["--perf", str(self.dir / "perf.jsonl")])
         notes = [f.read_text() for f in (self.games / game / "notes.md", self.map_dir / "notes.md")
                  if f.exists()]
-        return {"run": str(self.dir), "notes": "".join(notes) or "No notes yet.",
-                "look": self.match.look()}
+        return self._pictures({"run": str(self.dir), "notes": "".join(notes) or "No notes yet.",
+                               "look": self.match.look()})
+
+    def _pictures(self, answer):
+        """`answer` with the files the minimap and the screen are saved to
+        now, for the playtester to read or leave, and what the screen said
+        while they were taken. A picture the game couldn't take is left
+        out. Only the last few turns' screens are kept, since each is
+        large; a finding takes its own."""
+        pictures = {}
+        (self.dir / "turns").mkdir(exist_ok=True)
+        old = self.dir / "turns" / f"{self.turn - MOMENT:03}-screen.png"
+        old.unlink(missing_ok=True)
+        for name, tool in (("minimap", "minimap"), ("screen", "screenshot")):
+            file = self.dir / "turns" / f"{self.turn:03}-{name}.png"
+            try:
+                result = self.match.mcp.call(tool, {"file": str(file)})
+            except play.Failed:
+                continue
+            got = result.get("structuredContent") or {}
+            answer.setdefault("heard", []).extend(got.get("heard", []))
+            if not result.get("isError") and file.exists():
+                pictures[name] = str(file)
+                if name == "minimap":
+                    pictures["grid_metres"] = got.get("ok", {}).get("step")
+        return {**answer, "pictures": pictures}
 
     def _seen(self):
         """What the player sees now, as data."""

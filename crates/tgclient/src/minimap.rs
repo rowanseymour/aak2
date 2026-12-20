@@ -1418,8 +1418,154 @@ pub fn steer(
     }
 }
 
+/// How big a [saved picture](save_picture)'s map is, in pixels each way, and the margin its
+/// labels take above and left of it.
+const PICTURE_MAP: usize = 512;
+const PICTURE_MARGIN: usize = 36;
+
+/// The minimap as last drawn, turned so the map's x runs right and its y
+/// down, under a grid every `step` metres labelled along the top and left,
+/// for one that reads a picture to tell where things are in the
+/// coordinates orders take. Its pixels are RGBA, `side` each way.
+struct Turned {
+    side: usize,
+    pixels: Vec<u8>,
+    step: f32,
+}
+
+/// Saves the minimap [as a picture](Turned) to a PNG file, answering with
+/// its grid's step.
+pub(crate) fn save_picture(world: &World, file: &std::path::Path) -> Result<f32, String> {
+    let minimap = (world.get_resource::<Minimap>()).ok_or("the match has no minimap")?;
+    let image = world.resource::<Assets<Image>>().get(&minimap.image);
+    let drawn = (image.and_then(|i| i.data.as_ref())).ok_or("the minimap isn't drawn")?;
+    let turned = turned(drawn, minimap.size);
+    let side = turned.side as u32;
+    let image = Image::new(
+        Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        turned.pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    tgrender::shot::save(&image, file).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(turned.step)
+}
+
+/// `drawn`, the minimap's pixels, as a [`Turned`] picture of a map `size` metres
+/// across.
+fn turned(drawn: &[u8], size: f32) -> Turned {
+    let side = PICTURE_MARGIN + PICTURE_MAP;
+    let mut pixels = vec![0; side * side * 4];
+    for px in pixels.chunks_mut(4) {
+        px[3] = 255;
+    }
+    let metres = |i: usize| (i as f32 + 0.5) / PICTURE_MAP as f32 * size;
+    for j in 0..PICTURE_MAP {
+        for i in 0..PICTURE_MAP {
+            let from = to_px(size, [metres(i), metres(j)]);
+            let (x, y) = (from.x as usize, from.y as usize);
+            if x >= PIXELS || y >= PIXELS {
+                continue;
+            }
+            let from = (y * PIXELS + x) * 4;
+            let to = ((PICTURE_MARGIN + j) * side + PICTURE_MARGIN + i) * 4;
+            pixels[to..to + 3].copy_from_slice(&drawn[from..from + 3]);
+        }
+    }
+    let step = grid_step(size);
+    let mut at = 0.0;
+    while at < size {
+        let p = PICTURE_MARGIN + (at / size * PICTURE_MAP as f32) as usize;
+        for k in PICTURE_MARGIN..side {
+            for (x, y) in [(p, k), (k, p)] {
+                let i = (y * side + x) * 4;
+                // Lightened, so the map shows through.
+                for c in &mut pixels[i..i + 3] {
+                    *c = (*c as u16 + 255).div_ceil(2) as u8;
+                }
+            }
+        }
+        let label = format!("{at:.0}");
+        write(&mut pixels, side, p + 2, 4, &label);
+        write(&mut pixels, side, 1, p + 2, &label);
+        at += step;
+    }
+    Turned { side, pixels, step }
+}
+
+/// A round number of metres between grid lines, giving the map about eight.
+fn grid_step(size: f32) -> f32 {
+    let rough = size / 8.0;
+    let ten = 10f32.powf(rough.log10().floor());
+    let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * ten);
+    step.min_by(|a, b| (a - rough).abs().total_cmp(&(b - rough).abs()))
+        .unwrap_or(rough)
+}
+
+/// Writes digits in white, two pixels to each of a 3x5 font's dots, from
+/// `x`, `y` at their top left.
+fn write(pixels: &mut [u8], side: usize, x: usize, y: usize, digits: &str) {
+    const FONT: [u16; 10] = [
+        0o75557, 0o22222, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
+    ];
+    for (n, d) in digits.bytes().filter(u8::is_ascii_digit).enumerate() {
+        let dots = FONT[(d - b'0') as usize];
+        for row in 0..5 {
+            for col in 0..3 {
+                if dots >> ((4 - row) * 3 + (2 - col)) & 1 == 0 {
+                    continue;
+                }
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (px, py) = (x + n * 8 + col * 2 + dx, y + row * 2 + dy);
+                    if px < side && py < side {
+                        let i = (py * side + px) * 4;
+                        pixels[i..i + 4].copy_from_slice(&[255; 4]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_turns_the_map_upright_under_a_labelled_grid() {
+        assert_eq!(super::grid_step(1024.0), 100.0);
+        assert_eq!(super::grid_step(300.0), 50.0);
+        // The drawn diamond, red where the world's x is small.
+        let size = 400.0;
+        let mut drawn = vec![0u8; super::PIXELS * super::PIXELS * 4];
+        for y in 0..super::PIXELS {
+            for x in 0..super::PIXELS {
+                let [wx, _] = super::from_image(
+                    size,
+                    Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / super::PIXELS as f32,
+                );
+                if wx < 100.0 {
+                    drawn[(y * super::PIXELS + x) * 4] = 200;
+                }
+            }
+        }
+        let turned = super::turned(&drawn, size);
+        let at = |i: usize, j: usize| {
+            let side = turned.side;
+            let p = ((super::PICTURE_MARGIN + j) * side + super::PICTURE_MARGIN + i) * 4;
+            turned.pixels[p]
+        };
+        // Left of x 100 is red, top to bottom, and right of it isn't.
+        assert_eq!((at(60, 30), at(60, 480)), (200, 200));
+        assert_eq!((at(200, 30), at(200, 480)), (0, 0));
+        assert_eq!(turned.step, 50.0);
+        // The grid line at y 50 lightens what's under it.
+        assert_eq!(at(200, 64), 128);
+    }
+
     use super::*;
 
     #[test]

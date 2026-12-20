@@ -123,6 +123,10 @@ pub(super) enum Request {
         #[serde(default)]
         file: Option<String>,
     },
+    /// Saves the minimap as the player sees it to a PNG file, turned so
+    /// the map's x runs right and its y down, under a grid labelled in
+    /// metres, answering with a [`Minimap`].
+    Minimap { file: String },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
 
@@ -360,6 +364,7 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
                 why: "a screenshot needs a file to save to".into(),
             });
         }
+        Request::Minimap { file } => return Ok(data(&minimap(world, &file)?)),
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {
             template,
@@ -398,6 +403,22 @@ pub(super) fn run(world: &mut World, line: &str) -> Result<String, Refused> {
     Ok("null".into())
 }
 
+/// A minimap saved as a picture: where, and how far apart its grid lines
+/// are in metres.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct Minimap {
+    file: String,
+    step: f32,
+}
+
+fn minimap(world: &World, file: &str) -> Result<Minimap, Refused> {
+    let step = crate::minimap::save_picture(world, std::path::Path::new(file))?;
+    Ok(Minimap {
+        file: file.into(),
+        step,
+    })
+}
+
 /// How far `advance` has played the match, in game seconds.
 #[derive(serde::Serialize, schemars::JsonSchema)]
 struct Played {
@@ -412,6 +433,7 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "look" => schema::<look::Look>(),
         "ui" => schema::<interface::Ui>(),
         "advance" => schema::<Played>(),
+        "minimap" => schema::<Minimap>(),
         "play_on" => schema::<wake::PlayedOn>(),
         "outcome" | "decide" => schema::<play::Outcome>(),
         "record" => schema::<play::Recorded>(),

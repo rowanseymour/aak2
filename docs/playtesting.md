@@ -99,6 +99,11 @@ stands on its own. For example, cut down:
                       "at": [44, 152], "units": 5, "health": 0.62, "moving": false}]},
  "heard": [{"event": "objective", "at": 22.5, "name": "take_bunker", "standing": "active"}]}
 ```
+
+- The playtest server adds `pictures`: the files the minimap and the screen were saved to
+  after the turn, in the run's `turns/` folder, for the model to read or leave. The minimap is
+  turned so its grid's metres are the ones orders take. Pictures are for finding the way and
+  seeing what's drawn; ids and places to give orders still come from the things listed.
 - What the map places has the same id in every run, and what's made in play is known by the id
   a reply gives it, in the message that it's out or among the player's things.
 
@@ -308,8 +313,9 @@ Each step is one pull request, in this order. The first five are useful without 
    stopped it in the reply, rather than waits a client polls.
 9. **Reply whole**, as JSON, with all the screen shows each turn, and `turn` with no time to
    play as the playtester's look.
-10. **The minimap as text**, from what the player's minimap shows, so a model can place things
-   by what's there beyond the things it's told of.
+10. **Pictures each turn**: the playtest server saves the minimap, turned upright under a grid
+   in metres, and the screen, into the run, and the reply names the files, so a model reads
+   one only when it needs to find its way or see what's drawn.
 11. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
    interfaces.
 12. **Play in real time**, without pausing: the model leaves orders running and turns it can

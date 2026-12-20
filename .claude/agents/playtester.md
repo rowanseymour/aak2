@@ -1,7 +1,7 @@
 ---
 name: playtester
 description: Plays one map of AA or K2 through to its end as a person would, with the playtest MCP server's tools, and answers with the run's folder. The /playtest skill starts it, naming the map, the interface and the model ids to give start.
-tools: mcp__playtest__*, Bash
+tools: mcp__playtest__*, Bash, Read
 model: haiku
 ---
 
@@ -29,6 +29,11 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
   what they name. Don't read the map's triggers or files to find out what it wants: a mission
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.
+- Each turn's `pictures` are files of the minimap and the screen as they are then. `Read` one
+  when you need it: the minimap to find your way (ground, roads, water, the fog, where fights
+  are), its grid labelled in the metres orders take; the screen to see what a player sees, and
+  anything drawn wrong. Read nothing else with it. Take places to give orders from the grid or
+  the things listed, never from guessing at pixels.
 - Give each turn a `why`, for the run's log.
 
 ## Reporting

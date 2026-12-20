@@ -51,6 +51,11 @@ class Mcp:
             turned = {"orders": orders, "look": {"time": self.match.time}}
             return {"content": [{"type": "text", "text": json.dumps(turned)}],
                     "structuredContent": turned}
+        if tool in ("minimap", "screenshot"):
+            Path(arguments["file"]).write_bytes(b"png")
+            ok = {"file": arguments["file"], "step": 50.0}
+            heard = [{"event": "subtitle", "at": self.match.time, "text": tool}]
+            return {"content": [], "structuredContent": {"ok": ok, "heard": heard}}
         raise AssertionError(tool)
 
     def ask(self, request, **fields):
@@ -151,6 +156,12 @@ class Runs(unittest.TestCase):
         turned = self.run.call("turn", {"orders": [{"order": "move"}], "at_most": 2,
                                         "why": "to see what it can do"})
         self.assertEqual(turned["look"], {"time": 2.0})
+        pictures = turned["pictures"]
+        self.assertTrue(pictures["minimap"].endswith("turns/001-minimap.png"))
+        self.assertTrue(Path(pictures["screen"]).exists())
+        self.assertEqual(pictures["grid_metres"], 50.0)
+        self.assertEqual([h["text"] for h in turned["heard"]], ["minimap", "screenshot"])
+        self.assertIn("000-minimap.png", started["pictures"]["minimap"])
         with self.assertRaises(play.Failed):
             self.run.call("turn", {"orders": ["refuse"]})
         entries = self.logged()
@@ -161,6 +172,12 @@ class Runs(unittest.TestCase):
         self.assertEqual(turn["record"]["hash"], f"{32:016x}")
         self.assertEqual(refused["refused"], {"error": "bad_request", "why": "no such order"})
         self.assertEqual(self.run.failed, 2, "the refused order and the refused turn")
+        for _ in range(3):
+            self.run.call("turn", {"at_most": 0})
+        turns = sorted(f.name for f in (self.run.dir / "turns").iterdir())
+        self.assertEqual([f for f in turns if "screen" in f],
+                         ["003-screen.png", "004-screen.png", "005-screen.png"])
+        self.assertEqual(len([f for f in turns if "minimap" in f]), 5, "none for the refused turn")
 
     def test_findings_keep_their_moment_and_go_into_the_report(self):
         self.run.start("tutorial01")
