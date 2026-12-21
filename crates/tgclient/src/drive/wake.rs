@@ -177,7 +177,7 @@ impl PlayingOn {
         }
         world.get_resource::<Orders>().ok_or("no match")?;
         let from = world.resource::<Sim>().0.time;
-        let things = look::things(world, false);
+        let things = look::things(world);
         Ok(PlayingOn {
             from,
             until: from + seconds,
@@ -195,10 +195,10 @@ impl PlayingOn {
 
     /// Looks at the match, saying why play stops, if it does.
     pub(super) fn look(&mut self, world: &mut World) -> Result<Option<PlayedOn>, Refused> {
-        let things = look::things(world, false);
+        let things = look::things(world);
         let now = world.resource::<Sim>().0.time;
         let mut stopped = Vec::new();
-        if play::Outcome::of(&world.resource::<Sim>().0).over {
+        if world.resource::<Sim>().0.over {
             stopped.push(Stopped::Over);
         }
         match &self.awaited {
@@ -361,7 +361,7 @@ mod tests {
         let played = on.look(&mut world).unwrap().unwrap();
         assert_eq!(played.stopped, [Stopped::Said]);
         let on = PlayingOn::begin(&mut world, 10.0, None, HashSet::new()).unwrap();
-        let mut things = look::things(&world, false);
+        let mut things = look::things(&world);
         things[0].health = 0.5;
         let attacked = on.turned_to(&world, &things);
         assert_eq!(attacked, [Stopped::Attacked { thing: 1 }]);
@@ -413,7 +413,7 @@ mod tests {
             };
             sim.apply(1, walk).unwrap();
             // As a turn's orders do, it plays on until it's set off.
-            while !look::things(world, false)[0].moving {
+            while !look::things(world)[0].moving {
                 world.resource_mut::<Sim>().0.tick();
             }
         };

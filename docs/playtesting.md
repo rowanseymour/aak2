@@ -106,8 +106,8 @@ watches the match play.
 ### The reply
 
 The reply is JSON: each order's result, and of the rest asked, why play stopped, what the
-screen has said, and the whole of the next [`look`](#look) apart from its buttons, so a turn
-never needs a look of its own and each reply stands on its own. For example, cut down:
+screen has said, and the whole of the next [`look`](#look), so a turn never needs a look of its
+own and each reply stands on its own. For example, cut down:
 
 ```json
 {"orders": [{"do": "move", "ok": [13399]},
@@ -165,8 +165,7 @@ only one HUD has, each with why.
 ### `look`
 
 `objects` lists everything on the map, fog or not, and it's a cheat. A playtester should know
-only what a player would, which `look` says in one reply, a JSON object whose tool lists its
-schema. For example, trimmed:
+only what a player would, which each turn's `look` says. For example, trimmed:
 
 ```json
 {"time": 10.3, "paused": true, "kingdom": 13383,
@@ -188,12 +187,9 @@ schema. For example, trimmed:
   given now can't. An organization also says its formation.
 - **special**: the side's special operations it can call in now, and why the rest can't be.
 - **panels**: what a turn can `open`.
-- **buttons**: `ui` for the screen as it stands, with why each dimmed one is dimmed.
-- **tip**: what the tooltip of the button under the pointer says, such as what it costs.
+- **outcome**: how the match came out for each side, once it's over.
 
-`look` isn't a cheat, since it only says what the screen already shows. Asked for what's
-hidden, which is a cheat, it adds what the fog hides, so a run's log can show what the model
-didn't know.
+`look` isn't a cheat, since it only says what the screen already shows.
 
 ### The driving interface
 
@@ -206,13 +202,13 @@ own:
   screen to settle before it's answered. `--mcp-tools` lists the tools without starting the
   game, for a client to read.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
-  screen shows (`look` and `ui`), and pausing and playing on until real-time play drops them,
-  with whether the match is over. Nothing skips the interface or sees through the fog, so a
-  playtester can't cheat by mistake.
+  screen shows, and pausing and playing on until real-time play drops them, with how the match
+  came out once it's over. Nothing skips the interface or sees through the fog, so a playtester
+  can't cheat by mistake.
 - **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
-  things anywhere for any side, seeing through the fog and
-  saying what's stuck, for working on a feature or a bug. Without it, each is refused
-  as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
+  things anywhere for any side, listing what the fog hides and saying what's stuck, for working
+  on a feature or a bug. Without it, each is refused as a cheat, so a playtest that proves a map
+  can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": 13392}`, so neither
   a script nor the model reads wording to tell failures apart.

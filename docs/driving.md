@@ -7,8 +7,8 @@ same for both games and for any map.
 
 A run like that is a pure test: it proves a map can be played through fairly. Feature work and
 bug fixing often need a scenario set up first instead, so with `--dev` the game also takes
-cheats, such as raising things for any side or seeing through the fog. Without `--dev` each is
-refused as a cheat, so a test can't lean on one by mistake.
+cheats, such as raising things for any side or listing what the fog hides. Without `--dev` each
+is refused as a cheat, so a test can't lean on one by mistake.
 
 ## Starting a match to drive
 
@@ -51,11 +51,11 @@ the match stands.
 
 ## Finding your way
 
-`look` says what the person playing can see: the time, what they have, what's selected, the
-buttons on screen, and the things they know of, with their ids, which clicks take. Each of the
+A turn's `look` says what the person playing can see: the time, what they have, what's selected,
+how the match came out once it's over, and the things they know of, with their ids. Each of the
 player's own says what orders it can be given, in the words the orders take, as selecting it
-would show, with why any it can't be given now can't. `ui` lists the buttons alone, with why
-any dimmed one is dimmed.
+would show, with why any it can't be given now can't. A turn given nothing to do, with
+`at_most` 0, only looks. `ui` lists the buttons on screen, with why any dimmed one is dimmed.
 
 To work out what a campaign mission waits for before playing it, print its triggers from the
 map file with `tgck`, which the workspace builds alongside the game, taking the map out of the

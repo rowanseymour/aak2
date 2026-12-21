@@ -381,7 +381,7 @@ mod tests {
     }
 
     /// A request that's answered at once outside a match.
-    const OUTCOME: &str = r#"{"request":"outcome"}"#;
+    const LOOK: &str = r#"{"request":"look"}"#;
 
     fn said(world: &World) -> Vec<&str> {
         let lines = world.resource::<Driver>().lines.iter();
@@ -397,7 +397,7 @@ mod tests {
     fn a_key_is_let_go_and_the_screen_settles_before_the_next_request() {
         let mut world = driving();
         let _key = ask(&mut world, r#"{"request":"key","key":"esc"}"#);
-        let after = ask(&mut world, OUTCOME);
+        let after = ask(&mut world, LOOK);
         run(&mut world);
         for _ in 0..SETTLE_FRAMES {
             run(&mut world);
@@ -416,13 +416,13 @@ mod tests {
         let mut world = driving();
         world.insert_resource(State::new(Screen::Loading));
         let pressed = ask(&mut world, r#"{"request":"press","button":"missing"}"#);
-        let outcome = ask(&mut world, OUTCOME);
+        let look = ask(&mut world, LOOK);
         run(&mut world);
         assert!(matches!(
             pressed.try_recv().unwrap(),
             Err(Refused::Missing { .. })
         ));
-        assert!(outcome.try_recv().is_err(), "it's about the match");
+        assert!(look.try_recv().is_err(), "it's about the match");
     }
 
     #[test]
@@ -441,7 +441,7 @@ mod tests {
     fn a_screenshot_holds_the_next_request_until_it_is_saved() {
         let mut world = driving();
         let shot = ask(&mut world, r#"{"request":"screenshot","file":"a.png"}"#);
-        let after = ask(&mut world, OUTCOME);
+        let after = ask(&mut world, LOOK);
         run(&mut world);
         run(&mut world);
         assert!(shot.try_recv().is_err(), "the file isn't written yet");
@@ -471,7 +471,7 @@ mod tests {
         let mut world = driving();
         pass(&mut world, SHOT_WAIT + 1.0);
         awaiting_shot(&mut world);
-        let after = ask(&mut world, OUTCOME);
+        let after = ask(&mut world, LOOK);
         run(&mut world);
         assert!(after.try_recv().is_err(), "the picture isn't saved yet");
         assert!(said(&world).is_empty());
@@ -484,7 +484,7 @@ mod tests {
         let mut sim = crate::orders::testing::fresh();
         sim.triggers.cutscene = true;
         world.insert_resource(crate::Sim(sim));
-        let after = ask(&mut world, OUTCOME);
+        let after = ask(&mut world, LOOK);
         run(&mut world);
         assert!(after.try_recv().is_err(), "the scene still plays");
         world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;

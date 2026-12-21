@@ -74,7 +74,7 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
                        args=["--mcp-turns", dir / "turns", "--perf", dir / "perf.jsonl"])
     pid = match.leave()
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "model": model,
-           "judge": judge, "began": began, "pid": pid, "kingdom": match.kingdom}
+           "judge": judge, "began": began, "pid": pid}
     (dir / "run.json").write_text(json.dumps(run, indent=1))
     PLAYING.parent.mkdir(parents=True, exist_ok=True)
     PLAYING.write_text(f"{dir}\n")
@@ -128,40 +128,43 @@ def end_match(dir, run, gave_up=None):
     """Ends the match, keeping its film, the end's screenshot, the
     debriefing a match that's over goes on to and a save of one not won,
     then quits the game; answers with how it ended."""
-    ended = {"outcome": "the game had ended", "won": False, "time": None, "over": False,
-             "objectives": []}
+    ended = last_seen(dir, gave_up)
     mcp = None
     try:
         mcp = play.Attached(PORT)
-        outcome, seen = mcp.ask("outcome"), mcp.ask("look")
-        said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in outcome["kingdoms"])
-        over = outcome["over"]
-        won = over and any(k["id"] == run["kingdom"] and k["outcome"] == "won"
-                           for k in outcome["kingdoms"])
-        given_up = f"given up: {gave_up}" if gave_up else "given up"
-        ended = {"outcome": f"match over: {said}" if over else given_up, "won": won,
-                 "time": seen["time"], "over": over, "objectives": seen.get("objectives", [])}
         keep(mcp, "record", dir / "match.film")
         keep(mcp, "screenshot", dir / "ended.png")
-        if not won:
+        if not ended["won"]:
             keep(mcp, "save", dir / "ended.RSG")
-        if over:
+        if ended["over"]:
             try:
                 play.debrief(mcp, dir / "debriefing.png")
             except play.Failed as e:
                 ended["debriefing"] = str(e)
-    except play.Closed as e:
-        ended["outcome"] = f"the game had ended: {e}"
-        mcp = None
+        mcp.ask("quit")
     except play.Failed as e:
-        ended["outcome"] = f"couldn't tell how the match ended: {e}"
-    if mcp:
-        try:
-            mcp.ask("quit")
-        except play.Failed:
-            pass
+        if not ended["over"] and mcp is None:
+            ended["outcome"] = f"the game had ended: {e}"
+        print(f"playtest: {e}", file=sys.stderr)
     gone(run["pid"], dir)
     return ended
+
+
+def last_seen(dir, gave_up=None):
+    """How the match stood as the run's last turn saw it, the match having
+    been paused since."""
+    looks = [t["answer"]["look"] for t in turns(dir).values() if "look" in (t["answer"] or {})]
+    # A turn that ends as the match is left sees nothing.
+    seen = next((look for look in reversed(looks) if look), {})
+    came = play.came_out(seen)
+    if came:
+        outcome, won = came
+    elif looks and not looks[-1]:
+        outcome, won = "couldn't tell how the match ended: it had been left", False
+    else:
+        outcome, won = f"given up: {gave_up}" if gave_up else "given up", False
+    return {"outcome": outcome, "won": won, "time": seen.get("time"), "over": bool(came),
+            "objectives": seen.get("objectives", [])}
 
 
 def keep(mcp, request, file):
