@@ -355,10 +355,13 @@ class Match:
         refusal."""
         order = {"things": list(things), "do": do,
                  **{k: v for k, v in fields.items() if v is not None}}
-        given, = self.ask("turn", orders=[order], at_most=0)["orders"]
-        if "refused" in given:
-            raise Failed(refusal(given["refused"]), given["refused"])
-        return given.get("ok")
+        return self._did(self.ask("turn", orders=[order], at_most=0)["orders"][0])
+
+    def _did(self, part):
+        """What a part of a turn found, or fails on its refusal."""
+        if "refused" in part:
+            raise Failed(refusal(part["refused"]), part["refused"])
+        return part.get("ok")
 
     def select(self, things):
         return self.give(things, "select")
@@ -383,22 +386,13 @@ class Match:
         return self.mcp.ask("screenshot", file=str(file))
 
     def skip_scene(self):
-        """Hurries on the scripted scene playing, as Escape does. Skipping
-        plays the match on, so it's paused again unless it plays in real
-        time."""
-        self.ask("skip_scene")
-        if not self.realtime:
-            self.mcp.ask("pause", paused=True)
+        """Hurries on the scripted scene playing, as a turn does."""
+        self._did(self.ask("turn", skip_scene=True, at_most=0)["skip_scene"])
 
     def create(self, template, at=None, kingdom=None):
         fields = {"at": list(at) if at is not None else None, "kingdom": kingdom}
         return self.ask("create", template=template,
                         **{k: v for k, v in fields.items() if v is not None})
-
-    def play_as(self, kingdom):
-        """Plays as another kingdom, by id or name, from here on: a cheat."""
-        self.ask("play_as", kingdom=kingdom)
-        self.kingdom, self.stood = self._seen()["kingdom"], {}
 
     def record(self, file=None):
         """How many steps the match has played and its hash, which runs

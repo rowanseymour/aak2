@@ -380,7 +380,8 @@ impl Player<'_> {
             out.insert("camera".into(), result(self.camera(view)));
         }
         if turn.skip_scene {
-            out.insert("skip_scene".into(), result(self.skip_scene()));
+            let skipped = self.ask("skip_scene", json!({}));
+            out.insert("skip_scene".into(), result(skipped));
         }
         let orders = (turn.orders.iter()).map(|command| {
             let mut done = result(command.order().and_then(|o| self.give(&o)));
@@ -415,16 +416,6 @@ impl Player<'_> {
             }
         }
         self.ask("camera", fields)
-    }
-
-    fn skip_scene(&self) -> Result<Value, Value> {
-        let paused = self.look()?["paused"] == true;
-        self.ask("skip_scene", json!({}))?;
-        // Skipping plays the match on, so it's paused again.
-        if paused {
-            self.ask("pause", json!({"paused": true}))?;
-        }
-        Ok(Value::Null)
     }
 
     /// Closes the panel that's up, if one is.

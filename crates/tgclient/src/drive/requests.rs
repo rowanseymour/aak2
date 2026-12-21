@@ -87,12 +87,8 @@ pub(super) enum Request {
     },
     /// The buttons on screen.
     Ui {},
-    /// Drags a part of the interface onto another, by their ids, such as a
-    /// lobby's slot onto a team's header.
-    Drag { from: String, to: String },
-    /// Moves a slider, by its id, from 0 at its start to 1 at its end.
-    Slide { slider: String, share: f32 },
-    /// Pauses the match, or plays it on.
+    /// Pauses the match, or plays it on. A pause asked for during a scripted
+    /// scene comes once it ends.
     Pause { paused: bool },
     /// Plays the match on at once, for game seconds.
     Advance { seconds: f32 },
@@ -168,33 +164,11 @@ pub(super) enum Request {
     },
     /// Everything on the map, fog or not, as [`play::Object`]s.
     Objects {},
-    /// The map's triggers, or one in full, as [`play::Trigger`]s.
-    Triggers {
-        #[serde(default)]
-        id: Option<u32>,
-    },
-    /// Plays as another kingdom from here on.
-    PlayAs { kingdom: Kingdom },
-    /// Has a kingdom win the match, or lose it, answering with how it's
-    /// come out.
-    Decide { kingdom: Kingdom, won: bool },
     /// The units that have had a route for a while without leaving where
     /// they stand, as [`crate::watch::Stuck`]s.
     Stuck {},
     /// Destroys the organizations selected.
     DestroySelected {},
-    /// Logs a line each tick on a unit, by its id, or on each member of an
-    /// organization, by its id; without one, stops.
-    Trace {
-        #[serde(default)]
-        id: Option<u32>,
-    },
-    /// The units standing where they'd have no room if the match were saved
-    /// and loaded: off the map or on ground they can't cross.
-    Stranded {},
-    /// Lights the map with a lighting preset's colours at once, by its id,
-    /// such as `sun_dusk`, as a trigger setting them would.
-    Sun { preset: String },
 }
 
 /// A kingdom, by id or by name.
@@ -266,8 +240,6 @@ impl Request {
             Request::Press { .. }
                 | Request::Hover { .. }
                 | Request::Ui {}
-                | Request::Drag { .. }
-                | Request::Slide { .. }
                 | Request::Screenshot { .. }
         )
     }
@@ -283,14 +255,8 @@ impl Request {
             Request::Look { hidden: true, .. } => "look",
             Request::Create { .. } => "create",
             Request::Objects {} => "objects",
-            Request::Triggers { .. } => "triggers",
-            Request::PlayAs { .. } => "play_as",
-            Request::Decide { .. } => "decide",
             Request::Stuck {} => "stuck",
             Request::DestroySelected {} => "destroy_selected",
-            Request::Trace { .. } => "trace",
-            Request::Stranded {} => "stranded",
-            Request::Sun { .. } => "sun",
             _ => return None,
         })
     }
@@ -367,8 +333,6 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             return Ok(data(&look::Look::of(world, hidden, !brief)?));
         }
         Request::Ui {} => return Ok(data(&interface::ui(world))),
-        Request::Drag { from, to } => interface::drag(world, &from, &to)?,
-        Request::Slide { slider, share } => interface::slide(world, &slider, share)?,
         Request::Pause { paused } => interface::game_pause(world, paused)?,
         Request::Advance { seconds } => {
             let time = play::play_for(world, seconds)?;
@@ -416,28 +380,8 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             return Ok(data(&play::raise(world, &template, at, owner)?));
         }
         Request::Objects {} => return Ok(data(&play::objects(&world.resource::<crate::Sim>().0))),
-        Request::Triggers { id } => {
-            return Ok(data(&play::triggers(
-                &world.resource::<crate::Sim>().0,
-                id,
-            )?));
-        }
-        Request::PlayAs { kingdom } => {
-            let id = kingdom.id(world)?;
-            play::play_as(world, id);
-            settle(world);
-        }
-        Request::Decide { kingdom, won } => {
-            let id = kingdom.id(world)?;
-            return Ok(data(&play::decide(world, id, won)?));
-        }
         Request::Stuck {} => return Ok(data(&crate::watch::stuck_units(world))),
         Request::DestroySelected {} => play::destroy_selected(world)?,
-        Request::Trace { id } => crate::watch::trace(world, id)?,
-        Request::Stranded {} => {
-            return Ok(data(&play::stranded(&world.resource::<crate::Sim>().0)));
-        }
-        Request::Sun { preset } => play::sun(world, &preset)?,
     }
     Ok(Value::Null)
 }
@@ -488,13 +432,11 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "minimap" => schema::<Minimap>(),
         "overhead" => schema::<overhead::Taking>(),
         "play_on" => schema::<wake::PlayedOn>(),
-        "outcome" | "decide" => schema::<play::Outcome>(),
+        "outcome" => schema::<play::Outcome>(),
         "record" => schema::<play::Recorded>(),
         "create" => schema::<play::Raised>(),
         "objects" => schema::<Vec<play::Object>>(),
-        "triggers" => schema::<Vec<play::Trigger>>(),
         "stuck" => schema::<Vec<crate::watch::Stuck>>(),
-        "stranded" => schema::<Vec<play::Stranded>>(),
         _ => schema::<()>(),
     }
 }
@@ -608,7 +550,7 @@ mod tests {
         for (line, request) in [
             (r#"{"request":"objects"}"#, "objects"),
             (r#"{"request":"look","hidden":true}"#, "look"),
-            (r#"{"request":"decide","kingdom":"2","won":true}"#, "decide"),
+            (r#"{"request":"create","template":"squad"}"#, "create"),
             (r#"{"request":"stuck"}"#, "stuck"),
         ] {
             assert_eq!(run(&mut world, line), Err(Refused::Cheat { request }));
@@ -621,18 +563,20 @@ mod tests {
 
     #[test]
     fn a_kingdom_is_named_by_id_or_name() {
-        assert_eq!(
-            parse(r#"{"request":"play_as","kingdom":782}"#),
-            Ok(Request::PlayAs {
-                kingdom: Kingdom::Id(782)
+        let raised = |kingdom| {
+            Ok(Request::Create {
+                template: "squad".into(),
+                at: None,
+                kingdom: Some(kingdom),
             })
+        };
+        assert_eq!(
+            parse(r#"{"request":"create","template":"squad","kingdom":782}"#),
+            raised(Kingdom::Id(782))
         );
         assert_eq!(
-            parse(r#"{"request":"decide","kingdom":"kingdom_1","won":false}"#),
-            Ok(Request::Decide {
-                kingdom: Kingdom::Name("kingdom_1".into()),
-                won: false
-            })
+            parse(r#"{"request":"create","template":"squad","kingdom":"kingdom_1"}"#),
+            raised(Kingdom::Name("kingdom_1".into()))
         );
     }
 

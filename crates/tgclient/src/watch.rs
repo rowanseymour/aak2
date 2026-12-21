@@ -1,6 +1,5 @@
-//! Watching how units' moves go, for developing the game: a line logged
-//! each tick on the units asked for, and a warning on any unit that has a
-//! route and gets nowhere along it.
+//! Watching how units' moves go, for developing the game: a warning on any
+//! unit that has a route and gets nowhere along it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,8 +35,6 @@ const POINTS_TOLD: usize = 4;
 /// What's watched of the match being played.
 #[derive(Resource, Default)]
 pub(crate) struct Watch {
-    /// The units a line is logged on each tick, by id.
-    traced: BTreeSet<u32>,
     /// The step last looked at.
     step: u64,
     /// For each unit with a route, by id, where it stands and the game
@@ -48,8 +45,7 @@ pub(crate) struct Watch {
 }
 
 impl Watch {
-    /// Looks at the match after a step: logs the traced units, and warns of
-    /// each unit newly stuck.
+    /// Looks at the match after a step, warning of each unit newly stuck.
     pub(crate) fn look(&mut self, sim: &tgsim::World) {
         if sim.steps == self.step {
             return;
@@ -78,12 +74,6 @@ impl Watch {
         }
         self.stood.retain(|id, _| routed.contains(id));
         self.warned.retain(|id| routed.contains(id));
-        let unit = |id: u32| sim.units.iter().position(|unit| unit.id == id);
-        self.traced
-            .retain(|&id| unit(id).is_some_and(|u| sim.units[u].alive()));
-        for u in self.traced.iter().filter_map(|&id| unit(id)) {
-            info!("at {:.3}: {}", sim.time, told(sim, u));
-        }
     }
 
     /// The units stuck, by index: each has had a route for
@@ -105,35 +95,6 @@ pub(crate) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMu
     if dev.is_some_and(|d| d.0) {
         watch.look(&sim.0);
     }
-}
-
-/// The surviving units `id` names: an organization's, or one by its own.
-fn named(sim: &tgsim::World, id: u32) -> Result<Vec<usize>, String> {
-    let organization =
-        (0..sim.organizations.len()).find(|&r| sim.organizations[r].id == id && !sim.destroyed(r));
-    let units: Vec<usize> = match organization {
-        Some(r) => sim.survivors(r).collect(),
-        None => (sim.units.iter().enumerate())
-            .filter(|(_, unit)| unit.id == id && unit.alive())
-            .map(|(u, _)| u)
-            .collect(),
-    };
-    match units.is_empty() {
-        true => Err(format!("no unit or organization on the map is {}", id)),
-        false => Ok(units),
-    }
-}
-
-/// Logs a line each tick on the units `id` names, or stops for `None`.
-pub(crate) fn trace(world: &mut World, id: Option<u32>) -> Result<(), String> {
-    let Some(id) = id else {
-        world.resource_mut::<Watch>().traced.clear();
-        return Ok(());
-    };
-    let sim = &world.resource::<Sim>().0;
-    let ids: Vec<u32> = (named(sim, id)?.iter()).map(|&u| sim.units[u].id).collect();
-    world.resource_mut::<Watch>().traced.extend(ids);
-    Ok(())
 }
 
 /// A unit stuck: its id, its organization's, and how its
@@ -238,13 +199,6 @@ mod tests {
         sim
     }
 
-    fn watching(sim: tgsim::World) -> World {
-        let mut world = World::new();
-        world.insert_resource(Sim(sim));
-        world.init_resource::<Watch>();
-        world
-    }
-
     #[test]
     fn a_line_says_where_a_unit_is_and_how_its_move_stands() {
         let sim = crate::orders::testing::fresh();
@@ -283,18 +237,5 @@ mod tests {
         sim.tick();
         watch.look(&sim);
         assert!(watch.stuck(&sim).is_empty());
-    }
-
-    #[test]
-    fn trace_takes_a_unit_or_an_organization_and_drops_what_has_gone() {
-        let mut world = watching(sent());
-        let sim = &world.resource::<Sim>().0;
-        let organization = sim.organizations[0].id;
-        let members: BTreeSet<u32> = (sim.survivors(0)).map(|u| sim.units[u].id).collect();
-        trace(&mut world, Some(organization)).unwrap();
-        assert_eq!(world.resource::<Watch>().traced, members);
-        assert!(trace(&mut world, Some(999)).is_err());
-        trace(&mut world, None).unwrap();
-        assert!(world.resource::<Watch>().traced.is_empty());
     }
 }

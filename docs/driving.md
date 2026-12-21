@@ -36,7 +36,7 @@ match another machine shares.
 
 ## Asking
 
-Each request is a tool, answered once what it did shows on the screen, together with what the
+Each tool is answered once what it did shows on the screen, together with what the
 screen has said since the call before, such as messages. Orders, such as `move` or `recruit`,
 are given in `turn`, each made of the presses and clicks a player would make, a click on the
 map naming what it lands on rather than where on the screen it is; `turn` gives a list of
@@ -72,17 +72,16 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   and says the game time it got to. `play_on` plays it on until something needs the player.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
   after one and before the next. Pause it first, and the match moves only when `advance` plays
-  it on.
+  it on. A scripted scene can't be paused: the pause comes once it ends.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.
-- **Setting up a test**: with `--dev`, cheats such as `create` raise things and change who plays
-  whom. They get to a situation quickly but skip whatever a mission's triggers would have done
+- **Setting up a test**: with `--dev`, cheats such as `create` raise and destroy things.
+  They get to a situation quickly but skip whatever a mission's triggers would have done
   on the way there, so use them to test a game rule, not a mission's flow.
-- **Seeing it**: `screenshot` saves what the window would show, even with no window open, and
-  `minimap` and `overhead` a plan of the whole map and of what's around the camera, in flat
-  colours whose key their answers give, or, asked, the minimap as the player sees it and the
-  world rendered straight down, all north up under a grid in the metres orders take.
+- **Seeing it**: `screenshot` saves what the window would show, even with no window open. With
+  `--mcp-turns`, each turn also saves plans of the whole map and of what's around the camera,
+  north up under a grid in the metres orders take.
 
 ## Playing a map from a script
 

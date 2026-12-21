@@ -11,7 +11,7 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerDragDrop};
+use bevy::picking::events::Pointer;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerId};
 use bevy::prelude::*;
@@ -201,41 +201,6 @@ pub fn right_click(world: &mut World, id: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Moves the slider with id `id` to `share` of the way along, as dragging
-/// its thumb there would.
-pub fn slide(world: &mut World, id: &str, share: f32) -> Result<(), String> {
-    let (slider, _) = reachable(world, id)?;
-    if world.get::<bevy::ui_widgets::Slider>(slider).is_none() {
-        return Err(format!("{id:?} isn't a slider"));
-    }
-    if world.get::<bevy::ui::InteractionDisabled>(slider).is_some() {
-        return Err(format!("slider {id:?} is disabled"));
-    }
-    world.trigger(bevy::ui_widgets::ValueChange {
-        source: slider,
-        value: share.clamp(0.0, 1.0),
-        is_final: true,
-    });
-    world.flush();
-    Ok(())
-}
-
-/// Drags the part of the interface with id `from` and drops it on the
-/// one with id `to`, as the mouse would.
-pub fn drag(world: &mut World, from: &str, to: &str) -> Result<(), String> {
-    let (dropped, _) = reachable(world, from)?;
-    let (entity, middle) = reachable(world, to)?;
-    world.trigger(PointerDragDrop {
-        entity,
-        pointer: mouse_at(middle),
-        button: PointerButton::Primary,
-        dropped,
-        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
-    });
-    world.flush();
-    Ok(())
-}
-
 /// The mouse, at `position` on the screen.
 fn mouse_at(position: Vec2) -> Pointer {
     let target = NormalizedRenderTarget::None {
@@ -243,28 +208,6 @@ fn mouse_at(position: Vec2) -> Pointer {
         height: 0,
     };
     Pointer::new(PointerId::Mouse, Location { target, position })
-}
-
-/// The part of the interface on screen with id `id`, button or not, and
-/// where its middle is, only where a person could reach it.
-fn reachable(world: &mut World, id: &str) -> Result<(Entity, Vec2), String> {
-    let cover = topmost_cover(world);
-    type Parts<'a> = (
-        Entity,
-        &'a ButtonId,
-        &'a ComputedNode,
-        &'a UiGlobalTransform,
-        &'a InheritedVisibility,
-    );
-    let mut named = world.query::<Parts>();
-    let world = &*world;
-    let found = named.iter(world).find(|(entity, named, node, _, shown)| {
-        within_reach(world, cover, *entity, node, shown) && named.0.eq_ignore_ascii_case(id)
-    });
-    match found {
-        Some((entity, _, _, at, _)) => Ok((entity, at.translation)),
-        None => Err(format!("nothing called {id:?} on screen")),
-    }
 }
 
 /// The button on screen with id `id`, and where its middle is.

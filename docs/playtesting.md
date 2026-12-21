@@ -84,8 +84,8 @@ interface. An order never waits for what takes a while to come about: a buy that
 money is refused at once, saying by how much, and a recruit is done once it's paid for. A later
 reply says when it's out, with its id.
 
-Orders are only given in a turn. The requests they're made of, such as `press` and `click`,
-are tools of their own, for scripts that test the interface itself or get through the menus.
+Orders are only given in a turn. Of the requests they're made of, those scripts need too, such
+as `press` for getting through the menus, are tools of their own.
 
 ### Playing on
 
@@ -201,8 +201,8 @@ A script of commands only says text, which a driver has to scrape, telling one r
 another by its wording, and can only ask what's changed. So the game serves an interface of its
 own:
 
-- **Transport**: MCP on the game's stdin and stdout, or over HTTP on a port (`--mcp`), a tool for each request and
-  for each order, and `turn`, in a match no other machine shares. Each request waits for the
+- **Transport**: MCP on the game's stdin and stdout, or over HTTP on a port (`--mcp`), `turn` and
+  the requests scripts make, in a match no other machine shares. Each request waits for the
   screen to settle before it's answered. `--mcp-tools` lists the tools without starting the
   game, for a client to read.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
@@ -210,8 +210,8 @@ own:
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
   playtester can't cheat by mistake.
 - **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
-  things anywhere for any side, seeing through the fog, playing as another side, deciding the
-  match and saying what's stuck, for working on a feature or a bug. Without it, each is refused
+  things anywhere for any side, seeing through the fog and
+  saying what's stuck, for working on a feature or a bug. Without it, each is refused
   as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": 13392}`, so neither

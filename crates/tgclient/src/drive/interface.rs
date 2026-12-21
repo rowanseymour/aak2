@@ -80,21 +80,6 @@ pub(crate) fn ui(world: &mut World) -> Ui {
     Ui { buttons, unnamed }
 }
 
-pub(super) fn drag(world: &mut World, from: &str, to: &str) -> Result<(), String> {
-    super::input::drag(world, from, to)?;
-    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
-    Ok(())
-}
-
-pub(super) fn slide(world: &mut World, id: &str, share: f32) -> Result<(), String> {
-    if !(0.0..=1.0).contains(&share) {
-        return Err("a slider takes 0 to 1".into());
-    }
-    super::input::slide(world, id, share)?;
-    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
-    Ok(())
-}
-
 /// Puts the cursor on what a click is to land on, naming it rather than
 /// finding it where it's drawn, so the click reaches it wherever it is,
 /// and gives the click once the interface has taken in what it's over.
@@ -350,11 +335,16 @@ fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
     world.get_resource_mut::<Orders>().ok_or("no match".into())
 }
 
-/// Pauses the match, or plays it on.
+/// Pauses the match, or plays it on. During a scripted scene, a pause
+/// waits for it to end.
 pub(super) fn game_pause(world: &mut World, pause: bool) -> Result<(), String> {
+    let due = pause && cutscene(world);
     let mut orders = playing(world)?;
     barred(&orders, &Action::Pause(pause))?;
-    orders.act(Action::Pause(pause));
+    if !due {
+        orders.act(Action::Pause(pause));
+    }
+    world.resource_mut::<Driver>().pause_due = due;
     if pause && let Some(mut display) = world.get_resource_mut::<crate::displays::Displays>() {
         display.keep_paused();
     }

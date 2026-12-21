@@ -116,6 +116,9 @@ pub struct Driver {
     /// When, on the clock that never pauses, `skip_scene` began waiting
     /// for the scripted scene to end.
     scene_since: Option<f64>,
+    /// Whether a pause was asked for during a scripted scene, which takes
+    /// none, so the match is to be paused once it ends.
+    pause_due: bool,
     /// The match being played on until something needs the player.
     playing: Option<wake::PlayingOn>,
     /// Whether playing on plays the match itself, paused, rather than
@@ -200,6 +203,10 @@ pub(crate) fn run(world: &mut World) {
         || world.get_resource::<Orders>().is_some_and(Orders::waiting)
         || awaiting_play(world);
     let cutscene = interface::cutscene(world);
+    if !cutscene && std::mem::take(&mut world.resource_mut::<Driver>().pause_due) {
+        // A match left during its scene has nothing to pause.
+        let _ = interface::game_pause(world, true);
+    }
     let mut driver = world.resource_mut::<Driver>();
     let gave_up = driver
         .scene_since
@@ -483,5 +490,26 @@ mod tests {
         world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;
         run(&mut world);
         assert!(after.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_pause_asked_for_during_a_scene_comes_once_it_ends() {
+        for (asked, paused) in [(vec![true], true), (vec![true, false], false)] {
+            let mut world = driving();
+            world.insert_resource(State::new(Screen::Match));
+            let mut sim = crate::orders::testing::fresh();
+            world.insert_resource(Orders::default());
+            sim.triggers.cutscene = true;
+            world.insert_resource(crate::Sim(sim));
+            for pause in asked {
+                interface::game_pause(&mut world, pause).unwrap();
+            }
+            run(&mut world);
+            assert_eq!(world.resource::<Driver>().pause_due, paused);
+            assert!(!world.resource::<Orders>().pausing(), "the scene plays");
+            world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;
+            run(&mut world);
+            assert_eq!(world.resource::<Orders>().pausing(), paused);
+        }
     }
 }

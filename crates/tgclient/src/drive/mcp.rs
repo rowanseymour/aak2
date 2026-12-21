@@ -1,9 +1,10 @@
 //! The game's [MCP](super::server) tools: `turn`, which gives
 //! [orders](super::turn), plays on and looks in one, and one for each
-//! [request](super::requests), taking its fields. A result's structured content
-//! is the answer, as `ok` or, refused, `refused`, with `heard`: what the
-//! screen has said since the call before. The same comes as JSON text for
-//! a client that reads only that, and a screenshot as a picture too.
+//! [request](super::requests) but those only a turn makes, taking its
+//! fields. A result's structured content is the answer, as `ok` or,
+//! refused, `refused`, with `heard`: what the screen has said since the
+//! call before. The same comes as JSON text for a client that reads only
+//! that, and a screenshot as a picture too.
 //!
 //! Given a folder to keep turns in, each turn also saves pictures there, the
 //! `minimap`'s, the `overhead`'s and a screenshot, which its answer names in
@@ -30,9 +31,8 @@ const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is t
     play: it gives orders to your things in the words `look` lists for each, and calls in \
     special operations and opens panels, then plays the match on until something needs you, \
     and says what the screen shows then. `look` says what the screen shows, with the ids of \
-    what can be clicked. The other tools are the presses, clicks and keys orders are made \
-    of, for testing the interface itself and getting through the menus, and the match's time \
-    and pictures. Each result also says what the screen has said since the call before. Cheats are \
+    what can be clicked. The other tools are for scripts, such as `press` for getting \
+    through the menus and `advance` for the match's time. Each result also says what the screen has said since the call before. Cheats are \
     refused unless the game runs with --dev.";
 
 const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in turn, each \
@@ -214,6 +214,9 @@ impl Game {
     }
 }
 
+/// The requests that aren't tools, since only a turn makes them.
+const TURNS_OWN: [&str; 6] = ["hover", "click", "key", "skip_scene", "minimap", "overhead"];
+
 pub(crate) fn tools() -> Vec<Tool> {
     let heard = Value::Object(schema::<Vec<look::Heard>>());
     let refused = json!({
@@ -222,6 +225,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             the rest says why.",
     });
     let tools = (variants::<Request>("request").into_iter())
+        .filter(|tool| !TURNS_OWN.contains(&tool.name.as_ref()))
         .map(|tool| {
             let output = json!({
                 "type": "object",
@@ -353,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn every_request_is_a_tool_answering_with_its_reply() {
+    fn a_request_is_a_tool_answering_with_its_reply_unless_only_a_turn_makes_it() {
         let tools = tools();
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         // Orders are given in a turn's `orders`.
@@ -368,16 +372,20 @@ mod tests {
         ] {
             assert!(!names.contains(&order), "{order}: {names:?}");
         }
+        let requests = variants::<Request>("request");
+        for own in TURNS_OWN {
+            assert!(requests.iter().any(|r| r.name == own), "{own} is a request");
+            assert!(!names.contains(&own), "{own}: {names:?}");
+        }
         for name in [
             "turn",
             "press",
-            "click",
             "look",
             "advance",
             "play_on",
             "screenshot",
             "create",
-            "sun",
+            "objects",
         ] {
             assert!(names.contains(&name), "{name}: {names:?}");
         }
