@@ -496,6 +496,10 @@ class Match:
         left.append(f"log {self.log.name}")
         print("\n".join(left), file=sys.stderr)
 
+    def _buttons(self):
+        """The buttons on screen, by id, each with why it's dimmed or None."""
+        return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
+
     def _stuck(self):
         """What's stuck, a line each: as the cheat says, with dev; without,
         the player's things look shows moving that haven't left where they
