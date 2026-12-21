@@ -33,6 +33,9 @@ pub(super) struct Shown {
     pub(super) fogged: f32,
     /// The ids of the things drawn, as `look` lists them.
     pub(super) drawn: Vec<u32>,
+    /// The ids written beside what they're of, where they fit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) labelled: Vec<u32>,
 }
 
 /// What the terrain lets cross a tile.
@@ -94,6 +97,10 @@ struct Mark {
     unit: bool,
 }
 
+/// An id, and where on the picture's map it would be written, in pixels
+/// from its top left.
+type Labelled = (u32, Vec2);
+
 /// A dot's least radius, in pixels.
 const DOT: f32 = 1.5;
 /// How much of a building's colour is kept when it's shown as last seen,
@@ -103,16 +110,20 @@ const REMEMBERED: f32 = 0.5;
 const VIEW: [u8; 3] = [255; 3];
 
 /// Saves the schematic of the square `across` metres wide from `origin`,
-/// its bottom left, to a PNG file under a grid, answering with the grid's
-/// step and what it shows.
+/// its bottom left, to a PNG file under a grid, with ids beside what they're
+/// of if `labelled`, answering with the grid's step and what it shows.
 pub(super) fn save(
     world: &mut World,
     origin: [f32; 2],
     across: f32,
+    labelled: bool,
     file: &str,
 ) -> Result<(f32, Shown), String> {
-    let (map, shown) = draw(world, origin, across)?;
-    let (pixels, step) = super::gridded::grid(&map, origin, across);
+    let (map, mut shown, ids) = draw(world, origin, across)?;
+    let (mut pixels, step) = super::gridded::grid(&map, origin, across);
+    if labelled {
+        shown.labelled = label(&mut pixels, &ids);
+    }
     super::gridded::save(&pixels, std::path::Path::new(file))?;
     Ok((step, shown))
 }
@@ -123,12 +134,13 @@ pub(super) fn map_size(world: &World) -> f32 {
 }
 
 /// Draws the schematic of the square `across` metres wide from `origin`,
-/// its bottom left, as the picture's map: RGBA pixels [`SIDE`] each way.
+/// its bottom left, as the picture's map: RGBA pixels [`SIDE`] each way,
+/// with where on it each regiment and building drawn would carry its id.
 pub(super) fn draw(
     world: &mut World,
     origin: [f32; 2],
     across: f32,
-) -> Result<(Vec<u8>, Shown), String> {
+) -> Result<(Vec<u8>, Shown, Vec<Labelled>), String> {
     let view = crate::minimap::camera_view(world);
     let world = &*world;
     let minimap = world
@@ -210,7 +222,70 @@ pub(super) fn draw(
         true => brightness(tgsim::Seen::Explored),
         false => 1.0,
     };
-    Ok((pixels, Shown { key, fogged, drawn }))
+    let ids = ids(&marks, &drawn, origin, across);
+    let shown = Shown {
+        key,
+        fogged,
+        drawn,
+        labelled: Vec::new(),
+    };
+    Ok((pixels, shown, ids))
+}
+
+/// Where each regiment and building drawn would carry its id, in pixels
+/// from the map's top left: a regiment's at the middle of its units in
+/// sight, a building's at its own. Regiments come first, being what's
+/// ordered about.
+fn ids(marks: &[Mark], drawn: &[u32], origin: [f32; 2], across: f32) -> Vec<Labelled> {
+    let scale = SIDE as f32 / across;
+    let mut ids: Vec<(u32, Vec2, bool)> = Vec::new();
+    let mut counts: Vec<f32> = Vec::new();
+    for mark in marks.iter().filter(|m| drawn.contains(&m.id)) {
+        if mark.form == Form::Marker {
+            continue;
+        }
+        let at = Vec2::from(mark.at);
+        match ids.iter().position(|&(id, ..)| id == mark.id) {
+            Some(i) => {
+                ids[i].1 += at;
+                counts[i] += 1.0;
+            }
+            None => {
+                ids.push((mark.id, at, mark.unit));
+                counts.push(1.0);
+            }
+        }
+    }
+    let mut ids: Vec<_> = (ids.into_iter().zip(counts))
+        .map(|((id, sum, unit), n)| {
+            let p = (sum / n - Vec2::from(origin)) * scale;
+            (id, Vec2::new(p.x, SIDE as f32 - p.y), unit)
+        })
+        .collect();
+    ids.sort_by_key(|&(.., unit)| !unit);
+    ids.into_iter().map(|(id, at, _)| (id, at)).collect()
+}
+
+/// Writes each id in a dark box just above where it's of, leaving out any
+/// that would cover one already written or fall off the picture, answering
+/// with those written.
+fn label(pixels: &mut [u8], ids: &[Labelled]) -> Vec<u32> {
+    let mut boxes: Vec<[i32; 4]> = Vec::new();
+    let mut labelled = Vec::new();
+    for &(id, at) in ids {
+        let text = id.to_string();
+        let [w, h] = super::gridded::label_size(&text);
+        let (x, y) = (at.x as i32 - w / 2, at.y as i32 - h - 4);
+        let fits = x >= 0 && y >= 0 && x + w <= SIDE as i32 && y + h <= SIDE as i32;
+        let clear = |b: &[i32; 4]| x >= b[2] || b[0] >= x + w || y >= b[3] || b[1] >= y + h;
+        if !fits || !boxes.iter().all(clear) {
+            continue;
+        }
+        super::gridded::label(pixels, x as usize, y as usize, &text);
+        boxes.push([x, y, x + w, y + h]);
+        labelled.push(id);
+    }
+    labelled
 }
 
 /// Draws lines two pixels thick between pairs of points over the
@@ -595,5 +670,45 @@ mod tests {
     fn buildings_seen_long_ago_are_paler() {
         assert_eq!(pale([0, 0, 255]), [127, 127, 255]);
         assert_eq!(hex([255, 16, 0]), "#ff1000");
+    }
+
+    #[test]
+    fn a_regiment_s_id_sits_above_its_units_and_comes_first() {
+        let unit = |at| Mark {
+            unit: true,
+            ..mark(7, at, Form::Dot(0.0), [1; 3])
+        };
+        let marks = [
+            mark(
+                3,
+                [100.0, 400.0],
+                Form::Footprint(Shape::Point, [0.0, 1.0]),
+                [2; 3],
+            ),
+            mark(9, [10.0, 10.0], Form::Marker, [2; 3]),
+            unit([200.0, 100.0]),
+            unit([220.0, 120.0]),
+        ];
+        let ids = ids(&marks, &[3, 7, 9], [0.0, 0.0], 512.0);
+        assert_eq!(
+            ids,
+            [(7, Vec2::new(210.0, 402.0)), (3, Vec2::new(100.0, 112.0))]
+        );
+    }
+
+    #[test]
+    fn an_id_that_would_cover_another_is_left_out() {
+        let side = 36 + SIDE;
+        let mut pixels = vec![255; side * side * 4];
+        let ids = [
+            (1, Vec2::new(100.0, 100.0)),
+            (2, Vec2::new(104.0, 104.0)),
+            (3, Vec2::new(300.0, 100.0)),
+            (4, Vec2::new(2.0, 2.0)),
+        ];
+        assert_eq!(label(&mut pixels, &ids), [1, 3]);
+        // A dark box just above the first, with the digit in white.
+        assert_eq!(super::super::gridded::at(&pixels, 95, 82)[..3], [0; 3]);
+        assert_eq!(super::super::gridded::at(&pixels, 100, 84)[..3], [255; 3]);
     }
 }

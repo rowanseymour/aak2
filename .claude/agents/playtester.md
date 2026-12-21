@@ -35,7 +35,9 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
   map, to find your way (what can be crossed, the fog, your supply), and the `overhead`, what's
   around where the camera looks, to see what's there. Ground is darker where it's out of sight
   and black where never seen. Go by each one's `key`, which says what each colour is, and
-  `drawn`, the ids of what it shows; read nothing else with them. Take places to give orders
+  `drawn`, the ids of what it shows; read nothing else with them. The `overhead` writes
+  each regiment's and building's id beside it where there's room, those listed in
+  `labelled`, to tell which is which; check one against `look` before ordering it. Take places to give orders
   from the grid or the things listed, never from guessing at pixels, and `screenshot` to see
   what a player sees.
 - Give each turn a `why`, for the run's log.

@@ -128,6 +128,25 @@ fn write(pixels: &mut [u8], side: usize, x: usize, y: usize, number: &str) {
     }
 }
 
+/// How big [`label`] draws `text`, in pixels across and down.
+pub(super) fn label_size(text: &str) -> [i32; 2] {
+    [text.len() as i32 * 8 + 2, 14]
+}
+
+/// Writes `text` in a dark box whose top left is `x`, `y` on the map, in
+/// pixels from its top left.
+pub(super) fn label(pixels: &mut [u8], x: usize, y: usize, text: &str) {
+    let side = MARGIN + SIDE;
+    let [w, h] = label_size(text);
+    for row in 0..h as usize {
+        for col in 0..w as usize {
+            let i = ((MARGIN + y + row) * side + MARGIN + x + col) * 4;
+            pixels[i..i + 3].copy_from_slice(&[0; 3]);
+        }
+    }
+    write(pixels, side, MARGIN + x + 2, MARGIN + y + 2, text);
+}
+
 /// Saves the minimap as the player sees it as a gridded picture, answering
 /// with its grid's step.
 pub(super) fn save_minimap(
