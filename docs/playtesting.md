@@ -1,6 +1,6 @@
 # Playtesting with a model
 
-A plan for a model to playtest a map as a person would: reading what the screen tells them,
+How a model playtests a map as a person would: reading what the screen tells them,
 deciding, and pressing buttons and clicking the map, with nothing done through verbs a player
 doesn't have. The point is to test the game, not the model, so the model is told whatever helps
 it play. It's for both games, on any map, under either interface, and builds on
@@ -131,15 +131,9 @@ never needs a look of its own and each reply stands on its own. For example, cut
 ### Who talks to it
 
 A model plays through the game's own tools, over HTTP (section 3). A script plays through
-`tools/play.py`, a thin client of the game's MCP, as a Python module and as lines of JSON on
-stdin and stdout. Neither has orders of its own, so a new order in the game reaches both
-with no change to either.
-
-`tools/play.py` starts a map with no window, plays it turn by turn until the
-match ends, then quits and says how it ended: when the match is over, when the game time set
-for the map runs out, on a crash, or once a unit is stuck, which it tells from what the game
-shows alone unless the game takes cheats. A run that doesn't end with the player winning leaves
-a screenshot, a save and the game's log.
+[`tools/play.py`](driving.md#playing-a-map-from-a-script), a thin client of the game's MCP.
+Neither has orders of its own, so a new order in the game reaches both with no change to
+either.
 
 ## 2. What the game gives it
 
@@ -258,7 +252,7 @@ turn → reply → model → turn → …
   from the playtester's answer.
 - **Time**: to start with, the match is paused while the model thinks, and each turn plays it
   on until something needs the model. Pausing is a crutch, and the aim
-  is to drop it and play in real time, as a person does (a later step).
+  is to drop it and play in real time, as a person does.
 - **Context**: each reply is whole rather than what's changed, so none depends on one the
   session has compacted away. Cutting what it costs can come later.
 - **Limits**: the playtester gives up after so many turns or so much game time, as its
@@ -296,9 +290,10 @@ it. The run's folder has:
 - `summary.md`: the judge's verdict on the objectives, the findings and how the playtester
   played.
 - `perf.jsonl`: how long each frame and tick took, which the game's `--perf` keeps.
-- `turns/`: the game's `--mcp-turns` folder, with `turns.jsonl`, a line per turn with what the
-  model asked, its `why` among it, and what came back, and each turn's screenshot and plans.
-- `answer.json`: the playtester's answer.
+- `turns/`: each turn as the game's `--mcp-turns` keeps it, which
+  [its MCP module](../crates/tgclient/src/drive/mcp.rs) describes.
+- `run.json`, how `start` started it, and `answer.json`, the playtester's answer, which
+  `finish` reads.
 - Screenshots: the end's, and the debriefing a match that's over goes on to, which shows how
   its objectives came out. The report shows the turns' screenshots of the start, once it's
   faded in, of each finding and of whatever the model picked.
@@ -307,46 +302,16 @@ it. The run's folder has:
 
 `python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
-## Steps
+## Next
 
-Each step is one pull request, in this order. The first five are useful without a model.
-
-1. **Replace `tools/play.py`**: it plays a map until the mission ends and takes requests, as a
-   Python module and as JSON lines. It starts with what needs no new names: `select`, `move`
-   (by right click), `click`, `press`, `wait` and `look` from the verbs there are. Playthrough
-   files, `tools/playthroughs/` and the recorder go, with what `docs/driving.md` and the README
-   say of them.
-2. **Name the action grid's buttons** by what fills them, in `actions`, for both HUDs, with
-   why each dimmed one is dimmed. Then `recruit`, `build`, `research`, `attack` and `order`.
-3. **Name the other numbered buttons**: the object display's slots and queue, special
-   operations and missions. Then the test that both HUDs list the same names.
-4. **Add the `look` verb**, with *said* (subtitles, messages and objective changes).
-5. **Serve the driving interface**, and move `tools/play.py` onto it, so it parses no console
-   text.
-6. **Add the model**: the MCP server and `/playtest` skill, tooltips in `look`, the notes,
-   `report`, the run's report and its log. The first targets are AA's tutorials.
-7. **Play a turn in one call**: `turn`, and the orders in the game, each also a tool of its
-   own. The playtest server passes the game's tools on as they are, keeping only the run's
-   own, and `tools/play.py` becomes a thin client for scripts; both drop their own orders,
-   and the playtester's tools go down to the few above.
-8. **Play on until something needs the player**, checked in the game each tick, with what
-   stopped it in the reply, rather than waits a client polls.
-9. **Reply whole**, as JSON, with all the screen shows each turn, and `turn` with no time to
-   play as the playtester's look.
-10. **Pictures each turn**: the game saves plans of the whole map and of what's
-   around the camera, both north up under a grid in metres, into the run, and the reply names
-   the files, so a model reads one only when it needs to find its way or see what's there.
-11. **Play by what's to be done**: a turn's orders go to things in the words `look` lists for
-   each, beside special operations, panels, the camera and scenes, and the reply leaves out
-   the buttons.
-12. **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
-   interfaces.
-13. **Play in real time**, without pausing: the model leaves orders running and turns it can
-   come back to, and takes the ones that can't wait quickly.
-14. **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
-   where finer control of the context and cost pays for it.
-15. **K2**, once its own screens (designing companies, building) have names. Most of this comes
-   for free, since names come from the data.
+- **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
+  interfaces.
+- **Play in real time**, without pausing: the model leaves orders running and turns it can
+  come back to, and takes the ones that can't wait quickly.
+- **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
+  where finer control of the context and cost pays for it.
+- **K2**, once its own screens (designing companies, building) have names. Most of this comes
+  for free, since names come from the data.
 
 Once a model can play a map through, the same runs can do more, such as watching how fast the
 game runs with `--perf`, or playing a run's requests again to see whether a change alters how it
