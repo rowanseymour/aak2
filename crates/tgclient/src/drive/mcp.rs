@@ -1,6 +1,6 @@
-//! The game's [MCP](super::server) tools: `turn`, which gives orders, plays on
-//! and looks in one, and one for each [request](super::requests) and each
-//! [order](super::turn), taking its fields. A result's structured content
+//! The game's [MCP](super::server) tools: `turn`, which gives
+//! [orders](super::turn), plays on and looks in one, and one for each
+//! [request](super::requests), taking its fields. A result's structured content
 //! is the answer, as `ok` or, refused, `refused`, with `heard`: what the
 //! screen has said since the call before. The same comes as JSON text for
 //! a client that reads only that, and a screenshot as a picture too.
@@ -24,14 +24,15 @@ use super::look;
 use super::remote::{Asked, Client};
 use super::requests::{Request, answer_schema, data};
 use super::server::{Tools, schema, variants};
-use super::turn::{Asks, Order, Player, Turn};
+use super::turn::{Asks, Player, Turn};
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
     play: it gives orders to your things in the words `look` lists for each, and calls in \
     special operations and opens panels, then plays the match on until something needs you, \
     and says what the screen shows then. `look` says what the screen shows, with the ids of \
-    what can be clicked. The other tools are single orders and the presses, clicks and keys \
-    they're made of, for testing the interface itself. Each result also says what the screen has said since the call before. Cheats are \
+    what can be clicked. The other tools are the presses, clicks and keys orders are made \
+    of, for testing the interface itself and getting through the menus, and the match's time \
+    and pictures. Each result also says what the screen has said since the call before. Cheats are \
     refused unless the game runs with --dev.";
 
 const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in turn, each \
@@ -46,8 +47,6 @@ const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in 
 pub(crate) struct Game {
     name: String,
     tools: Vec<Tool>,
-    /// The requests' names, which are tools of their own.
-    requests: Vec<String>,
     asking: Sender<Asked>,
     heard: Mutex<Receiver<Value>>,
     /// Screenshots taken to no file of the client's, numbering the files
@@ -95,7 +94,6 @@ impl Game {
         Ok(Arc::new(Game {
             name: name.to_string(),
             tools: tools(),
-            requests: requests(),
             asking: client.asking,
             heard: Mutex::new(client.heard),
             shots: AtomicU32::new(0),
@@ -186,22 +184,6 @@ impl Game {
         }
         Value::Object(pictures)
     }
-
-    /// Gives one order, as a turn would without playing on.
-    fn order(&self, order: Order) -> CallToolResult {
-        let given = Player { game: self }.give(&order);
-        let heard = self.heard();
-        match given {
-            Ok(ok) => {
-                let structured = json!({"ok": ok, "heard": heard});
-                let mut called =
-                    CallToolResult::success(vec![ContentBlock::text(structured.to_string())]);
-                called.structured_content = Some(structured);
-                called
-            }
-            Err(refused) => refused_with(refused, heard),
-        }
-    }
 }
 
 fn refused_with(refused: Value, heard: Vec<Value>) -> CallToolResult {
@@ -232,13 +214,6 @@ impl Game {
     }
 }
 
-/// The names of the requests, which an order of the same name, such as
-/// `press`, doesn't take as a tool of its own.
-fn requests() -> Vec<String> {
-    let requests = variants::<Request>("request").into_iter();
-    requests.map(|t| t.name.to_string()).collect()
-}
-
 pub(crate) fn tools() -> Vec<Tool> {
     let heard = Value::Object(schema::<Vec<look::Heard>>());
     let refused = json!({
@@ -263,11 +238,8 @@ pub(crate) fn tools() -> Vec<Tool> {
             tool.with_raw_output_schema(Arc::new(output))
         })
         .collect::<Vec<_>>();
-    let names = requests();
-    let orders = variants::<Order>("order").into_iter();
-    let orders = orders.filter(|t| !names.iter().any(|r| *r == t.name));
     let turn = Tool::new("turn", TURN, schema::<Turn>());
-    [vec![turn], orders.collect(), tools].concat()
+    [vec![turn], tools].concat()
 }
 
 impl Tools for Game {
@@ -286,16 +258,6 @@ impl Tools for Game {
     fn call(&self, tool: &str, mut arguments: JsonObject) -> CallToolResult {
         if tool == "turn" {
             return self.turn(arguments);
-        }
-        if !self.requests.iter().any(|r| r == tool) {
-            arguments.insert("order".into(), tool.into());
-            return match serde_json::from_value::<Order>(Value::Object(arguments)) {
-                Ok(order) => self.order(order),
-                Err(e) => refused_with(
-                    json!({"error": "bad_request", "why": e.to_string()}),
-                    self.heard(),
-                ),
-            };
         }
         let shot = tool == "screenshot";
         let kept = arguments
@@ -394,9 +356,20 @@ mod tests {
     fn every_request_is_a_tool_answering_with_its_reply() {
         let tools = tools();
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+        // Orders are given in a turn's `orders`.
+        for order in [
+            "select",
+            "move",
+            "order",
+            "recruit",
+            "build",
+            "research",
+            "formation",
+        ] {
+            assert!(!names.contains(&order), "{order}: {names:?}");
+        }
         for name in [
             "turn",
-            "move",
             "press",
             "click",
             "look",

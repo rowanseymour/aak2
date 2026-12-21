@@ -84,8 +84,8 @@ interface. An order never waits for what takes a while to come about: a buy that
 money is refused at once, saying by how much, and a recruit is done once it's paid for. A later
 reply says when it's out, with its id.
 
-The game also serves each order, and each of its requests, such as `press` and `click`, as a
-tool of its own, for scripts that test the interface itself.
+Orders are only given in a turn. The requests they're made of, such as `press` and `click`,
+are tools of their own, for scripts that test the interface itself or get through the menus.
 
 ### Playing on
 

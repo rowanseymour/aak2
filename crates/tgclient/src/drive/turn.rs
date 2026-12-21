@@ -91,9 +91,8 @@ impl std::fmt::Display for Place {
     }
 }
 
-/// An order, by what it's named in its `order`.
-#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "order", rename_all = "snake_case", deny_unknown_fields)]
+/// An order, as a turn's [`Command`] gives it.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Order {
     /// Clicks the first thing and shift-clicks the rest, answering with the
     /// ids selected.
@@ -106,11 +105,9 @@ pub(super) enum Order {
     /// for a button that waits for one. Answers once the order shows: with
     /// a target, once they're moving; without, once they've stopped,
     /// started or gone, or the action buttons have changed.
-    #[serde(rename = "order")]
     Action {
         action: String,
         things: Vec<Thing>,
-        #[serde(default)]
         target: Option<Place>,
     },
     /// Has a building recruit a template from its menu, or deliver one to a
@@ -119,7 +116,6 @@ pub(super) enum Order {
     Recruit {
         template: String,
         building: Thing,
-        #[serde(default)]
         at: Option<Place>,
     },
     /// Has a builder put up a template at a place, answering with the
