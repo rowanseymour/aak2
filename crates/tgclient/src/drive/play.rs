@@ -449,8 +449,8 @@ pub(crate) fn act(world: &mut World, action: Action) -> Result<(), String> {
     })
 }
 
-/// Plays the game on at once for `seconds` of game time, however far the
-/// match's speed has each step go, answering with the game time reached.
+/// Plays the game on at once for `seconds` of game time, answering
+/// with the game time reached.
 pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     if !(0.0..=super::wake::MOST).contains(&seconds) {
         return Err(format!("takes 0 to {} seconds", super::wake::MOST));

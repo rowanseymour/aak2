@@ -1039,34 +1039,31 @@ pub(crate) mod tests {
 
     #[test]
     fn engineers_never_step_onto_the_site_they_raise() {
-        for speed in [1.0, 4.0, 16.0] {
-            let mut w = raising_world(0.0, 0.0);
-            w.speed = speed;
-            for u in &mut w.units {
-                u.shape = Some(tgdata::Shape::Circle { radius: 0.35 });
-            }
-            // An AA bunker's shapes.
-            let site = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();
-            let (body, soft) = (
-                tgdata::Shape::Circle { radius: 2.0 },
-                tgdata::Shape::Circle { radius: 2.1 },
-            );
-            (site.fighter.soft, site.fighter.target) = (soft, soft);
-            let o = site.obstacle.as_mut().unwrap();
-            (o.shape, o.soft) = (body, soft);
-            w.apply(1, build([10.0, 20.0])).unwrap();
-            for _ in 0..(60.0 / w.step()) as usize {
-                w.tick();
-                let s = w.stranded();
-                assert!(
-                    s.is_empty(),
-                    "speed {speed} t {} {s:?} at {:?}",
-                    w.time,
-                    w.units[0].position
-                );
-            }
-            assert!(!w.buildings.is_empty());
+        let mut w = raising_world(0.0, 0.0);
+        for u in &mut w.units {
+            u.shape = Some(tgdata::Shape::Circle { radius: 0.35 });
         }
+        // An AA bunker's shapes.
+        let site = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();
+        let (body, soft) = (
+            tgdata::Shape::Circle { radius: 2.0 },
+            tgdata::Shape::Circle { radius: 2.1 },
+        );
+        (site.fighter.soft, site.fighter.target) = (soft, soft);
+        let o = site.obstacle.as_mut().unwrap();
+        (o.shape, o.soft) = (body, soft);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        for _ in 0..(60.0 / w.step()) as usize {
+            w.tick();
+            let s = w.stranded();
+            assert!(
+                s.is_empty(),
+                "t {} {s:?} at {:?}",
+                w.time,
+                w.units[0].position
+            );
+        }
+        assert!(!w.buildings.is_empty());
     }
 
     #[test]

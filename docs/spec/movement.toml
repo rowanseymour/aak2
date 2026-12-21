@@ -37,7 +37,7 @@ text = '''For each leg the unit has a heading to hold (the leg's) and an aim poi
 id = "step-order"
 tags = ["code"]
 text = '''
-Each simulation step, in this order:
+Each simulation step (always the same length, stock a sixteenth of a second of game time, however fast the game runs: [simulation-ticks](multiplayer.toml#simulation-ticks)), in this order:
 1. It turns toward the leg's heading by its turn rate times the step length, the shorter way round. If that is enough to reach the heading it takes the heading exactly.
 2. Its speed changes (see [Speed](#speed)).
 3. It moves speed times the step length along the way it now faces, never sideways or backwards. If that move is blocked ([Bumping into things](#bumping-into-things)) it doesn't move, but the turn in 1 stands: a unit blocked while turning goes on turning where it stands, a step's worth at each blocked step, for as long as it keeps trying the leg.
@@ -661,7 +661,7 @@ under = "Driving a leg"
 id = "step-tested"
 tags = ["code", "data"]
 text = '''
-Before each step's move (the third part of [step-order](#step-order)), the unit's blocking shape is tested where the move would put it, by the [room to stand](objects.toml#room-to-stand) test:
+Before each step's move (the third part of [step-order](#step-order)), the unit's blocking shape is tested where the whole move would put it, and nowhere along the way, by the [room to stand](objects.toml#room-to-stand) test:
 - every tile the shape would overlap must be open to it (land, or water for a `water_based` unit), overlap meaning any shared area, however small;
 - no other `blocking` thing's blocking shape may overlap it: buildings and scenery by their real shapes (not the tiles they block), and other units too.
 
@@ -738,7 +738,7 @@ What follows, for a unit driving at the side of a `SQUARE` or `RECT` building in
 2. It goes round, by the option along the side towards its nearer end (the other, through the building, is far longer). Its sidestep point is off that end's corner or, when that would be behind it (it stands touching the side or all but), straight along the side past the end ([going-round](#going-round)); the building being left out, the lines to either are clear. A unit stopped further off than its soft shape overhangs its blocking shape takes the option straight at the side instead, a step long, whose sidestep point is off a corner too.
 3. It turns at once and drives for that point. With shapes like AA's land units ([soft-wider-than-blocking](#soft-wider-than-blocking)) the side doesn't block it on the way. It looks again 0.3 to 0.6 s later ([look-interval](#look-interval)).
 4. At that look the nearest point of the outline has moved along the side with it. So its route is dropped, temporary points and all, and with no route it is judged for arrival ([arrival-by-outline](#arrival-by-outline)). Its soft shape being bigger than its blocking shape, a unit stopped by the side is normally within 0.1 already, so it has arrived and stands idle. A truck watched against a town block did just this ([own-destination-watched](#own-destination-watched)).
-5. If it isn't (a long step left it more than its soft shape's overhang plus 0.1 short), it plans, straight at the new nearest point, is blocked again and goes round again, until a look finds it within 0.1.
+5. If it isn't (its step is long enough to have left it more than its soft shape's overhang plus 0.1 short), it plans, straight at the new nearest point, is blocked again and goes round again, until a look finds it within 0.1.
 
 So it slides along the side it met for about half a second and stops. It doesn't work its way round the building and doesn't give the move up: each change of aim starts its count of plans again ([plan-limit](#plan-limit)).
 
@@ -797,14 +797,14 @@ A regiment counts as moving only while it is carrying out a move: from a move or
 id = "unit-in-the-way"
 tags = ["code"]
 text = '''
-What a unit does about another unit in its way depends on whether that unit is moving: driving, or a member of a moving regiment that isn't yet in its place.
+What a unit does about another unit in its way depends on whether that unit is moving, which means driving somewhere itself, whatever its regiment is doing. One held up by a blocked step is still driving; one that has stopped to wait and look again isn't.
 - Not moving: the unit goes round it as round a building ([going-round](#going-round)), by its blocking shape.
 - Moving, with a facing less than 90° from the blocked unit's (both heading the same general way):
   - if the strip the blocked unit would cover reaching it (as wide as its blocking shape, as long as the distance between them) doesn't overlap the strip the other covers ahead of itself over the same distance, the blocked unit carries on;
   - else, if the other's speed times the cosine of the angle between their facings is at least the blocked unit's own speed, it carries on, following;
   - else, if the other is slower by no more than 0.25, it stops and looks again 0.3 s later when it is within one step's travel of the other, and otherwise carries on;
   - else (slower by more than 0.25) as for a unit heading across, below.
-- Moving, with a facing 90° or more from the blocked unit's (crossing or heading towards it): if their soft shapes are within 1.0 of each other ([gap](objects.toml#gap-between-two-shapes)), the blocked unit works out a [short-range route](#short-range-route); otherwise it carries on.
+- Moving, with a facing 90° or more from the blocked unit's (crossing or heading towards it): if their soft shapes are within 1.0 of each other ([gap](objects.toml#gap-between-two-shapes)), the blocked unit works out a [short-range route](#short-range-route); otherwise it carries on. The 1.0 is fixed, with no allowance for speed. Steps being short, two units that walk into each other are well within it: two soldiers that block each other (blocking circles 0.35, soft 0.5), going 2 a second straight at each other, are stopped with their centres less than 0.83 apart, their soft shapes overlapping, so the first one blocked works out a route at once (or stops for 1 s, if it made one in the last 2 s).
 
 Carrying on means driving on towards its route point as before. While still blocked, it stays where it is and tries again each step, so it waits a step at a time behind the other.
 

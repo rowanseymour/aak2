@@ -311,7 +311,6 @@ fn put_away(world: &mut World) {
     let mut time = world.resource_mut::<Time<Virtual>>();
     time.unpause();
     time.set_relative_speed(1.0);
-    (world.resource_mut::<Time<Fixed>>()).set_timestep_seconds(tgsim::TICK.into());
 }
 
 /// The objectives the debriefing lists: not those taken away, which the

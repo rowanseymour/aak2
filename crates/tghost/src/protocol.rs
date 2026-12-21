@@ -17,7 +17,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 48;
+pub const PROTOCOL: u32 = 49;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as

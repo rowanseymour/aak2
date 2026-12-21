@@ -368,7 +368,6 @@ impl Schedule {
     /// orders refused.
     pub fn step(&mut self, world: &mut World) -> Vec<(u32, Refused)> {
         let refused = self.carry_out(world);
-        world.speed = self.speed;
         world.tick();
         self.follow_film(world);
         self.record.steps = world.steps;
@@ -482,17 +481,51 @@ mod tests {
         assert_eq!((again.steps, again.hash()), (w.steps, w.hash()));
     }
 
+    /// [multiplayer#simulation-ticks]: speed changes how often steps are
+    /// played, not how long one is.
+    ///
+    /// [multiplayer#simulation-ticks]: ../../../docs/spec/multiplayer.toml
     #[test]
-    fn each_step_moves_game_time_on_by_the_speed_and_replays_so() {
+    fn each_step_is_as_long_at_any_speed() {
         let (mut w, mut s) = (fresh(), Schedule::default());
-        steps(&mut s, &mut w, 16);
-        assert_eq!(w.time, 1.0);
-        s.act(Action::Speed(4.0));
-        steps(&mut s, &mut w, 16);
-        assert_eq!((w.steps, w.time), (32, 5.0));
-        let mut again = fresh();
-        assert_eq!(s.record().replay(&mut again), Ok(()));
-        assert_eq!((again.time, again.hash()), (w.time, w.hash()));
+        for (i, speed) in [1.0, 4.0, 16.0, 0.25].into_iter().enumerate() {
+            s.act(Action::Speed(speed));
+            steps(&mut s, &mut w, 16);
+            assert_eq!((s.speed(), w.time), (speed, 1.0 + i as f32));
+        }
+    }
+
+    /// [movement#unit-in-the-way]: walking straight at each other, they
+    /// come near enough to go round before they block each other. In steps
+    /// a second long each one's would end on the other, too far off to.
+    ///
+    /// [movement#unit-in-the-way]: ../../../docs/spec/movement.toml
+    #[test]
+    fn soldiers_swap_places_however_fast_the_match_is_played() {
+        let places = [[12.04, 12.04], [11.8, 14.69]];
+        for speed in [1.0, 4.0, 16.0] {
+            let men: Vec<_> = (places.iter().enumerate())
+                .map(|(i, &at)| {
+                    let mut m = member(10 + i as u32, at, 2.0);
+                    m.shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+                    organization(1 + i as u32, "man", 7, m)
+                })
+                .collect();
+            let land = tgmap::Pathing::uniform(20, tgmap::Domain::Land);
+            let mut w = World::from_organizations(crate::Sides::default(), land, &men);
+            let mut s = Schedule::default();
+            s.act(Action::Speed(speed));
+            // Both under way, so neither is one standing to go round.
+            w.units[0].take(vec![places[1]], false);
+            w.units[1].take(vec![places[0]], false);
+            while w.time < 10.0 {
+                s.step(&mut w);
+            }
+            for (u, to) in [(0, places[1]), (1, places[0])] {
+                let at = w.units[u].position;
+                assert!(crate::within(at, to, 0.5), "speed {speed}: {u} at {at:?}");
+            }
+        }
     }
 
     #[test]

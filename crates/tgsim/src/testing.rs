@@ -124,7 +124,7 @@ pub(crate) fn order(w: &mut World, player: u32, command: crate::Command) {
     w.plan_pending();
 }
 
-/// The steps of normal length in `seconds`.
+/// The steps in `seconds`.
 pub(crate) fn steps_in(seconds: f32) -> usize {
     (seconds / TICK).round() as usize
 }

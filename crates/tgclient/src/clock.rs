@@ -133,13 +133,12 @@ pub fn disable_buttons(
 }
 
 /// Runs the game's clock as the match has been told to play: held while
-/// it's paused, and at its speed, with a step of the match's still falling
-/// every [`tgsim::TICK`] of real time as each moves game time on further.
-/// The loading screen holds the clock itself until the match is started.
+/// it's paused, and at its speed, its steps coming the more often the
+/// faster it is. The loading screen holds the clock itself until the match
+/// is started.
 pub(crate) fn keep_time(
     orders: Res<Orders>,
     mut time: ResMut<Time<Virtual>>,
-    mut fixed: ResMut<Time<Fixed>>,
     loading: Query<(), With<LoadingScreen>>,
 ) {
     if !loading.is_empty() {
@@ -153,7 +152,6 @@ pub(crate) fn keep_time(
     let speed = orders.speed();
     if time.relative_speed() != speed {
         time.set_relative_speed(speed);
-        fixed.set_timestep_seconds(f64::from(tgsim::TICK * speed));
     }
 }
 
@@ -178,7 +176,7 @@ mod tests {
         let clock = |app: &App| {
             let time = app.world().resource::<Time<Virtual>>();
             let step = app.world().resource::<Time<Fixed>>().timestep();
-            assert_eq!(step.as_secs_f32(), tgsim::TICK * time.relative_speed());
+            assert_eq!(step.as_secs_f32(), tgsim::TICK);
             (time.is_paused(), time.relative_speed())
         };
         app.update();

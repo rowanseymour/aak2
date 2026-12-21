@@ -27,8 +27,19 @@ text = '''The host plays each step as it issues it, so the host is always the fu
 
 [[topic.rule]]
 id = "step-game-time"
+tags = ["code"]
+text = '''Each step lets game time run on by 2^`GameSpeed` sixteenths of a second: one sixteenth at normal speed, four at 400%, a whole second at 1600%. The world doesn't take that in one go ([simulation-ticks](#simulation-ticks)). While paused, or frozen for loading or saving, steps still pass but game time stands still.'''
+
+[[topic.rule]]
+id = "simulation-ticks"
 tags = ["code", "data"]
-text = '''Each step moves game time on by 2^`GameSpeed` / `GameTicksPerGameSecond` (stock 16) seconds: one sixteenth of a second at normal speed, four sixteenths at 400%. While paused, or frozen for loading or saving, steps still pass but game time stands still.'''
+text = '''
+The world moves on in simulation ticks (other specs also call them simulation steps, or just steps) of exactly 1 / `GameTicksPerGameSecond` (stock 16) of a second of game time each, at every game speed. Speed changes only how many are played, never how long one is:
+- Each is played when its moment comes, spread evenly over real time: 16 a second at 100%, 64 at 400%, 256 at 1600% (a skipped cutscene, a film at its fastest), 4 at 25%.
+- Everything in the world runs off these ticks, as at normal speed: driving and its tests for what's in the way, units' own decisions, firing, triggers. So speed by itself changes nothing in how things move and fight, and a wait given in seconds of game time takes the same number of ticks.
+- Orders come at the pace of the steps above, and computer players think in real time ([computer-player-real-time](#computer-player-real-time)), so these do fall differently at another speed: a step's orders are applied before the ticks its game time covers, so at 400% they can take effect only at every fourth tick, and at 25% a tick comes only every fourth step.
+- A machine too slow to play them all on time falls behind; it never plays a longer tick to catch up.
+'''
 
 [[topic.rule]]
 id = "order-sender-check"

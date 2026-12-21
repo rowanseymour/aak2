@@ -277,9 +277,7 @@ fn host(
             // The steps a hold put off aren't made up for.
             (began, due) = (Instant::now(), Duration::ZERO);
         }
-        // Steps come at the same rate whatever the speed, each moving game
-        // time on further.
-        due += Duration::from_secs_f32(TICK);
+        due += Duration::from_secs_f32(TICK / host.schedule().speed());
         std::thread::sleep(due.saturating_sub(began.elapsed()));
     }
     // Its links go before what carries them, which sees that what they
@@ -341,7 +339,7 @@ fn run(dir: &str, asked: Asked, perf: &mut Perf) -> Result<(World, u64), String>
         Asked::Replay(path) => {
             let film = Film::read(Path::new(&path))?;
             let steps = film.record.steps;
-            if steps > (LONGEST / (TICK * tgsim::SPEEDS.start())) as u64 {
+            if steps > (LONGEST / TICK) as u64 {
                 return Err(format!("{path}: {steps} steps is too long a film"));
             }
             let mut world = tghost::start(&game, &film.setup, |_| {}, || {})?.world;
@@ -489,7 +487,7 @@ fn join(
         // Played at the game's own speed, as a host plays it.
         let events = match began.elapsed() >= due {
             true => {
-                due += Duration::from_secs_f32(TICK);
+                due += Duration::from_secs_f32(TICK / hosting.schedule().speed());
                 hosting.turn()
             }
             false => hosting.relay(),
@@ -516,7 +514,8 @@ fn join(
             eprintln!("done hosting the match");
             return Ok((world, welcome.setup.seed));
         }
-        std::thread::sleep(IDLE);
+        // No longer than till the next step, which a fast match has sooner.
+        std::thread::sleep(due.saturating_sub(began.elapsed()).min(IDLE));
     }
     match client.ended() {
         true => eprintln!("the host ended the match"),
