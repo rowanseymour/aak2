@@ -78,7 +78,7 @@ pub(super) fn take(
     let [x, y] = map_point(focus);
     let origin = [x - across / 2.0, y - across / 2.0];
     if style == Style::Schematic {
-        let (step, shown) = super::schematic::save(world, origin, across, file)?;
+        let (step, shown) = super::schematic::save(world, origin, across, true, file)?;
         return Ok(Taking {
             from: origin,
             across,

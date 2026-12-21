@@ -456,7 +456,7 @@ fn minimap(world: &mut World, file: &str, style: overhead::Style) -> Result<Mini
     let (step, shown) = match style {
         overhead::Style::Schematic => {
             let size = super::schematic::map_size(world);
-            let (step, shown) = super::schematic::save(world, [0.0, 0.0], size, file)?;
+            let (step, shown) = super::schematic::save(world, [0.0, 0.0], size, false, file)?;
             (step, Some(shown))
         }
         overhead::Style::Rendered => (
