@@ -75,13 +75,10 @@ pub(super) enum Request {
         #[serde(default)]
         pitch: Option<f32>,
     },
-    /// What the screen shows; with `hidden`, a cheat, also what the fog
-    /// hides.
+    /// What the screen shows.
     Look {
-        #[serde(default)]
-        hidden: bool,
         /// Leaves out what each of the player's things can be ordered to
-        /// do, for a client only checking how things stand.
+        /// do, for an order only checking how things stand.
         #[serde(default)]
         brief: bool,
     },
@@ -110,8 +107,6 @@ pub(super) enum Request {
         #[serde(default)]
         until: Option<String>,
     },
-    /// Whether the match is over, and how it's come out.
-    Outcome {},
     /// How far the match has played and its hash, as a
     /// [`play::Recorded`]; given a file, also keeps the match so far there
     /// as a film.
@@ -252,7 +247,6 @@ impl Request {
     /// Its name, if it's a cheat.
     fn cheat(&self) -> Option<&'static str> {
         Some(match self {
-            Request::Look { hidden: true, .. } => "look",
             Request::Create { .. } => "create",
             Request::Objects {} => "objects",
             Request::Stuck {} => "stuck",
@@ -329,9 +323,7 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
         Request::Key { key } => interface::key(world, &key)?,
         Request::SkipScene {} => interface::skip_cutscene(world)?,
         Request::Camera { at, zoom, pitch } => super::camera::aim(world, at, zoom, pitch)?,
-        Request::Look { hidden, brief } => {
-            return Ok(data(&look::Look::of(world, hidden, !brief)?));
-        }
+        Request::Look { brief } => return Ok(data(&look::Look::of(world, !brief)?)),
         Request::Ui {} => return Ok(data(&interface::ui(world))),
         Request::Pause { paused } => interface::game_pause(world, paused)?,
         Request::Advance { seconds } => {
@@ -345,10 +337,6 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             world.resource_mut::<Driver>().playing = Some(playing);
             // Its answer comes once play stops.
             return Ok(Value::Null);
-        }
-        Request::Outcome {} => {
-            let sim = &world.resource::<crate::Sim>().0;
-            return Ok(data(&play::Outcome::of(sim)));
         }
         Request::Record { file } => {
             return Ok(data(&play::recorded(world, file.as_deref())?));
@@ -426,13 +414,11 @@ struct Played {
 pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
     use super::server::schema;
     match request {
-        "look" => schema::<look::Look>(),
         "ui" => schema::<interface::Ui>(),
         "advance" => schema::<Played>(),
         "minimap" => schema::<Minimap>(),
         "overhead" => schema::<overhead::Taking>(),
         "play_on" => schema::<wake::PlayedOn>(),
-        "outcome" => schema::<play::Outcome>(),
         "record" => schema::<play::Recorded>(),
         "create" => schema::<play::Raised>(),
         "objects" => schema::<Vec<play::Object>>(),
@@ -498,10 +484,7 @@ mod tests {
         );
         assert_eq!(
             parse(r#"{"request":"look"}"#),
-            Ok(Request::Look {
-                hidden: false,
-                brief: false
-            })
+            Ok(Request::Look { brief: false })
         );
         for wrong in [
             r#"{"request":"move","things":[1]}"#,
@@ -549,7 +532,6 @@ mod tests {
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         for (line, request) in [
             (r#"{"request":"objects"}"#, "objects"),
-            (r#"{"request":"look","hidden":true}"#, "look"),
             (r#"{"request":"create","template":"squad"}"#, "create"),
             (r#"{"request":"stuck"}"#, "stuck"),
         ] {
@@ -585,7 +567,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(State::new(Screen::MainMenu));
         assert_eq!(
-            run(&mut world, r#"{"request":"outcome"}"#),
+            run(&mut world, r#"{"request":"look"}"#),
             Err(Refused::NotInMatch)
         );
     }

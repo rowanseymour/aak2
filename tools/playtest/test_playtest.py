@@ -43,7 +43,7 @@ class Finished(unittest.TestCase):
         (self.dir / "turns").mkdir(parents=True)
         run = {"map": "tutorial01", "game": "aa", "hud": "modern", "seed": 1,
                "model": "claude-haiku-5-5", "judge": "claude-opus-5-5", "began": 0,
-               "pid": 0, "kingdom": 1}
+               "pid": 0}
         (self.dir / "run.json").write_text(json.dumps(run))
         self.ended = {"outcome": "given up: lost", "won": False, "time": 40.0, "over": False,
                       "objectives": OBJECTIVES}
@@ -132,19 +132,50 @@ class Refusing:
 
     def ask(self, request, **_):
         self.asked.append(request)
-        if request == "outcome":
-            raise play.Failed("outcome: not_in_match")
+        if request != "quit":
+            raise play.Failed(f"{request}: not_in_match")
 
 
 class Ending(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        (self.dir / "turns").mkdir()
+
+    def ended(self, *looks, game=None, gave_up=None):
+        """How a run whose turns saw these ended."""
+        (self.dir / "turns" / "turns.jsonl").write_text("".join(
+            json.dumps(turn(n, 0, answer={"orders": [], "look": seen})) + "\n"
+            for n, seen in enumerate(looks, 1)))
+        attached = {"return_value": game} if game else {"side_effect": play.Closed("gone")}
+        with mock.patch.object(play, "Attached", **attached), \
+                mock.patch.object(playtest, "gone") as gone, \
+                mock.patch("sys.stderr"):
+            ended = playtest.end_match(self.dir, {"pid": 1}, gave_up)
+        gone.assert_called_once()
+        return ended
+
     def test_a_refusal_still_quits_the_game(self):
         game = Refusing()
-        with mock.patch.object(play, "Attached", return_value=game), \
-                mock.patch.object(playtest, "gone") as gone:
-            ended = playtest.end_match(Path("run"), {"pid": 1, "kingdom": 1})
-        self.assertIn("not_in_match", ended["outcome"])
-        self.assertEqual(game.asked, ["outcome", "quit"])
-        gone.assert_called_once()
+        ended = self.ended(look(5.0), None, game=game)
+        self.assertIn("couldn't tell", ended["outcome"])
+        self.assertEqual(game.asked, ["record", "screenshot", "save", "quit"])
+
+    def test_it_ends_as_the_last_turn_saw_it(self):
+        sides = [{"name": "USA", "id": 1, "outcome": "won"},
+                 {"name": "Japan", "id": 2, "outcome": "lost"}]
+        over = {**look(40.0, OBJECTIVES), "kingdom": 1, "outcome": sides}
+        ended = self.ended(look(5.0), over)
+        self.assertEqual(ended, {"outcome": 'match over: "USA" (1) won, "Japan" (2) lost',
+                                 "won": True, "time": 40.0, "over": True,
+                                 "objectives": OBJECTIVES})
+        self.assertFalse(self.ended({**over, "kingdom": 2})["won"])
+        ended = self.ended(look(5.0), gave_up="lost", game=Refusing())
+        self.assertEqual((ended["outcome"], ended["time"]), ("given up: lost", 5.0))
+        self.assertEqual(self.ended(game=Refusing())["outcome"], "given up")
+
+    def test_a_game_that_ended_before_its_match_did_is_said_to_have(self):
+        ended = self.ended(look(5.0), gave_up="no answer")
+        self.assertEqual((ended["outcome"], ended["time"]), ("the game had ended: gone", 5.0))
 
     def test_a_pid_that_isnt_the_runs_game_is_left_alone(self):
         with mock.patch.object(os, "kill") as kill:
@@ -154,7 +185,7 @@ class Ending(unittest.TestCase):
 
 class Game(http.server.BaseHTTPRequestHandler):
     """Stands in for the game's MCP over HTTP: a session from initialize
-    on, and outcome as its only tool."""
+    on, and record as its only tool."""
 
     asked = []
 
@@ -167,7 +198,7 @@ class Game(http.server.BaseHTTPRequestHandler):
             self.send_header("Mcp-Session-Id", "s1")
         self.end_headers()
         if "id" in message:
-            result = {"structuredContent": {"ok": {"over": False}, "heard": []}}
+            result = {"structuredContent": {"ok": {"steps": 3}, "heard": []}}
             self.wfile.write(json.dumps({"jsonrpc": "2.0", "id": message["id"],
                                          "result": result}).encode())
 
@@ -181,7 +212,7 @@ class Attached(unittest.TestCase):
         threading.Thread(target=served.serve_forever, daemon=True).start()
         try:
             mcp = play.Attached(served.server_address[1])
-            self.assertEqual(mcp.ask("outcome"), {"over": False})
+            self.assertEqual(mcp.ask("record"), {"steps": 3})
         finally:
             served.shutdown()
             served.server_close()

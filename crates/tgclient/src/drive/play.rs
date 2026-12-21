@@ -59,38 +59,27 @@ fn kingdoms(sim: &tgsim::World) -> String {
     format!("kingdoms: {}", names.join(", "))
 }
 
-/// Whether the match is over, and how it's come out for each side.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct Outcome {
-    pub(crate) over: bool,
-    pub(crate) kingdoms: Vec<Came>,
-}
-
 /// How the match has come out for a kingdom.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Came {
     pub(crate) name: String,
     pub(crate) id: u32,
-    /// playing, won or lost.
+    /// won, lost or, if it's neither, playing.
     pub(crate) outcome: &'static str,
 }
 
-impl Outcome {
-    pub(crate) fn of(sim: &tgsim::World) -> Outcome {
-        let kingdoms = sim.sides.players.iter().map(|p| Came {
-            name: p.name.clone(),
-            id: p.id,
-            outcome: match sim.outcome(p.id) {
-                tgsim::Outcome::Playing => "playing",
-                tgsim::Outcome::Won => "won",
-                tgsim::Outcome::Lost => "lost",
-            },
-        });
-        Outcome {
-            over: sim.over,
-            kingdoms: kingdoms.collect(),
-        }
-    }
+/// How the match has come out for each side.
+pub(crate) fn outcome(sim: &tgsim::World) -> Vec<Came> {
+    let came = sim.sides.players.iter().map(|p| Came {
+        name: p.name.clone(),
+        id: p.id,
+        outcome: match sim.outcome(p.id) {
+            tgsim::Outcome::Playing => "playing",
+            tgsim::Outcome::Won => "won",
+            tgsim::Outcome::Lost => "lost",
+        },
+    });
+    came.collect()
 }
 
 /// Saves the match to `file`, as the game menu's Save would.
@@ -105,7 +94,7 @@ pub(super) fn save(world: &World, file: &str) -> Result<(), String> {
 /// What a kingdom has: money, each resource's net a minute, experience
 /// for special operations if it gathers any, and the same after what the
 /// button hovered buys.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Resources {
     #[serde(flatten)]
     pub(crate) economy: Economy,
@@ -116,14 +105,14 @@ pub(crate) struct Resources {
 }
 
 /// Money, and each resource's net a minute, by its id.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Economy {
     pub(crate) money: f32,
     pub(crate) net: Vec<Net>,
 }
 
 /// What a resource gains, or loses, a minute.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Net {
     pub(crate) resource: String,
     pub(crate) per_minute: f32,

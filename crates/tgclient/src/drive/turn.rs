@@ -136,11 +136,11 @@ pub(super) enum Order {
 }
 
 /// Gives orders, plays the match on until something needs the player, and
-/// looks. A panel left open is closed first. Then the camera is pointed, a
-/// scene skipped, the orders given in turn, a special operation called in,
-/// what's asked explained and a panel opened, each as asked; a refused one
-/// doesn't stop the rest. Each order may take a `why`, as the turn does,
-/// for a log.
+/// looks. A panel left open is closed first, unless it only looks. Then the
+/// camera is pointed, a scene skipped, the orders given in turn, a special
+/// operation called in, what's asked explained and a panel opened, each as
+/// asked; a refused one doesn't stop the rest. Each order may take a `why`,
+/// as the turn does, for a log.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Turn {
@@ -150,7 +150,7 @@ pub(super) struct Turn {
     #[serde(default)]
     pub(super) special: Option<Special>,
     /// A panel to open, as `look`'s `panels` lists them, such as
-    /// `messages`; it's closed at the start of the next turn.
+    /// `messages`; the next turn that does more than look closes it.
     #[serde(default)]
     pub(super) open: Option<String>,
     /// Where to point the camera.
@@ -276,6 +276,17 @@ pub(super) enum Explained {
 }
 
 impl Turn {
+    /// Whether it asks for nothing but how things stand.
+    pub(super) fn only_looks(&self) -> bool {
+        self.at_most <= 0.0
+            && self.orders.is_empty()
+            && self.special.is_none()
+            && self.open.is_none()
+            && self.camera.is_none()
+            && !self.skip_scene
+            && self.explain.is_empty()
+    }
+
     /// A turn from a call's arguments, which may give each order a `why`.
     pub(super) fn read(mut arguments: Value) -> Result<Turn, Value> {
         if let Some(Value::Array(orders)) = arguments.get_mut("orders") {
@@ -373,7 +384,9 @@ impl Player<'_> {
             Err(refused) => json!({"refused": refused}),
         };
         let mut out = serde_json::Map::new();
-        if let Err(refused) = self.close_panel() {
+        if !turn.only_looks()
+            && let Err(refused) = self.close_panel()
+        {
             out.insert("closed".into(), json!({"refused": refused}));
         }
         if let Some(view) = &turn.camera {
@@ -851,7 +864,8 @@ impl Player<'_> {
             if now >= until - 1e-3 {
                 return failing.map_or(Ok(()), |f| Err(failed(f)));
             }
-            if self.ask("outcome", json!({}))?["over"] == true {
+            // Said only once it's over.
+            if seen["outcome"].is_array() {
                 return Err(failed("the match is over"));
             }
             if seen["paused"] == true {
@@ -980,6 +994,25 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_only_looks_leaves_a_panel_open() {
+        let fake = Fake::new(json!({"time": 0.0, "paused": true, "selected": [],
+            "buttons": [{"id": "panel.close"}], "things": []}));
+        let turn = Turn::read(json!({"at_most": 0, "why": "a look"})).unwrap();
+        assert!(turn.only_looks());
+        let taken = Player { game: &fake }.take(&turn);
+        assert_eq!(taken, json!({"orders": []}));
+        assert!(fake.asked.borrow().is_empty());
+        for more in [
+            json!({"at_most": 1}),
+            json!({"at_most": 0, "skip_scene": true}),
+            json!({"at_most": 0, "camera": {"zoom": 1.0}}),
+            json!({"at_most": 0, "orders": [{"things": [1], "do": "select"}]}),
+        ] {
+            assert!(!Turn::read(more.clone()).unwrap().only_looks(), "{more}");
+        }
+    }
+
+    #[test]
     fn a_special_operation_the_side_cannot_call_in_is_refused_with_why() {
         let fake = Fake::new(
             json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
@@ -1031,7 +1064,6 @@ mod tests {
                     seen["time"] = json!(time);
                     Ok(json!({"time": time}))
                 }
-                Some("outcome") => Ok(json!({"over": false})),
                 Some("click") if request["on"]["object"].is_number() => {
                     seen["selected"] = json!([request["on"]["object"]]);
                     Ok(Value::Null)

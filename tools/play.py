@@ -11,10 +11,10 @@ The tools offer only what a player has, so a run proves a map can be
 played fairly. The orders, and playing on until something needs the
 player, are the game's own; this only starts the match, ends it and says
 how. With dev, the game also takes its cheats, for setting a scenario up,
-such as create and look's hidden. The match stays paused between
-requests, and plays on only while one plays it on, unless realtime has it
-play on in real time throughout. A match that ends with the player not
-winning leaves a screenshot, a save and the game's log, which stderr names.
+such as create. The match stays paused between requests, and plays on only
+while one plays it on, unless realtime has it play on in real time
+throughout. A match that ends with the player not winning leaves a
+screenshot, a save and the game's log, which stderr names.
 """
 
 import json
@@ -300,7 +300,6 @@ class Match:
         until_in_match(self.mcp, self.game)
         if not self.realtime:
             self.mcp.ask("pause", paused=True)
-        self.kingdom = self._seen()["kingdom"]
 
     def leave(self):
         """Leaves the game running for another client to play, which only a
@@ -331,17 +330,17 @@ class Match:
         finally:
             self.check()
 
-    def look(self, hidden=False):
-        """What the player can see, as the game's `look` says it, with what's
-        been said since the last look. With hidden, a cheat, also what the
-        fog hides."""
-        seen = self._seen(hidden)
+    def look(self):
+        """What the player can see, as a turn's `look` says it, with what's
+        been said since the last look."""
+        seen = self._seen()
         seen["heard"], self.mcp.heard = self.mcp.heard, []
         return seen
 
-    def _seen(self, hidden=False):
-        """What `look` says, keeping what's been said for the next look."""
-        seen = self.mcp.ask("look", **({"hidden": True} if hidden else {}))
+    def _seen(self):
+        """What a turn that only looks sees, keeping what's been said for the
+        next look."""
+        seen = self.mcp.ask("turn", at_most=0)["look"]
         for thing in seen["things"]:
             thing["mine"] = thing["section"] == "mine"
             thing["x"], thing["y"] = thing["at"]
@@ -414,35 +413,27 @@ class Match:
             raise Failed(f"not {until} within {limit:g} game seconds")
         return played["to"]
 
-    def now(self):
-        """The game time, in seconds."""
-        return self._seen()["time"]
-
     def check(self):
         """Raises Ended once the mission is over, its time is up or a unit
         is stuck."""
         if self.ended:
             raise Ended(self.ended)
         try:
-            outcome = self.mcp.ask("outcome")
+            seen = self._seen()
         except Failed as e:
             # At the menus, there's no mission to end.
             if e.kind == "not_in_match":
                 return
             raise
-        over = outcome["over"]
-        at = self.now()
-        if not over and not (self.limit and at >= self.limit):
-            stuck = self._stuck()
-            if stuck:
-                self._end("stuck:\n" + "\n".join(stuck), at)
-            return
-        said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in outcome["kingdoms"])
-        won = over and any(k["id"] == getattr(self, "kingdom", None) and k["outcome"] == "won"
-                           for k in outcome["kingdoms"])
-        self._end(f"match over: {said}" if over else f"out of time: {said}", at, won, over)
+        at = seen["time"]
+        if came := came_out(seen):
+            self._end(*came, at, over=True)
+        if self.limit and at >= self.limit:
+            self._end("out of time", False, at)
+        if stuck := self._stuck(seen):
+            self._end("stuck:\n" + "\n".join(stuck), False, at)
 
-    def _end(self, outcome, at, won=False, over=False):
+    def _end(self, outcome, won, at, over=False):
         """Ends the mission, saying how, and whether the match itself is
         over, rather than given up on."""
         self.ended = {"outcome": outcome, "won": won, "time": at, "over": over}
@@ -503,13 +494,12 @@ class Match:
         """The buttons on screen, by id, each with why it's dimmed or None."""
         return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
 
-    def _stuck(self):
+    def _stuck(self, seen):
         """What's stuck, a line each: as the cheat says, with dev; without,
         the player's things look shows moving that haven't left where they
         stand for STUCK_AFTER game seconds."""
         if self.dev:
             return [s["how"] for s in self.mcp.ask("stuck")]
-        seen = self._seen()
         now, stuck, stood = seen["time"], [], {}
         for thing in seen["things"]:
             if not (thing["mine"] and thing["moving"]):
@@ -523,6 +513,17 @@ class Match:
                              f'{y:.1f} since {since:.1f} without leaving it')
         self.stood = stood
         return stuck
+
+
+def came_out(seen):
+    """How the match came out, as a look says it, and whether the player
+    won; None unless it's over."""
+    sides = seen.get("outcome")
+    if not sides:
+        return None
+    said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in sides)
+    won = any(k["id"] == seen["kingdom"] and k["outcome"] == "won" for k in sides)
+    return f"match over: {said}", won
 
 
 def connect(game, menus=False):
@@ -560,7 +561,7 @@ def until_in_match(mcp, game, deadline=None):
     deadline = deadline or time.monotonic() + 180
     while True:
         try:
-            mcp.ask("outcome")
+            mcp.ask("record")
             return
         except Closed:
             raise

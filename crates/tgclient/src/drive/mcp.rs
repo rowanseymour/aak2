@@ -30,15 +30,15 @@ use super::turn::{Asks, Player, Turn};
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
     play: it gives orders to your things in the words `look` lists for each, and calls in \
     special operations and opens panels, then plays the match on until something needs you, \
-    and says what the screen shows then. `look` says what the screen shows, with the ids of \
-    what can be clicked. The other tools are for scripts, such as `press` for getting \
-    through the menus and `advance` for the match's time. Each result also says what the screen has said since the call before. Cheats are \
-    refused unless the game runs with --dev.";
+    and says in `look` what the screen shows then. The other tools are for scripts, such as \
+    `press` for getting through the menus and `advance` for the match's time. Each result also \
+    says what the screen has said since the call before. Cheats are refused unless the game \
+    runs with --dev.";
 
-const TURN: &str = "Plays a turn: closes a panel left open, gives the orders in turn, each \
-    with what one of the things' `orders` in `look` lists, and does the rest of what's asked, \
-    then plays the match on until something needs you, and answers with each order's result, why play stopped and what the \
-    screen shows then. A refused order doesn't stop the rest. Play stops for what you'd turn \
+const TURN: &str = "Plays a turn: closes a panel left open, unless it only looks, gives the \
+    orders in turn, each with what one of the things' `orders` in `look` lists, and does the \
+    rest of what's asked, then plays the match on until something needs you, and answers with \
+    each order's result, why play stopped and what the screen shows then. A refused order doesn't stop the rest. Play stops for what you'd turn \
     to (something said, one of yours attacked, lost, come out or stopped, an enemy's thing \
     first in sight), or with `until` only for what it names, and in any case once the match is \
     over or `at_most` game seconds are gone. With no orders it's a wait; with `at_most` 0 it \
@@ -143,6 +143,12 @@ impl Game {
         if seen.as_ref().is_err_and(|e| e["error"] == "ended") {
             return CallToolResult::error(vec![ContentBlock::text("the game has ended")]);
         }
+        // Outside a match, say, there's nothing to say of a look alone.
+        if let Err(refused) = &seen
+            && turn.only_looks()
+        {
+            return refused_with(refused.clone(), self.heard());
+        }
         let mut seen = seen.unwrap_or(Value::Null);
         // A turn is played by what's to be done, not by what's pressed.
         if let Some(seen) = seen.as_object_mut() {
@@ -215,7 +221,15 @@ impl Game {
 }
 
 /// The requests that aren't tools, since only a turn makes them.
-const TURNS_OWN: [&str; 6] = ["hover", "click", "key", "skip_scene", "minimap", "overhead"];
+const TURNS_OWN: [&str; 7] = [
+    "hover",
+    "click",
+    "key",
+    "skip_scene",
+    "look",
+    "minimap",
+    "overhead",
+];
 
 pub(crate) fn tools() -> Vec<Tool> {
     let heard = Value::Object(schema::<Vec<look::Heard>>());
@@ -380,7 +394,6 @@ mod tests {
         for name in [
             "turn",
             "press",
-            "look",
             "advance",
             "play_on",
             "screenshot",
@@ -403,10 +416,10 @@ mod tests {
                 .unwrap()
                 .starts_with("Presses a button")
         );
-        let look = tools.iter().find(|t| t.name == "look").unwrap();
-        let output = Value::Object((**look.output_schema.as_ref().unwrap()).clone());
+        let play_on = tools.iter().find(|t| t.name == "play_on").unwrap();
+        let output = Value::Object((**play_on.output_schema.as_ref().unwrap()).clone());
         let ok = &output["properties"]["ok"];
-        assert!(ok["properties"]["things"].is_object(), "{ok}");
+        assert!(ok["properties"]["stopped"].is_object(), "{ok}");
         let heard = &output["properties"]["heard"]["items"];
         assert!(heard.get("oneOf").is_some(), "{heard}");
     }
@@ -417,15 +430,16 @@ mod tests {
         world
             .resource::<super::super::Remote>()
             .tell(json!({"event": "subtitle", "at": 1.0, "text": "Hi"}));
-        let called = call(&mut world, game.clone(), "outcome", json!({}));
+        world.insert_resource(crate::Dev(true));
+        let called = call(&mut world, game.clone(), "objects", json!({}));
         assert_eq!(called["isError"], false);
         let structured = &called["structuredContent"];
-        assert_eq!(structured["ok"]["over"], false);
+        assert!(structured["ok"].is_array());
         assert_eq!(
             structured["heard"],
             json!([{"event": "subtitle", "at": 1.0, "text": "Hi"}])
         );
-        let called = call(&mut world, game, "outcome", json!({}));
+        let called = call(&mut world, game, "objects", json!({}));
         assert_eq!(called["structuredContent"]["heard"], json!([]));
     }
 
@@ -448,11 +462,20 @@ mod tests {
         let called = call(
             &mut world,
             game,
-            "outcome",
+            "objects",
             json!({"request": "quit", "x": 1}),
         );
         let refused = &called["structuredContent"]["refused"];
         assert_eq!(refused["error"], "bad_request", "{called}");
+    }
+
+    #[test]
+    fn a_look_outside_a_match_is_refused() {
+        let (mut world, game) = playing();
+        world.insert_resource(State::new(Screen::MainMenu));
+        let called = call(&mut world, game, "turn", json!({"at_most": 0}));
+        let refused = &called["structuredContent"]["refused"];
+        assert_eq!(refused["error"], "not_in_match", "{called}");
     }
 
     #[test]

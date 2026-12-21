@@ -132,12 +132,15 @@ fn heard(sim: &tgsim::World, kind: &str, text: &str, about: Option<About>) -> He
 }
 
 /// What the screen tells the person playing.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Look {
     pub(crate) time: f32,
     pub(crate) paused: bool,
     /// The kingdom played.
     pub(crate) kingdom: u32,
+    /// How the match came out for each side, once it's over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome: Option<Vec<super::play::Came>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) camera: Option<View>,
     pub(crate) resources: Resources,
@@ -163,7 +166,7 @@ pub(crate) struct Look {
 
 /// A tooltip's words: the button's name, what it does, rows such as its
 /// cost, the lines under them and why it can't be pressed.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Tooltip {
     pub(crate) title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,11 +220,13 @@ impl Tooltip {
 }
 
 impl Look {
-    /// What the screen shows; with `hidden`, what the fog hides too, and
-    /// with `orders`, what each of the player's things can be ordered to do.
-    pub(crate) fn of(world: &mut World, hidden: bool, orders: bool) -> Result<Look, String> {
+    /// What the screen shows, with `orders` saying what each of the
+    /// player's things can be ordered to do.
+    pub(crate) fn of(world: &mut World, orders: bool) -> Result<Look, String> {
         let player = (world.resource::<Local>().0).ok_or("nobody to play")?;
-        let time = world.resource::<Sim>().0.time;
+        let sim = &world.resource::<Sim>().0;
+        let time = sim.time;
+        let outcome = sim.over.then(|| super::play::outcome(sim));
         let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
         let camera = super::camera::view(world);
         let resources = Resources::of(world, player);
@@ -243,6 +248,7 @@ impl Look {
             time,
             paused,
             kingdom: player,
+            outcome,
             camera,
             resources,
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
@@ -252,7 +258,7 @@ impl Look {
             buttons,
             tip,
             aiming,
-            things: ordered(world, things(world, hidden), orders),
+            things: ordered(world, things(world), orders),
         })
     }
 }
@@ -328,9 +334,9 @@ fn selected(world: &World) -> Vec<u32> {
 }
 
 /// A building, organization or minimap marker the player knows of.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Thing {
-    /// mine, seen, known (as the fog shows it, last seen) or hidden.
+    /// mine, seen or known (as the fog shows it, last seen).
     pub(crate) section: &'static str,
     /// building, organization or marker: a mark on the minimap with
     /// nothing on the map to click, such as an objective's.
@@ -362,7 +368,7 @@ pub(crate) struct Thing {
 
 /// What can be done now, of what the buttons under a name offer, and why
 /// any of the rest can't be.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub(crate) struct Offered {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) can: Vec<String>,
@@ -387,7 +393,7 @@ impl Offered {
 /// What one of the player's things can be ordered to do, selected alone,
 /// by what each of `turn`'s orders takes. What it can't do now is left out
 /// of the lists and said with why in `cannot`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub(crate) struct Offers {
     /// For `order`'s `action`, such as `move` or `unpack`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -452,13 +458,13 @@ impl Offers {
 
 /// Whether the player knows of the thing with id `id`, as `look` lists it.
 pub(super) fn knows(world: &World, id: u32) -> bool {
-    things(world, false).iter().any(|t| t.id == id)
+    things(world).iter().any(|t| t.id == id)
 }
 
 /// Each building and organization the player knows of: theirs, then
 /// others' in sight with what the minimap marks, then the buildings the
-/// fog shows as they were last seen; and with `hidden`, the rest.
-pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
+/// fog shows as they were last seen.
+pub(super) fn things(world: &World) -> Vec<Thing> {
     let sim = &world.resource::<Sim>().0;
     let player = world.resource::<Local>().0;
     let fog = world.get_resource::<Fog>();
@@ -469,7 +475,7 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
         Some(tgsim::Relation::Neutral) => Some("neutral"),
         _ => None,
     };
-    let (mut mine, mut seen, mut known, mut unseen) = (vec![], vec![], vec![], vec![]);
+    let (mut mine, mut seen, mut known) = (vec![], vec![], vec![]);
     for (b, building) in sim.buildings.iter().enumerate() {
         let look = fog.map_or(Shows::Shown, |f| f.building(b));
         // The fog keeps a picture of what's gone until it's seen gone.
@@ -508,7 +514,6 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
                     ..thing("known", health, owner)
                 });
             }
-            Shows::Hidden if hidden => unseen.push(thing("hidden", health, building.owner)),
             Shows::Hidden => {}
         }
     }
@@ -562,14 +567,13 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
             orders: None,
         };
         let shows = fog.is_none_or(|f| f.shows_organization(sim, r));
-        match () {
-            _ if Some(o.owner) == player => mine.push(thing("mine")),
-            _ if shows => seen.push(thing("seen")),
-            _ if hidden => unseen.push(thing("hidden")),
-            _ => {}
+        if Some(o.owner) == player {
+            mine.push(thing("mine"));
+        } else if shows {
+            seen.push(thing("seen"));
         }
     }
-    [mine, seen, known, unseen].concat()
+    [mine, seen, known].concat()
 }
 
 /// An order a grid button gives, as a turn's orders name it: the order,
@@ -701,7 +705,7 @@ mod tests {
 
     #[test]
     fn the_players_things_come_before_others_in_sight() {
-        let seen = things(&playing(), false);
+        let seen = things(&playing());
         let seen: Vec<_> = (seen.iter())
             .map(|t| (t.section, t.id, t.kingdom, t.at))
             .collect();
@@ -709,6 +713,19 @@ mod tests {
             seen,
             [("mine", 1, 1, [10.0, 10.0]), ("seen", 3, 2, [10.0, 20.0])]
         );
+    }
+
+    #[test]
+    fn a_look_says_how_the_match_came_out_only_once_its_over() {
+        let mut world = playing();
+        world.insert_resource(Selection::Nothing);
+        let look = Look::of(&mut world, false).unwrap();
+        assert_eq!(look.outcome, None);
+        world.resource_mut::<Sim>().0.over = true;
+        let look = Look::of(&mut world, false).unwrap();
+        let ids: Vec<u32> = look.outcome.unwrap().iter().map(|k| k.id).collect();
+        let players = &world.resource::<Sim>().0.sides.players;
+        assert_eq!(ids, players.iter().map(|p| p.id).collect::<Vec<_>>());
     }
 
     #[test]

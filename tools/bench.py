@@ -121,8 +121,8 @@ def main():
                                            stdout=out, stderr=subprocess.STDOUT)
         try:
             # The match plays on past its end, which isn't timed.
-            while not match.mcp.ask("outcome")["over"]:
-                if args.seconds is not None and match.now() >= args.seconds:
+            while "outcome" not in (seen := match.look()):
+                if args.seconds is not None and seen["time"] >= args.seconds:
                     break
                 time.sleep(POLL)
             last = match.record()["steps"]

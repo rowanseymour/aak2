@@ -84,13 +84,13 @@ mod tests {
         remote.wait(Duration::from_millis(20));
         assert!(started.elapsed() >= Duration::from_millis(20));
         let (out, _) = channel();
-        client.asking.send((Request::Outcome {}, out)).unwrap();
+        client.asking.send((Request::Ui {}, out)).unwrap();
         let started = std::time::Instant::now();
         remote.wait(Duration::from_secs(10));
         assert!(started.elapsed() < Duration::from_secs(10));
         let taken = remote.take();
         assert_eq!(taken.len(), 1);
-        assert_eq!(taken[0].0, Request::Outcome {});
+        assert_eq!(taken[0].0, Request::Ui {});
         assert!(remote.take().is_empty());
     }
 }
