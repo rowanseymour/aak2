@@ -640,7 +640,18 @@ text = '''If that detour would meet the line beyond the leg's point, the unit in
 [[topic.rule]]
 id = "no-detour-when-blocked"
 tags = ["code"]
-text = '''No detour is made if something is in its way.'''
+text = '''
+No detour is made when something would be in its way, tested by its blocking shape as a step is ([step-tested](#step-tested)), the thing its move is to left out:
+- where the detour ends: standing where it meets the line, or on the leg's point for a dash straight at it;
+- along the detour's first stretch: the strip its blocking shape would cover going as far as 1.5 seconds at its current speed would take it (no further than where the detour ends), from where the 45-degree turn would leave it, or for a dash from where it stands.
+
+Nothing else on the way is tested. A look that comes straight after a blocked step deals only with that step ([blocked-step](#blocked-step)), so a unit whose every step is blocked is never given a detour, however far it is off its line. Without a detour, the look goes on as [look-ahead](#look-ahead) has it.
+'''
+
+[[topic.rule]]
+id = "look-ahead"
+tags = ["code"]
+text = '''At a look that makes no detour, a unit on a planned route that faces its leg's heading exactly sweeps its blocking shape ahead along that heading, the thing its move is to left out ([blocked-by-own-destination](#blocked-by-own-destination)), as far as 1.5 seconds at its current speed would take it (at least one step's travel, and no further than level with its leg's point). Something in that sweep is dealt with as if a step had just been blocked by it ([blocked-step](#blocked-step)), though the unit was never stopped: it goes round it, waits for it or fights it as that has it. A unit already level with its leg's point or past it along the heading (less than 0.0001 short of it) has passed the point instead. A unit not yet facing its heading makes no sweep. A truck at a speed of 3 sweeps 4.5 ahead.'''
 
 [[topic]]
 title = "Bumping into things"
@@ -818,9 +829,11 @@ It tries the shorter option first, then the other. An option works if the unit c
 A line is clear when the unit's blocking shape (not its soft shape) would be blocked neither at the line's far end nor along a strip as wide as that shape from where it stands to there, by anything a step would be blocked by ([step-tested](#step-tested)). The obstacle being gone round is tested like everything else; only the thing the unit is going to is left out ([blocked-by-own-destination](#blocked-by-own-destination)). When the sidestep point lies square to the way the unit was going, or behind it, the unit also gets a second point past the obstacle, if the straight line there is clear: from the sidestep point, square to the option on the side it was going, far enough to come level with the obstacle's centre, or for a `SQUARE` or `RECT` with the corner above (at least a step); if that line isn't clear the option doesn't work. Both are temporary route points ahead of the route's own, driven as [sidestep-legs](#sidestep-legs) has it.
 
 If neither option works:
-- When the way straight towards its next route point is clear for two steps' travel, it carries on.
+- When the line along its leg's heading (the heading its next route point was given, not the way from where it stands to that point) is clear for two steps' travel from where it stands, it carries on: it keeps that heading and aim as they were and drives on as under [step-order](#step-order). That line is tested as the lines above are, which is stricter than a step's test, so a step along the heading would be clear too. So this happens only when the unit faced off its leg's heading on the blocked step, still turning onto it. It goes on turning where it stands a step's worth at each blocked step, going round being worked out again each time, until a step is clear; at the latest that is when it faces the heading.
 - Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it ([ignored-units](#ignored-units)). Two water-based units never do this.
-- Otherwise it works out a [short-range route](#short-range-route).
+- Otherwise it works out a [short-range route](#short-range-route). A building, scenery or a tile is never driven through, so a unit facing its leg's heading when one of those blocks it, with neither way round working, always does this.
+
+Any temporary points it already has (a sidestep's, a short-range route's, a detour's) are dropped before any of this is worked out, so its next route point here is always one of the route's own.
 '''
 
 [[topic.rule]]
@@ -854,6 +867,18 @@ A short-range route takes the unit round what's near it, towards its next route 
 - The result: the route becomes temporary route points at each cell where its direction changes, ahead of the route's own.
 - Timing: a unit works one out at most once every `LowPathingWaitMinimum` (2) seconds. One that needs another sooner stops and looks again 1 s later.
 - No route: when the route would get it no nearer than where it stands, it drops any temporary points and stops. If its next route point is within 3, that point counts as passed, with the usual failure if it was the last and the unit isn't within 0.5 of it. Otherwise its move fails.
+'''
+
+[[topic.rule]]
+id = "blocked-until-free"
+tags = ["code"]
+text = '''
+Nothing counts a unit's blocked steps or the time it spends blocked, and going round or working out short-range routes any number of times never gives a move up. From its first step blocked by a building, scenery or closed ground, with room on its next route point, a unit works out going round ([going-round](#going-round)) at every blocked step until one of these happens:
+- a way round works, or it carries on and a step comes clear: it drives free;
+- it works out a short-range route and drives its points; blocked again, it goes round afresh with those points dropped, working out at most one short-range route every 2 s;
+- a short-range route gets it no nearer, which passes its next route point or fails its move as [short-range-route](#short-range-route) has it. A lone truck sent to unpack whose move fails shows "Cannot unpack" and stays a truck ([lone-truck-unpacks](#lone-truck-unpacks)).
+
+So a truck facing its leg's heading in a gap between two buildings, with one of them across that heading and the gap too narrow for either way round, works out a short-range route at its first blocked step: the line along its heading is blocked by the same building, so it never carries on there, however clear the way to its route point is.
 '''
 
 [[topic.rule]]
