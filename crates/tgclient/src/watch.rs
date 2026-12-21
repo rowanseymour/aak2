@@ -7,7 +7,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use tgsim::{Blocker, Halted};
 
-use crate::Sim;
+use crate::{Screen, Sim};
+
+/// Watches how units' moves go in each match.
+pub(crate) struct WatchPlugin;
+
+impl Plugin for WatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Watch>()
+            .add_systems(
+                FixedUpdate,
+                look.after(crate::ticking::Ticks)
+                    .run_if(in_state(Screen::Match)),
+            )
+            .add_systems(OnExit(Screen::Match), |mut watch: ResMut<Watch>| {
+                *watch = Watch::default();
+            });
+    }
+}
 
 /// Game seconds a unit with a route stands in one spot before it counts as
 /// stuck.
@@ -83,8 +100,8 @@ impl Watch {
 }
 
 /// Looks at the match after each of a frame's ticks, in a game run for
-/// developing it, whose driver can ask what's stuck.
-pub(super) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
+/// developing it.
+pub(crate) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
     if dev.is_some_and(|d| d.0) {
         watch.look(&sim.0);
     }
@@ -108,7 +125,7 @@ fn named(sim: &tgsim::World, id: u32) -> Result<Vec<usize>, String> {
 }
 
 /// Logs a line each tick on the units `id` names, or stops for `None`.
-pub(super) fn trace(world: &mut World, id: Option<u32>) -> Result<(), String> {
+pub(crate) fn trace(world: &mut World, id: Option<u32>) -> Result<(), String> {
     let Some(id) = id else {
         world.resource_mut::<Watch>().traced.clear();
         return Ok(());

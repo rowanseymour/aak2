@@ -686,7 +686,6 @@ mod tests {
         .insert_resource(crate::confirm::Words::default())
         .add_message::<Intent>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<crate::drive::Driver>()
         .init_resource::<Page>()
         .init_resource::<crate::special_ops::Armed>()
         .init_resource::<Focus>()

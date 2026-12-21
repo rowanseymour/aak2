@@ -373,8 +373,8 @@ pub(crate) fn told(
     lines.join("\n")
 }
 
-/// Names each interface's formation buttons by the formation they offer,
-/// for scripts; one offering none goes without.
+/// Names each interface's formation buttons by the formation they offer;
+/// one offering none goes without.
 pub fn name(
     formations: Res<Formations>,
     buttons: Query<(Entity, &FormationButton, Option<&crate::ui::ButtonId>)>,

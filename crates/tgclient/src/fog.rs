@@ -288,7 +288,7 @@ pub fn cheat(
     mut intents: MessageReader<crate::intent::Intent>,
     orders: Res<crate::Orders>,
     dev: Option<Res<crate::Dev>>,
-    cheats: Option<Res<crate::drive::Cheats>>,
+    cheats: Option<Res<crate::cheats::Cheats>>,
     mut fog: ResMut<Fog>,
 ) {
     let asked = crate::intent::asked(&mut intents, "Fog");

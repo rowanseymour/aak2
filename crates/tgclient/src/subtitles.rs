@@ -31,9 +31,18 @@ const PORTRAIT_DENSITY: f32 = 2.0;
 
 pub(crate) struct SubtitlesPlugin;
 
+/// A subtitle shown only in its own panel, as the message log doesn't
+/// post it, at a time in game seconds.
+#[derive(Message, Debug, Clone)]
+pub(crate) struct PanelOnly {
+    pub(crate) at: f32,
+    pub(crate) text: String,
+}
+
 impl Plugin for SubtitlesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Started>()
+            .add_message::<PanelOnly>()
             .init_resource::<Subtitles>()
             .add_systems(OnEnter(Screen::Match), spawn)
             .add_systems(
@@ -313,7 +322,7 @@ fn start(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
-    mut said: ResMut<crate::drive::Said>,
+    mut panel_only: MessageWriter<PanelOnly>,
 ) {
     let Some(Started { audio, played }) = started.read().last() else {
         return;
@@ -395,8 +404,7 @@ fn start(
     }
     let at = sim.as_ref().map_or(0.0, |s| s.0.time);
     if !crate::curtains::interface_up(sim, fixed) {
-        // What the message log doesn't post, the driver hears here.
-        crate::drive::subtitle(&mut said, at, &text);
+        panel_only.write(PanelOnly { at, text });
     } else if log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs()) {
         log.sound(&time, &mut sounds);
     }

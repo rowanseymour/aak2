@@ -40,6 +40,7 @@ mod banners;
 mod button_flashes;
 mod campaigns;
 mod chat;
+mod cheats;
 mod cli;
 mod clock;
 mod commanding;
@@ -59,7 +60,6 @@ mod flares;
 mod fog;
 mod formations;
 mod ghost;
-mod gridded;
 mod handover;
 mod heard;
 mod hud;
@@ -72,7 +72,6 @@ mod leaving;
 mod loading;
 mod lobby;
 mod marks;
-mod mcp;
 mod menu;
 mod messages;
 mod minimap;
@@ -115,6 +114,7 @@ mod technologies;
 mod times;
 mod ui;
 mod video;
+mod watch;
 mod waypoints;
 mod weather;
 mod world_war;
@@ -166,7 +166,7 @@ pub struct Program {
     /// The program's version, shown on the main menu.
     pub version: &'static str,
     /// The words the game's players give its cheats by, each with the long
-    /// name of the cheat, as [`drive::Cheats`] has them.
+    /// name of the cheat, as [`cheats::Cheats`] has them.
     pub cheats: &'static [(&'static str, &'static str)],
 }
 
@@ -510,10 +510,10 @@ pub fn run(program: Program) -> ExitCode {
         let game = drive::Game::new(program.name, client);
         let served = match asked {
             cli::Mcp::Stdio => {
-                mcp::serve_stdio(game);
+                drive::serve_stdio(game);
                 Ok(())
             }
-            cli::Mcp::Http(port) => mcp::serve_http(port, game).map(|_| ()),
+            cli::Mcp::Http(port) => drive::serve_http(port, game).map(|_| ()),
         };
         if let Err(e) = served {
             eprintln!("{}: {e}", program.name);
@@ -683,13 +683,13 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(set)
         .insert_resource(Seed(seed))
         .insert_resource(Dev(dev))
-        .insert_resource(drive::Cheats {
+        .insert_resource(cheats::Cheats {
             words: program.cheats,
             allowed: game.allow_cheats(),
         });
     plays(&mut app);
     if let Some(remote) = remote {
-        app.insert_resource(remote);
+        app.insert_resource(remote).add_plugins(drive::DrivePlugin);
     }
     if let Some(perf) = perf {
         app.insert_resource(perf);
@@ -809,7 +809,8 @@ fn plays(app: &mut App) {
         pickable: false,
     };
     app.add_plugins(render)
-        .add_plugins(drive::DrivePlugin)
+        .add_plugins(cheats::CheatsPlugin)
+        .add_plugins(watch::WatchPlugin)
         .add_plugins(sound::SoundPlugin)
         .add_plugins(special_ops::SpecialOpsPlugin)
         .add_plugins(hud::HudPlugin)
@@ -849,9 +850,6 @@ fn plays(app: &mut App) {
                 .run_if(in_state(Screen::Match)),
         )
         .init_per_match::<Focus>()
-        .init_per_match::<pointing::Placed>()
-        .init_per_match::<pointing::Named>()
-        .init_per_match::<pointing::OnMinimap>()
         .init_per_match::<ghost::Ghost>()
         .init_per_match::<placing::Anchor>()
         .init_per_match::<facing::Dragging>()
@@ -1242,6 +1240,7 @@ mod tests {
         )
         .init_asset::<AudioSource>();
         plays(&mut app);
+        app.add_plugins(drive::DrivePlugin);
         // Each system panics as it starts if what it asks of the world
         // clashes, as two queries both reaching one component mutably do.
         let world = app.world_mut();

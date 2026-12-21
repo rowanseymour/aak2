@@ -78,15 +78,20 @@ pub(crate) struct Objective {
     pub(crate) text: String,
 }
 
-/// Hears the message log's new lines, as they're posted, and objectives
-/// as they come and change, and sends MCP clients what's been heard.
+/// Hears the message log's new lines, as they're posted, subtitles shown
+/// only in their panel, and objectives as they come and change, and sends
+/// MCP clients what's been heard.
 pub(super) fn hear(
     mut said: ResMut<Said>,
+    mut subtitles: MessageReader<crate::subtitles::PanelOnly>,
     log: Option<Res<MessageLog>>,
     sim: Option<Res<Sim>>,
     local: Option<Res<Local>>,
     remote: Option<Res<Remote>>,
 ) {
+    for crate::subtitles::PanelOnly { at, text } in subtitles.read().cloned() {
+        said.hear(Heard::Subtitle { at, text });
+    }
     if let (Some(log), Some(sim)) = (&log, &sim) {
         let next = said.next;
         for line in log.lines.iter().filter(|l| l.serial >= next) {
@@ -124,14 +129,6 @@ fn heard(sim: &tgsim::World, kind: &str, text: &str, about: Option<About>) -> He
         about,
         text: text.to_string(),
     }
-}
-
-/// Hears a subtitle the screen shows only in its own panel.
-pub(crate) fn subtitle(said: &mut Said, at: f32, text: &str) {
-    said.hear(Heard::Subtitle {
-        at,
-        text: text.to_string(),
-    });
 }
 
 /// What the screen tells the person playing.
@@ -421,7 +418,8 @@ impl Offers {
     /// What the player's thing `selection` alone can be ordered to do.
     fn of(world: &mut World, selection: Selection) -> Offers {
         let mut offers = Offers::default();
-        for offer in crate::actions::offered_to(world, selection.clone()) {
+        let offered = crate::actions::offered_to(world, selection.clone());
+        for offer in offered.into_iter().filter_map(given) {
             let list = match offer.order {
                 "recruit" => &mut offers.recruit,
                 "recruit_at" => &mut offers.recruit_at,
@@ -574,9 +572,97 @@ pub(super) fn things(world: &World, hidden: bool) -> Vec<Thing> {
     [mine, seen, known, unseen].concat()
 }
 
+/// An order a grid button gives, as a turn's orders name it: the order,
+/// such as `recruit`, or `order` for an action of its own, what it takes,
+/// such as the template, if anything, and why it can't be given now, if it
+/// can't.
+struct Given {
+    order: &'static str,
+    what: Option<String>,
+    why: Option<String>,
+}
+
+/// The order the grid's `offer` gives; none for what orders nothing. A
+/// recruit that's delivered to a place is `recruit_at`, as `recruit` with
+/// an `at`.
+fn given(offer: crate::actions::Offered) -> Option<Given> {
+    use crate::actions::{Entry, Menu};
+    let crate::actions::Offered {
+        entry,
+        name,
+        why,
+        delivered,
+    } = offer;
+    // What follows `action.` and the menu's command.
+    let what = name.splitn(3, '.').nth(2).map(String::from);
+    let order = match entry {
+        Entry::Open(Menu::Research) | Entry::Research(_) => "research",
+        Entry::Open(Menu::Build) | Entry::Build(_) => "build",
+        Entry::Open(Menu::Location) => "recruit_at",
+        Entry::Recruit(_) if delivered => "recruit_at",
+        Entry::Open(_) | Entry::Recruit(_) => "recruit",
+        // Neither orders anything.
+        Entry::Cancel | Entry::CommandAll => return None,
+        // The allies' are the side's, whatever is selected.
+        Entry::TeamCommands
+        | Entry::AllAllies
+        | Entry::Ally(_)
+        | Entry::Team(_)
+        | Entry::TeamCancel => return None,
+        _ => {
+            let what = name.strip_prefix("action.").map(String::from);
+            return Some(Given {
+                order: "order",
+                what,
+                why,
+            });
+        }
+    };
+    Some(Given { order, what, why })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_buttons_are_given_as_a_turn_s_orders() {
+        use crate::actions::{Entry, Menu, Offered};
+        let given = |entry, name: &str, why: Option<&str>| {
+            let delivered = name.starts_with("action.recruit-location.");
+            let g = given(Offered {
+                entry,
+                name: name.into(),
+                why: why.map(String::from),
+                delivered,
+            })?;
+            Some((g.order, g.what, g.why))
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            given(Entry::Order(0), "action.hq-attach", None),
+            Some(("order", some("hq-attach"), None))
+        );
+        assert_eq!(
+            given(
+                Entry::Recruit(0),
+                "action.recruit-location.usa-truck-supply",
+                Some("Need 150")
+            ),
+            Some(("recruit_at", some("usa-truck-supply"), some("Need 150")))
+        );
+        assert_eq!(
+            given(Entry::Build(0), "action.construct.usa-bunker", None),
+            Some(("build", some("usa-bunker"), None))
+        );
+        // A menu that can't be opened stands for all of it.
+        assert_eq!(
+            given(Entry::Open(Menu::Deploy), "action.recruit", Some("Packing")),
+            Some(("recruit", None, some("Packing")))
+        );
+        assert!(given(Entry::Cancel, "action.cancel", None).is_none());
+        assert!(given(Entry::TeamCommands, "action.team", None).is_none());
+    }
 
     fn playing() -> World {
         let mut world = World::new();
@@ -631,6 +717,7 @@ mod tests {
         app.insert_resource(Sim(crate::orders::testing::fresh()));
         app.insert_resource(Local(Some(1)));
         app.init_resource::<Said>();
+        app.add_message::<crate::subtitles::PanelOnly>();
         app.add_systems(Update, hear);
         let heard = |app: &mut App| {
             app.update();

@@ -144,14 +144,14 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
             let across = minimap.across(*at);
             world.resource_mut::<crate::pointing::Placed>().0 = None;
             world.resource_mut::<crate::pointing::Named>().0 = None;
-            world.resource_mut::<crate::pointing::OnMinimap>().0 = Some(across);
+            world.resource_mut::<super::input::OnMinimap>().0 = Some(across);
             let mut driver = world.resource_mut::<Driver>();
             driver.click = Some(click);
             driver.settling = SETTLE_FRAMES;
             return Ok(());
         }
     };
-    world.resource_mut::<crate::pointing::OnMinimap>().0 = None;
+    world.resource_mut::<super::input::OnMinimap>().0 = None;
     world.resource_mut::<crate::pointing::Placed>().0 = Some(at);
     world.resource_mut::<crate::pointing::Named>().0 = Some(named);
     let mut driver = world.resource_mut::<Driver>();

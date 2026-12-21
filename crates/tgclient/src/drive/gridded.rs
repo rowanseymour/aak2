@@ -1,17 +1,18 @@
 //! Pictures of the map for one that reads them to tell where things are,
-//! such as a model playtesting: square, with x running right and y up,
+//! such as a model playtesting: the minimap's, and an
+//! [overhead](super::overhead) one, square, with x running right and y up,
 //! under a grid labelled in the metres orders take, along the top and
 //! left in a margin of their own.
 
 /// The picture's map, in pixels each way.
-pub(crate) const SIDE: usize = 512;
+pub(super) const SIDE: usize = 512;
 /// The margin the labels take above and left of the map.
 const MARGIN: usize = 36;
 
 /// `map`, RGBA pixels [`SIDE`] each way of a square `across` metres wide
 /// whose bottom left is at `origin`, under a grid, in a picture
 /// [`MARGIN`] wider and taller, with the grid's step in metres.
-pub(crate) fn grid(map: &[u8], origin: [f32; 2], across: f32) -> (Vec<u8>, f32) {
+pub(super) fn grid(map: &[u8], origin: [f32; 2], across: f32) -> (Vec<u8>, f32) {
     let side = MARGIN + SIDE;
     let mut pixels = vec![0; side * side * 4];
     for px in pixels.chunks_mut(4) {
@@ -55,13 +56,13 @@ pub(crate) fn grid(map: &[u8], origin: [f32; 2], across: f32) -> (Vec<u8>, f32) 
 
 /// A pixel of a gridded picture's map, from its top left.
 #[cfg(test)]
-pub(crate) fn at(pixels: &[u8], i: usize, j: usize) -> [u8; 4] {
+pub(super) fn at(pixels: &[u8], i: usize, j: usize) -> [u8; 4] {
     let p = ((MARGIN + j) * (MARGIN + SIDE) + MARGIN + i) * 4;
     pixels[p..p + 4].try_into().expect("four channels")
 }
 
 /// Saves a gridded picture to a PNG file.
-pub(crate) fn save(pixels: &[u8], file: &std::path::Path) -> Result<(), String> {
+pub(super) fn save(pixels: &[u8], file: &std::path::Path) -> Result<(), String> {
     use bevy::asset::RenderAssetUsages;
     use bevy::prelude::Image;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -88,7 +89,7 @@ fn lighten(pixels: &mut [u8], at: usize) {
 }
 
 /// A round number of metres between grid lines, giving about eight across.
-pub(crate) fn step(across: f32) -> f32 {
+pub(super) fn step(across: f32) -> f32 {
     let rough = across / 8.0;
     let ten = 10f32.powf(rough.log10().floor());
     let steps = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * ten);
@@ -125,6 +126,23 @@ fn write(pixels: &mut [u8], side: usize, x: usize, y: usize, number: &str) {
             }
         }
     }
+}
+
+/// Saves the minimap as the player sees it as a gridded picture, answering
+/// with its grid's step.
+pub(super) fn save_minimap(
+    world: &bevy::prelude::World,
+    file: &std::path::Path,
+) -> Result<f32, String> {
+    let minimap =
+        (world.get_resource::<crate::minimap::Minimap>()).ok_or("the match has no minimap")?;
+    let images = world.resource::<bevy::prelude::Assets<bevy::prelude::Image>>();
+    let (map, size) = minimap
+        .upright(images, SIDE)
+        .ok_or("the minimap isn't drawn")?;
+    let (pixels, step) = grid(&map, [0.0, 0.0], size);
+    save(&pixels, file)?;
+    Ok(step)
 }
 
 #[cfg(test)]

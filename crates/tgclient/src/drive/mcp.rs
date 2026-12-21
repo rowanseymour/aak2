@@ -1,4 +1,4 @@
-//! The game's [MCP](crate::mcp) tools: `turn`, which gives orders, plays on
+//! The game's [MCP](super::server) tools: `turn`, which gives orders, plays on
 //! and looks in one, and one for each [request](super::requests) and each
 //! [order](super::turn), taking its fields. A result's structured content
 //! is the answer, as `ok` or, refused, `refused`, with `heard`: what the
@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use super::look;
 use super::remote::{Asked, Client};
 use super::requests::{Request, answer_schema, data};
+use super::server::{Tools, schema, variants};
 use super::turn::{Asks, Order, Player, Turn};
-use crate::mcp::{Tools, schema, variants};
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `turn` is the way to \
     play: it gives orders to your things in the words `look` lists for each, and calls in \

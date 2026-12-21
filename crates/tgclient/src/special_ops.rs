@@ -354,7 +354,7 @@ impl Panel {
 }
 
 /// Each of the player's side's operations, by the name its button goes by,
-/// with why it can't be used now where it can't; for the driver.
+/// with why it can't be used now where it can't.
 pub(crate) fn readiness(world: &World) -> Vec<(String, Option<String>)> {
     let (Some(panel), Some(sim)) = (world.get_resource::<Panel>(), world.get_resource::<Sim>())
     else {

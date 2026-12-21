@@ -144,14 +144,8 @@ fn save(world: &mut World, file: PathBuf, shown: String) {
     }
 }
 
-/// Saves the match as `file`, titled by its name, for the driver.
-pub(crate) fn save_as(world: &World, file: &std::path::Path) -> Result<(), String> {
-    let title = file.file_stem().unwrap_or_default().to_string_lossy();
-    saved(world, &title).and_then(|bytes| crate::saved::write_whole(file, bytes))
-}
-
 /// The match as a saved game titled `title`.
-fn saved(world: &World, title: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn saved(world: &World, title: &str) -> Result<Vec<u8>, String> {
     let missing = || "the match isn't loaded".to_string();
     let loaded = world.get_resource::<Loaded>().ok_or_else(missing)?;
     let sim = world.get_resource::<Sim>().ok_or_else(missing)?;

@@ -10,8 +10,6 @@ use crate::{Loaded, Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
 
-use super::cheats::{Reply, number, usage};
-
 /// Turns the sun's colours to the preset `preset` names at once, as a
 /// trigger would.
 pub(super) fn sun(world: &mut World, preset: &str) -> Result<(), String> {
@@ -120,7 +118,10 @@ impl Outcome {
 /// Saves the match to `file`, as the game menu's Save would.
 pub(super) fn save(world: &World, file: &str) -> Result<(), String> {
     let file = std::path::Path::new(file);
-    crate::saves::game_menu::save_as(world, file).map_err(|e| format!("{}: {e}", file.display()))
+    let title = file.file_stem().unwrap_or_default().to_string_lossy();
+    crate::saves::game_menu::saved(world, &title)
+        .and_then(|bytes| crate::saved::write_whole(file, bytes))
+        .map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// What a kingdom has: money, each resource's net a minute, experience
@@ -448,55 +449,6 @@ pub(crate) fn act(world: &mut World, action: Action) -> Result<(), String> {
     })
 }
 
-/// Queues `command` from `player` for the next tick, as a click would.
-pub(crate) fn give(world: &mut World, player: u32, command: tgsim::Command) -> Result<(), String> {
-    world.resource_scope(|world, mut orders: Mut<Orders>| {
-        let sim = &world.resource::<Sim>().0;
-        let refused = |e| format!("refused: {e:?}");
-        sim.check(player, &command).map_err(refused)?;
-        let action = Action::Order { player, command };
-        barred(&orders, &action)?;
-        orders.act(action);
-        Ok(())
-    })
-}
-
-/// Gives the cheat `cheat` makes of its amount, the first of `args` (100
-/// if not given) where `amount` says it takes one, as the player's own
-/// order, after checking the kingdom the rest names:
-/// script-commands#cheat-kingdom-argument.
-pub(super) fn cheat(
-    world: &mut World,
-    name: &str,
-    args: &[&str],
-    amount: bool,
-    cheat: fn(f32) -> tgsim::Cheat,
-) -> Reply {
-    let (given, rest) = match (amount, args) {
-        (true, [amount, rest @ ..]) => (number(amount)?, rest),
-        (true, []) => (100.0, args),
-        (false, _) => (0.0, args),
-    };
-    let named = match rest {
-        [] => None,
-        [kingdom] => Some(*kingdom),
-        _ => return Err(usage(name)),
-    };
-    let player = playing(world)?;
-    if let Some(word) = named {
-        let sim = &world.resource::<Sim>().0;
-        let side = (sim.sides.players.iter())
-            .find(|p| p.name.eq_ignore_ascii_case(word))
-            .ok_or_else(|| format!("no kingdom {word:?}"))?;
-        if side.independent {
-            return Err(format!("{word} is independent"));
-        }
-    }
-    // The kingdom named is only checked: the cheat is always the player's.
-    give(world, player, tgsim::Command::Cheat(cheat(given)))?;
-    Ok(String::new())
-}
-
 /// Plays the game on at once for `seconds` of game time, however far the
 /// match's speed has each step go, answering with the game time reached.
 pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
@@ -505,7 +457,7 @@ pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     }
     let mut orders = world.remove_resource::<Orders>().ok_or("no match")?;
     let mut selection = world.resource::<Selection>().clone();
-    let mut watch = world.remove_resource::<super::watch::Watch>();
+    let mut watch = world.remove_resource::<crate::watch::Watch>();
     let sim = &mut world.resource_mut::<Sim>().0;
     let until = sim.time + seconds - sim.step() / 2.0;
     while sim.time < until {
@@ -654,58 +606,6 @@ mod tests {
         world.insert_resource(Selection::default());
         world.insert_resource(Local(Some(1)));
         world
-    }
-
-    /// The cheats given in a match played as `kingdom_1`, of
-    /// `kingdom_1` and `kingdom_2` and an independent `kingdom_9`.
-    fn cheated(args: &[&str], amount: bool) -> Result<Vec<Action>, String> {
-        let mut world = playing_on();
-        let orders = Orders::hosting(
-            Default::default(),
-            world.resource::<Sim>().0.clone(),
-            Some(1),
-            "Player",
-        );
-        world.insert_resource(orders);
-        let sim = &mut world.resource_mut::<Sim>().0;
-        for (i, p) in sim.sides.players.iter_mut().enumerate() {
-            p.name = format!("kingdom_{}", i + 1);
-        }
-        let mut independent = sim.sides.players[0].clone();
-        (independent.id, independent.independent) = (9, true);
-        independent.name = "kingdom_9".into();
-        sim.sides.players.push(independent);
-        cheat(&mut world, "money", args, amount, tgsim::Cheat::Money)?;
-        let mut sim = world.remove_resource::<Sim>().unwrap();
-        world.resource_mut::<Orders>().carry_out(&mut sim.0);
-        Ok(crate::orders::testing::asked(
-            world.resource::<Orders>().record(),
-        ))
-    }
-
-    #[test]
-    fn a_cheat_reads_its_amount_then_checks_the_kingdom_and_is_the_players() {
-        let money = |amount| Action::Order {
-            player: 1,
-            command: tgsim::Command::Cheat(tgsim::Cheat::Money(amount)),
-        };
-        assert_eq!(cheated(&[], true), Ok(vec![money(100.0)]));
-        assert_eq!(cheated(&["-2.5"], true), Ok(vec![money(-2.5)]));
-        assert_eq!(cheated(&["500", "KINGDOM_2"], true), Ok(vec![money(500.0)]));
-        assert_eq!(cheated(&["kingdom_2"], false), Ok(vec![money(0.0)]));
-        assert!(
-            cheated(&["kingdom_1"], true).is_err(),
-            "the amount comes first"
-        );
-        assert!(
-            cheated(&["5", "2"], true).is_err(),
-            "a number names no kingdom"
-        );
-        assert!(
-            cheated(&["5", "kingdom_9"], true).is_err(),
-            "nor an independent one"
-        );
-        assert!(cheated(&["5", "kingdom_1", "x"], true).is_err());
     }
 
     #[test]

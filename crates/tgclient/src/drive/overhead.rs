@@ -1,5 +1,5 @@
 //! A picture of the world straight down around where the camera looks,
-//! with no interface over it, [gridded](crate::gridded) so that one
+//! with no interface over it, [gridded](super::gridded) so that one
 //! reading it can tell where things are. Its own camera draws it, leaving
 //! the player's where it is, and the fog darkens the ground as in play.
 
@@ -12,7 +12,7 @@ use tgrender::camera::RtsCamera;
 use tgrender::shot::Taken;
 use tgrender::space::{self, map_point};
 
-use crate::gridded::SIDE;
+use super::gridded::SIDE;
 
 /// How far across the picture is unless asked, in metres.
 pub(super) const ACROSS: f32 = 100.0;
@@ -91,7 +91,7 @@ pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking,
     Ok(Taking {
         from: origin,
         across,
-        step: crate::gridded::step(across),
+        step: super::gridded::step(across),
     })
 }
 
@@ -140,8 +140,8 @@ fn gridded(
     if map.len() != SIDE * SIDE * 4 {
         return Err(format!("the picture came back {} bytes", map.len()));
     }
-    let (pixels, _) = crate::gridded::grid(map, origin, across);
-    crate::gridded::save(&pixels, file)
+    let (pixels, _) = super::gridded::grid(map, origin, across);
+    super::gridded::save(&pixels, file)
 }
 
 #[cfg(test)]
