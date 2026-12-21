@@ -58,6 +58,8 @@ pub struct Minimap {
     radar_factors: HashMap<Id, u32>,
     /// Each template's soft shape, which its footprint is.
     soft: HashMap<Id, Shape>,
+    /// Each of the map's terrain kinds' colour, by its index.
+    terrain: Vec<[u8; 3]>,
     colours: Colours,
     sizes: Sizes,
     ranks: Ranks,
@@ -402,7 +404,7 @@ fn to_px(size: f32, p: [f32; 2]) -> Vec2 {
 }
 
 /// An sRGB colour as the image's bytes.
-fn rgb([r, g, b]: [f32; 3]) -> [u8; 3] {
+pub(crate) fn rgb([r, g, b]: [f32; 3]) -> [u8; 3] {
     let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
     [r, g, b]
 }
@@ -488,6 +490,7 @@ pub fn setup(
         })
         .collect();
     let base = draw_ground(map, &colours);
+    let terrain = colours.iter().map(|&c| rgb(c)).collect();
     let mut image = Image::new_fill(
         Extent3d {
             width: PIXELS as u32,
@@ -516,6 +519,7 @@ pub fn setup(
         soft: (game.bodies().into_iter())
             .map(|(id, body)| (id, body.soft))
             .collect(),
+        terrain,
         colours: palette,
         spots: spots(map.ground.size(), sizes.picture),
         marks: Picture::new(sizes.picture),
@@ -616,7 +620,7 @@ fn spots(size: f32, [width, height]: [usize; 2]) -> Vec<(usize, usize)> {
 
 /// How bright the minimap's ground is under the fog, of its full
 /// brightness, with a shade of its own for explored ground.
-fn brightness(seen: tgsim::Seen) -> f32 {
+pub(crate) fn brightness(seen: tgsim::Seen) -> f32 {
     const EXPLORED: f32 = 0.7;
     match seen {
         tgsim::Seen::Explored => EXPLORED,
@@ -1088,7 +1092,12 @@ impl Painter<'_> {
 /// The pixels a footprint fills, as each row's y and its first and last
 /// x, for a shape centred on a point of the picture and turned to a facing
 /// (`minimap#footprint-fill`).
-fn footprint(centre: Vec2, scale: Vec2, shape: Shape, facing: [f32; 2]) -> Vec<(i32, i32, i32)> {
+pub(crate) fn footprint(
+    centre: Vec2,
+    scale: Vec2,
+    shape: Shape,
+    facing: [f32; 2],
+) -> Vec<(i32, i32, i32)> {
     let along = Vec2::from(facing).normalize_or(Vec2::Y);
     let across = Vec2::new(along.y, -along.x);
     let (half, round) = match shape {
@@ -1356,6 +1365,37 @@ impl Minimap {
                 self.seen_props[p] = true;
             }
         }
+    }
+
+    /// What a thing is marked in, a building's or a unit's colour by how
+    /// its side stands toward the player.
+    pub(crate) fn colour(&self, building: bool, relation: Relation) -> [u8; 3] {
+        let palette = match building {
+            true => &self.colours.buildings,
+            false => &self.colours.units,
+        };
+        palette[Colours::of(relation)]
+    }
+
+    /// What marks are edged in.
+    pub(crate) fn outline(&self) -> [u8; 3] {
+        self.colours.outline
+    }
+
+    /// The colour of the map's terrain kind at `kind`.
+    pub(crate) fn terrain(&self, kind: usize) -> [u8; 3] {
+        self.terrain.get(kind).copied().unwrap_or(rgb([0.5; 3]))
+    }
+
+    /// A template's soft shape, which its footprint is.
+    pub(crate) fn soft(&self, template: &Id) -> Shape {
+        self.soft.get(template).copied().unwrap_or_default()
+    }
+
+    /// Whether the player's side has its minimap's fog lifted, as by
+    /// Radar Scan, so its ground shows as it is.
+    pub(crate) fn revealed(&self) -> bool {
+        self.revealed
     }
 
     /// The map drawn as it's shown, for a node to show it in.

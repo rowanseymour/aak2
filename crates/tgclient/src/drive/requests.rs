@@ -135,14 +135,17 @@ pub(super) enum Request {
     /// the map's x runs right and its y up, under a grid labelled in
     /// metres, answering with a [`Minimap`].
     Minimap { file: String },
-    /// Saves a picture of the world straight down around where the camera
-    /// looks, `across` metres wide, with no interface over it, to a PNG
-    /// file under a grid labelled in metres, x running right and y up,
-    /// answering with an [`overhead::Taking`] once it's written.
+    /// Saves a picture of what's around where the camera looks, `across`
+    /// metres wide, with no interface over it, to a PNG file under a grid
+    /// labelled in metres, x running right and y up, answering with an
+    /// [`overhead::Taking`] once it's written. It's a plan in flat colours
+    /// unless `style` asks for the world rendered straight down.
     Overhead {
         file: String,
         #[serde(default = "overhead_across")]
         across: f32,
+        #[serde(default)]
+        style: overhead::Style,
     },
     /// Ends the program, as the game menu's Quit would.
     Quit {},
@@ -389,8 +392,12 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             });
         }
         Request::Minimap { file } => return Ok(data(&minimap(world, &file)?)),
-        Request::Overhead { file, across } => {
-            return Ok(data(&overhead::take(world, &file, across)?));
+        Request::Overhead {
+            file,
+            across,
+            style,
+        } => {
+            return Ok(data(&overhead::take(world, &file, across, style)?));
         }
         Request::Quit {} => _ = world.write_message(AppExit::Success),
         Request::Create {

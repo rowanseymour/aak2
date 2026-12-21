@@ -1,7 +1,9 @@
 //! A picture of the world straight down around where the camera looks,
 //! with no interface over it, [gridded](super::gridded) so that one
-//! reading it can tell where things are. Its own camera draws it, leaving
-//! the player's where it is, and the fog darkens the ground as in play.
+//! reading it can tell where things are: a [schematic](super::schematic)
+//! unless asked for it rendered. A rendered one has its own camera to draw
+//! it, leaving the player's where it is, and the fog darkens the ground as
+//! in play.
 
 use std::path::PathBuf;
 
@@ -36,19 +38,38 @@ pub(super) struct Overhead {
     frames: u32,
 }
 
-/// Where a picture was taken, as its request answers.
+/// How an overhead picture is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Style {
+    /// Flat colours with a key, from the match and the fog alone.
+    #[default]
+    Schematic,
+    /// The world as it's drawn in play, for catching drawing bugs.
+    Rendered,
+}
+
+/// Where a picture was taken, as its request answers, and for a
+/// schematic, what it shows.
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub(super) struct Taking {
     /// The bottom left corner of what it shows, in metres.
     pub(super) from: [f32; 2],
     pub(super) across: f32,
     pub(super) step: f32,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub(super) shown: Option<super::schematic::Shown>,
 }
 
-/// Starts a picture `across` metres wide around where the camera looks,
-/// saved to `file` once drawn; the reply waits for it, as for a
-/// screenshot.
-pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking, String> {
+/// Takes a picture `across` metres wide around where the camera looks,
+/// saved to `file`. A rendered one's reply waits for it to be drawn, as
+/// for a screenshot.
+pub(super) fn take(
+    world: &mut World,
+    file: &str,
+    across: f32,
+    style: Style,
+) -> Result<Taking, String> {
     if !(10.0..=2000.0).contains(&across) {
         return Err("across takes 10 to 2000 metres".into());
     }
@@ -56,6 +77,17 @@ pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking,
     let focus = cameras.single(world).map_err(|_| "no camera")?.focus;
     let [x, y] = map_point(focus);
     let origin = [x - across / 2.0, y - across / 2.0];
+    if style == Style::Schematic {
+        let (map, shown) = super::schematic::draw(world, origin, across)?;
+        let (pixels, step) = super::gridded::grid(&map, origin, across);
+        super::gridded::save(&pixels, std::path::Path::new(file))?;
+        return Ok(Taking {
+            from: origin,
+            across,
+            step,
+            shown: Some(shown),
+        });
+    }
     let target = (world.resource_mut::<Assets<Image>>())
         .add(tgrender::shot::target(UVec2::splat(SIDE as u32)));
     let eye = Transform::from_translation(space::world(x, y, HEIGHT))
@@ -92,6 +124,7 @@ pub(super) fn take(world: &mut World, file: &str, across: f32) -> Result<Taking,
         from: origin,
         across,
         step: super::gridded::step(across),
+        shown: None,
     })
 }
 

@@ -121,9 +121,10 @@ never needs a look of its own and each reply stands on its own. For example, cut
 
 - The playtest server adds `pictures`: the files the minimap and an overhead view were saved
   to after the turn, in the run's `turns/` folder, for the model to read or leave. Both are
-  north up under a grid in the metres orders take, and the overhead leaves out the
-  interface, which the reply already says. They're for finding the way and seeing what's
-  there; ids and places to give orders still come from the things listed.
+  north up under a grid in the metres orders take. The overhead is a plan of what's around
+  the camera in flat colours, showing only what `look` lists, with its colour key and the ids
+  it drew beside the file. They're for finding the way and seeing what's there; ids and places
+  to give orders still come from the things listed.
 - What the map places has the same id in every run, and what's made in play is known by the id
   a reply gives it, in the message that it's out or among the player's things.
 
