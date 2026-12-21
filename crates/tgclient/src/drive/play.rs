@@ -6,30 +6,9 @@ use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
 
 use crate::lobby::Lineup;
-use crate::{Loaded, Local, Orders, Raising, Selection, Sim};
+use crate::{Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
-
-/// Turns the sun's colours to the preset `preset` names at once, as a
-/// trigger would.
-pub(super) fn sun(world: &mut World, preset: &str) -> Result<(), String> {
-    let game = world.resource::<Loaded>().game.clone();
-    let presets = game.sun_presets();
-    let id = Id::from(preset);
-    if presets.iter().all(|p| p.ids.as_ref() != Some(&id)) {
-        let ids = presets.iter().filter_map(|p| p.ids.as_ref());
-        let ids = ids.map(Id::to_string).collect::<Vec<_>>().join(" ");
-        return Err(format!("no lighting preset \"{id}\"; there are {ids}"));
-    }
-    let sim = &mut world.resource_mut::<Sim>().0;
-    let at = sim.time;
-    (sim.triggers.suns).push(tgsim::SunChange {
-        sun: id,
-        at,
-        seconds: 0.0,
-    });
-    Ok(())
-}
 
 /// How far a match has played, and its hash, which copies of a match
 /// share while they've played out the same way.
@@ -180,51 +159,6 @@ impl Resources {
     }
 }
 
-/// A trigger of the map, and where it stands.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct Trigger {
-    pub(crate) id: u32,
-    pub(crate) name: String,
-    pub(crate) active: bool,
-    pub(crate) repeats: bool,
-    /// How many times it's run.
-    pub(crate) runs: u32,
-    /// The game time it last ran at.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) last_ran: Option<f32>,
-    /// Its events, conditions and effects, a line each, when asked for.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) lines: Option<Vec<String>>,
-}
-
-/// The map's triggers, or given one's id, that one with its events,
-/// conditions and effects.
-pub(crate) fn triggers(sim: &tgsim::World, id: Option<u32>) -> Result<Vec<Trigger>, String> {
-    let triggers = &sim.triggers;
-    let of = |t: usize, full: bool| {
-        let (trigger, switch) = (&triggers.list()[t], &triggers.switches[t]);
-        Trigger {
-            id: trigger.id,
-            name: trigger.name.clone(),
-            active: switch.active,
-            repeats: trigger.repeats,
-            runs: switch.runs,
-            last_ran: switch.last_ran,
-            lines: full.then(|| trigger.lines().collect()),
-        }
-    };
-    let all = 0..triggers.list().len();
-    match id {
-        None => Ok(all.map(|t| of(t, false)).collect()),
-        Some(id) => {
-            let t = (triggers.list().iter())
-                .position(|t| t.id == id)
-                .ok_or_else(|| format!("no trigger {id}"))?;
-            Ok(vec![of(t, true)])
-        }
-    }
-}
-
 /// A building, organization or flare on the map, whether the player can
 /// see it or not.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
@@ -299,52 +233,6 @@ pub(super) fn piece(sim: &tgsim::World, id: u32) -> Option<tgsim::Piece> {
             .map(tgsim::Piece::Organization)
     };
     building.or_else(organization)
-}
-
-/// The units standing where they'd have no room were the match saved and
-/// loaded: off the map or over ground closed to them. Nothing standing on
-/// the map keeps a unit out ([objects#units-load-past-things]).
-///
-/// [objects#units-load-past-things]: ../../../../docs/spec/objects.toml
-pub(super) fn stranded(sim: &tgsim::World) -> Vec<Stranded> {
-    (sim.stranded().into_iter())
-        .filter_map(|(u, blocker)| {
-            let tgsim::Blocker::Ground(tile) = blocker else {
-                return None;
-            };
-            let unit = &sim.units[u];
-            Some(Stranded {
-                unit: unit.id,
-                template: unit.template.to_string(),
-                organization: sim.organizations[unit.organization].id,
-                at: unit.position,
-                tile: [tile.x, tile.y],
-            })
-        })
-        .collect()
-}
-
-/// A unit standing on ground it can't cross.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-pub(super) struct Stranded {
-    unit: u32,
-    template: String,
-    organization: u32,
-    at: [f32; 2],
-    /// The tile it's closed out of.
-    tile: [i32; 2],
-}
-
-/// Has a kingdom win or lose the match, as a map's triggers can.
-pub(crate) fn decide(world: &mut World, kingdom: u32, won: bool) -> Result<Outcome, String> {
-    act(
-        world,
-        match won {
-            true => Action::Win(kingdom),
-            false => Action::Lose(kingdom),
-        },
-    )?;
-    Ok(Outcome::of(&world.resource::<Sim>().0))
 }
 
 /// Plays as the kingdom with id `kingdom` from here on, with nothing of
@@ -500,63 +388,6 @@ pub(super) fn destroy_selected(world: &mut World) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn triggers_lists_where_each_stands_and_shows_one_in_full() {
-        use tgmap::triggers::{Element, Trigger};
-        let mut sim = crate::orders::testing::fresh();
-        assert_eq!(triggers(&sim, None), Ok(Vec::new()));
-        let trigger = |id, name: &str, effects| Trigger {
-            id,
-            all_conditions: true,
-            active: true,
-            repeats: false,
-            activation_time: 0.0,
-            name: name.into(),
-            comment: String::new(),
-            next_element: 0,
-            events: Vec::new(),
-            conditions: Vec::new(),
-            effects,
-        };
-        let init = Element {
-            version: 4,
-            name: "map_init".into(),
-            id: 0,
-            parameters: Vec::new(),
-        };
-        let map = tgmap::Triggers {
-            version: 5,
-            next_id: 9,
-            triggers: vec![
-                trigger(7, "Start", vec![init]),
-                trigger(8, "Later", Vec::new()),
-            ],
-            variables: Vec::new(),
-            legacy: None,
-            unused_strings: Some(Vec::new()),
-        };
-        sim.triggers = tgsim::Triggers::new(Some(&map));
-        sim.triggers.switches[0].active = false;
-        sim.triggers.switches[0].runs = 1;
-        sim.triggers.switches[0].last_ran = Some(0.0625);
-        let listed = triggers(&sim, None).unwrap();
-        let said: Vec<_> = (listed.iter())
-            .map(|t| (t.id, t.name.as_str(), t.active, t.runs, t.last_ran))
-            .collect();
-        assert_eq!(
-            said,
-            [
-                (7, "Start", false, 1, Some(0.0625)),
-                (8, "Later", true, 0, None)
-            ]
-        );
-        assert!(listed.iter().all(|t| t.lines.is_none()));
-        let start = triggers(&sim, Some(7)).unwrap();
-        assert_eq!(start.len(), 1);
-        assert_eq!(start[0].lines, Some(vec!["effect map_init()".to_string()]));
-        assert_eq!(triggers(&sim, Some(6)), Err("no trigger 6".into()));
-    }
-
     /// A match of [`crate::orders::testing::fresh`] played as player 1, with
     /// a trigger, 7, that runs every 5 seconds.
     fn playing_on() -> World {
@@ -660,17 +491,5 @@ mod tests {
         assert_eq!(thing_at(&sim, 3), Ok([10.0, 20.0]));
         assert_eq!(thing_at(&sim, 1), Ok([10.0, 10.0]));
         assert!(thing_at(&sim, 99).is_err());
-    }
-
-    #[test]
-    fn stranded_lists_units_on_ground_they_cant_stand_on() {
-        let mut sim = crate::orders::testing::fresh();
-        assert_eq!(stranded(&sim), []);
-        sim.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
-        let at = sim.units[0].position;
-        sim.pathing.close(tgmap::Tile::at(at));
-        let stranded = stranded(&sim);
-        assert_eq!(stranded.len(), 1);
-        assert_eq!(stranded[0].tile, [5, 5]);
     }
 }

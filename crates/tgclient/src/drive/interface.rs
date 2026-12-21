@@ -80,21 +80,6 @@ pub(crate) fn ui(world: &mut World) -> Ui {
     Ui { buttons, unnamed }
 }
 
-pub(super) fn drag(world: &mut World, from: &str, to: &str) -> Result<(), String> {
-    super::input::drag(world, from, to)?;
-    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
-    Ok(())
-}
-
-pub(super) fn slide(world: &mut World, id: &str, share: f32) -> Result<(), String> {
-    if !(0.0..=1.0).contains(&share) {
-        return Err("a slider takes 0 to 1".into());
-    }
-    super::input::slide(world, id, share)?;
-    world.resource_mut::<Driver>().settling = SETTLE_FRAMES;
-    Ok(())
-}
-
 /// Puts the cursor on what a click is to land on, naming it rather than
 /// finding it where it's drawn, so the click reaches it wherever it is,
 /// and gives the click once the interface has taken in what it's over.
