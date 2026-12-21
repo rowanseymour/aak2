@@ -349,19 +349,28 @@ class Match:
 
     # Orders and requests the scripts give by position.
 
+    def give(self, things, do, **fields):
+        """Gives one order, as a turn does, without playing on, answering
+        with what it found, such as the ids selected, or failing on its
+        refusal."""
+        order = {"things": list(things), "do": do,
+                 **{k: v for k, v in fields.items() if v is not None}}
+        given, = self.ask("turn", orders=[order], at_most=0)["orders"]
+        if "refused" in given:
+            raise Failed(refusal(given["refused"]), given["refused"])
+        return given.get("ok")
+
     def select(self, things):
-        return self.ask("select", things=list(things))
+        return self.give(things, "select")
 
     def move(self, things, to):
-        return self.ask("move", things=list(things), to=to)
+        return self.give(things, "move", at=to)
 
     def order(self, action, things, target=None):
-        fields = {} if target is None else {"target": target}
-        return self.ask("order", action=action, things=list(things), **fields)
+        return self.give(things, action, at=target)
 
     def recruit(self, template, building, at=None):
-        fields = {} if at is None else {"at": at}
-        return self.ask("recruit", template=template, building=building, **fields)
+        return self.give([building], "recruit", what=template, at=at)
 
     def press(self, button, mouse="left"):
         return self.ask("press", button=button, mouse=mouse)
