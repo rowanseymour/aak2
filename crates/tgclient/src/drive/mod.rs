@@ -14,6 +14,7 @@ mod overhead;
 mod play;
 mod remote;
 mod requests;
+mod schematic;
 mod server;
 mod turn;
 mod wake;

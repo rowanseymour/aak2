@@ -231,8 +231,8 @@ class Run:
 
     def _pictures(self, answer):
         """`answer` with pictures saved now, for the playtester to read or
-        leave: the minimap, and the world straight down around where the
-        camera looks, each with where its grid falls. Also what the screen
+        leave: plans of the whole map and of what's around where the camera
+        looks, each with its colour key and where its grid falls. Also what the screen
         said while they were taken. A picture the game couldn't take is
         left out."""
         pictures = {}

@@ -31,11 +31,13 @@ afterwards from what it leaves, so you needn't check or sum it up yourself.
   that never says what it's waiting on is a finding. `docs/spec` is fine for how the game's rules
   work, through `python3 tools/spec.py find`, the only command to run.
 - Each turn's `pictures` are files you can `Read` when you need them, both north up under a
-  grid labelled in the metres orders take: the `minimap`, the whole map, to find your way
-  (water, roads, the fog, where fights are), and the `overhead`, the world straight down around
-  where the camera looks, to see what's there (buildings, trees, bridges, vehicles; soldiers
-  are only dots). Read nothing else with it. Take places to give orders from the grid or the
-  things listed, never from guessing at pixels, and `screenshot` to see what a player sees.
+  grid labelled in the metres orders take, plans in flat colours: the `minimap`, the whole
+  map, to find your way (what can be crossed, the fog, your supply), and the `overhead`, what's
+  around where the camera looks, to see what's there. Ground is darker where it's out of sight
+  and black where never seen. Go by each one's `key`, which says what each colour is, and
+  `drawn`, the ids of what it shows; read nothing else with them. Take places to give orders
+  from the grid or the things listed, never from guessing at pixels, and `screenshot` to see
+  what a player sees.
 - Give each turn a `why`, for the run's log.
 
 ## Reporting
