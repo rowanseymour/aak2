@@ -1,135 +1,199 @@
-"""Tests for what a playtest does without a game or a model: the tools it
-offers, how it passes the game's on, and what a run leaves.
+"""Tests for what a playtest does without a game or a model: reaching the
+game's MCP, and what a run leaves once it's finished.
 
     python3 -m unittest discover tools/playtest
 """
 
-import io
+import http.server
 import json
-import subprocess
+import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import server  # noqa: E402
-from session import TOOLS, Run, forwarded, play  # noqa: E402
+import playtest  # noqa: E402
+from playtest import play  # noqa: E402
 
 
-def thing(id, at, mine=False, moving=False):
-    return {"section": "mine" if mine else "seen", "kind": "organization",
-            "template": "regiment_rus_infantry", "id": id, "kingdom": 1, "at": at,
-            "health": 1.0, "moving": moving, "mine": mine}
+def look(time, objectives=()):
+    return {"time": time, "things": [], "objectives": list(objectives)}
 
 
-# The game's tools as it lists them, cut down.
-LISTED = [
-    {"name": "turn", "description": "Plays a turn", "inputSchema": {"type": "object"},
-     "outputSchema": {"type": "object"}},
-    {"name": "look", "description": "What the screen shows", "inputSchema": {"type": "object"}},
-    {"name": "press", "description": "Presses a button", "inputSchema": {"type": "object"}},
-]
+def turn(n, time, asked=None, answer=None):
+    answer = answer if answer is not None else {"orders": [], "look": look(time)}
+    return {"turn": n, "asked": asked or {"why": f"turn {n}"}, "answer": answer}
 
 
-class Mcp:
-    """Stands in for the game's MCP: a turn plays time on, and says so."""
-
-    def __init__(self, match):
-        self.match = match
-
-    def call(self, tool, arguments):
-        if tool == "turn":
-            if arguments.get("orders") == ["refuse"]:
-                refused = {"error": "bad_request", "why": "no such order"}
-                return {"isError": True, "content": [{"type": "text", "text": "refused"}],
-                        "structuredContent": {"refused": refused}}
-            self.match.wait(arguments.get("at_most", 60))
-            orders = [{"do": "move", "refused": {"error": "dimmed"}}] * len(
-                arguments.get("orders", []))
-            turned = {"orders": orders, "look": {"time": self.match.time}}
-            if "special" in arguments:
-                turned["special"] = {"refused": {"error": "missing"}}
-            return {"content": [{"type": "text", "text": json.dumps(turned)}],
-                    "structuredContent": turned}
-        if tool in ("minimap", "overhead"):
-            Path(arguments["file"]).write_bytes(b"png")
-            ok = {"file": arguments["file"], "step": 50.0}
-            heard = [{"event": "subtitle", "at": self.match.time, "text": tool}]
-            return {"content": [], "structuredContent": {"ok": ok, "heard": heard}}
-        raise AssertionError(tool)
-
-    def ask(self, request, **fields):
-        return None
+OBJECTIVES = [{"name": "objective_1", "standing": "completed", "text": "Move"},
+              {"name": "objective_2", "standing": "active", "text": "Win"}]
 
 
-class Match:
-    """Stands in for play.Match: a match whose things are what it's given."""
+class Finished(unittest.TestCase):
+    """A run finished from its folder, its match ended as given."""
 
-    def __init__(self, map, **_):
-        self.mcp = Mcp(self)
-        self.scratch = tempfile.mkdtemp()
-        self.time, self.steps, self.won = 0.0, 0, False
-        self.things = [thing(1, [10.0, 20.0], mine=True), thing(2, [50.0, 50.0])]
-        self.closed = None
-        self.objectives = [{"name": "objective_1", "standing": "completed", "text": "Move"},
-                           {"name": "objective_2", "standing": "active", "text": "Win"}]
-        self.at, self.cameras = {"at": [0.0, 0.0], "zoom": 0.5}, []
+    def setUp(self):
+        self.runs = Path(tempfile.mkdtemp())
+        self.games = Path(tempfile.mkdtemp())
+        self.dir = self.runs / "aa" / "tutorial01" / "modern-20261221-110000"
+        (self.dir / "turns").mkdir(parents=True)
+        run = {"map": "tutorial01", "game": "aa", "hud": "modern", "seed": 1,
+               "model": "claude-haiku-5-5", "judge": "claude-opus-5-5", "began": 0,
+               "pid": 0, "kingdom": 1}
+        (self.dir / "run.json").write_text(json.dumps(run))
+        self.ended = {"outcome": "given up: lost", "won": False, "time": 40.0, "over": False,
+                      "objectives": OBJECTIVES}
 
-    def look(self):
-        return {"time": self.time, "things": [dict(t) for t in self.things],
-                "buttons": [], "heard": [], "objectives": list(self.objectives),
-                "camera": dict(self.at)}
+    def played(self, *turns):
+        (self.dir / "turns" / "turns.jsonl").write_text(
+            "".join(json.dumps(t) + "\n" for t in turns))
+        for t in turns:
+            (self.dir / "turns" / f"{t['turn']:03}-screenshot.png").write_bytes(b"png")
 
-    def camera(self, at=None, zoom=None, pitch=None):
-        self.at["at"] = list(at)
-        self.cameras.append(list(at))
+    def finish(self, answer=None):
+        with mock.patch.object(playtest, "end_match", return_value=dict(self.ended)), \
+                mock.patch.object(playtest, "PLAYING", self.runs / "playing"):
+            return playtest.finish(self.dir, answer, games=self.games)
 
-    def screenshot(self, file):
-        Path(file).write_bytes(b"png")
+    def test_findings_keep_their_moment_and_go_into_the_report(self):
+        refused = {"refused": {"error": "bad_request"}, "heard": []}
+        self.played(turn(1, 2.0), turn(2, 10.0), turn(3, 20.0, answer=refused), turn(4, 30.0))
+        report = self.finish({"findings": [{"turn": 4, "finding": "the truck stopped"}]})
+        found, = report["findings"]
+        self.assertEqual([t["turn"] for t in found["turns"]], [2, 3, 4])
+        self.assertEqual((found["time"], found["screenshot"]), (30.0, "turns/004-screenshot.png"))
+        self.assertEqual((report["turns_used"], report["failed_requests"]), (4, 1))
+        written = (self.dir / "report.md").read_text()
+        self.assertIn("### 1. At turn 4, 30 game seconds\n\nthe truck stopped", written)
+        self.assertIn("## Objectives: 1/2 completed", written)
+        self.assertEqual(json.loads((self.dir / "report.json").read_text()), report)
 
-    def now(self):
-        return self.time
+    def test_the_start_is_the_first_turn_faded_in(self):
+        self.played(turn(1, 0.0), turn(2, 6.0))
+        report = self.finish({"shots": [{"turn": 1, "caption": "the beach"}]})
+        self.assertEqual(report["screenshots"],
+                         [{"file": "turns/002-screenshot.png", "caption": "The start"}])
+        self.assertEqual(report["shots"], [{"turn": 1, "time": 0.0, "caption": "the beach",
+                                            "file": "turns/001-screenshot.png"}])
 
-    def record(self, file=None):
-        if file:
-            Path(file).write_bytes(b"film")
-        return {"steps": self.steps, "orders": 0, "hash": f"{self.steps:016x}"}
+    def test_a_finding_after_the_match_is_over_is_kept(self):
+        self.ended.update(outcome="match over", won=True, over=True)
+        self.played(turn(1, 5.0))
+        report = self.finish({"findings": [{"turn": 1, "finding": "no debriefing music"}]})
+        self.assertEqual(len(report["findings"]), 1)
 
-    def wait(self, seconds):
-        self.time += seconds
-        self.steps += int(seconds * 16)
+    def test_a_run_adds_to_its_maps_history_and_notes(self):
+        self.played(turn(1, 5.0))
+        self.finish({"notes": ["the Corps HQ is north of the start"]})
+        self.ended["outcome"] = "match over"
+        self.finish()
+        rows = (self.dir.parent / "history.md").read_text().splitlines()
+        self.assertIn("| claude-haiku-5-5 | modern | given up |", rows[-2])
+        self.assertIn("| 1/2 | 0 | modern-20261221-110000 | claude-opus-5-5 |", rows[-2])
+        self.assertIn("| match over |", rows[-1])
+        notes = (self.games / "aa" / "tutorial01" / "notes.md").read_text()
+        self.assertEqual(notes, "# Playing tutorial01\n\n- the Corps HQ is north of the start\n")
 
-    def check(self):
-        if self.won:
-            raise play.Ended({"outcome": "match over", "won": True, "time": self.time,
-                              "over": True})
+    def test_a_history_with_fewer_columns_takes_the_new_ones(self):
+        old = "| 2026-12-18 | claude-opus-5-5 | modern | won | 1 s | 1 | 1 | 0/0 | 0 | run |"
+        (self.dir.parent / "history.md").write_text(
+            "# History\n\n| Began | Model |\n|---|---|\n" + old + "\n")
+        self.finish()
+        rows = (self.dir.parent / "history.md").read_text().splitlines()
+        self.assertIn("| Judge |", rows[4])
+        self.assertEqual(rows[6], old)
+        self.assertTrue(rows[7].endswith("| claude-opus-5-5 |"))
 
-    def debriefing(self, file):
-        Path(file).write_bytes(b"png")
+    def test_the_run_playing_is_forgotten_once_finished(self):
+        (self.runs / "playing").write_text(f"{self.dir}\n")
+        self.finish()
+        self.assertFalse((self.runs / "playing").exists())
 
-    def close(self, leave=None):
-        self.closed = leave
+
+    def test_a_bad_answer_is_refused_before_the_match_ends(self):
+        with mock.patch.object(playtest, "end_match") as ending:
+            with self.assertRaisesRegex(play.Failed, "findings"):
+                playtest.finish(self.dir, {"findings": [{"finding": "no turn"}]},
+                                games=self.games)
+        ending.assert_not_called()
+        report = self.finish({"findings": [{"turn": "2", "finding": "late"}], "notes": None})
+        self.assertEqual(report["findings"][0]["turn"], 2)
 
 
-class Tools(unittest.TestCase):
-    def test_the_game_s_turn_is_passed_on_beside_the_runs_own(self):
-        run = Run(runs=tempfile.mkdtemp(), opener=Match, lister=lambda: LISTED)
-        names = [t["name"] for t in run.tools()]
-        self.assertEqual(names, ["turn", *TOOLS])
-        turn, = forwarded(LISTED)
-        self.assertEqual(turn, {k: v for k, v in LISTED[0].items() if k != "outputSchema"})
-        for t in TOOLS.values():
-            self.assertFalse(t["inputSchema"]["additionalProperties"])
-            json.dumps(t)
+class Refusing:
+    """Stands in for the game's MCP once its match is gone."""
 
-    def test_the_game_s_tools_are_those_its_program_lists(self):
-        listed = json.dumps(LISTED)
-        program = Path(tempfile.mkdtemp()) / "aa"
-        program.write_text(f"#!/bin/sh\necho '{listed}'\n")
-        program.chmod(0o755)
-        self.assertEqual(play.tools(program=program), LISTED)
+    def __init__(self):
+        self.asked = []
+
+    def ask(self, request, **_):
+        self.asked.append(request)
+        if request == "outcome":
+            raise play.Failed("outcome: not_in_match")
+
+
+class Ending(unittest.TestCase):
+    def test_a_refusal_still_quits_the_game(self):
+        game = Refusing()
+        with mock.patch.object(play, "Attached", return_value=game), \
+                mock.patch.object(playtest, "gone") as gone:
+            ended = playtest.end_match(Path("run"), {"pid": 1, "kingdom": 1})
+        self.assertIn("not_in_match", ended["outcome"])
+        self.assertEqual(game.asked, ["outcome", "quit"])
+        gone.assert_called_once()
+
+    def test_a_pid_that_isnt_the_runs_game_is_left_alone(self):
+        with mock.patch.object(os, "kill") as kill:
+            playtest.gone(os.getpid(), Path(tempfile.mkdtemp()))
+        kill.assert_not_called()
+
+
+class Game(http.server.BaseHTTPRequestHandler):
+    """Stands in for the game's MCP over HTTP: a session from initialize
+    on, and outcome as its only tool."""
+
+    asked = []
+
+    def do_POST(self):
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Game.asked.append((message.get("method"), self.headers.get("Mcp-Session-Id")))
+        self.send_response(200 if "id" in message else 202)
+        self.send_header("Content-Type", "application/json")
+        if message.get("method") == "initialize":
+            self.send_header("Mcp-Session-Id", "s1")
+        self.end_headers()
+        if "id" in message:
+            result = {"structuredContent": {"ok": {"over": False}, "heard": []}}
+            self.wfile.write(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                                         "result": result}).encode())
+
+    def log_message(self, *_):
+        pass
+
+
+class Attached(unittest.TestCase):
+    def test_it_asks_in_the_session_the_game_began(self):
+        served = http.server.HTTPServer(("127.0.0.1", 0), Game)
+        threading.Thread(target=served.serve_forever, daemon=True).start()
+        try:
+            mcp = play.Attached(served.server_address[1])
+            self.assertEqual(mcp.ask("outcome"), {"over": False})
+        finally:
+            served.shutdown()
+            served.server_close()
+        self.assertEqual(Game.asked, [("initialize", None), ("notifications/initialized", "s1"),
+                                      ("tools/call", "s1")])
+
+    def test_no_game_on_the_port_is_closed(self):
+        served = http.server.HTTPServer(("127.0.0.1", 0), Game)
+        port = served.server_address[1]
+        served.server_close()
+        with self.assertRaises(play.Closed):
+            play.Attached(port)
 
 
 class Waits(unittest.TestCase):
@@ -141,180 +205,6 @@ class Waits(unittest.TestCase):
             match.wait(seconds=20, until="objective objective_11 completed")
         stopped[0]["why"] = "until"
         self.assertEqual(match.wait(until="idle 4097"), 20.0)
-
-
-class Runs(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.games = Path(tempfile.mkdtemp())
-        self.run = Run(runs=self.dir, opener=Match, games=self.games, lister=lambda: LISTED)
-
-    def logged(self):
-        return [json.loads(line) for line in (self.run.dir / "log.jsonl").read_text().splitlines()]
-
-    def test_a_turn_is_passed_on_and_logged_with_its_why_and_the_hash(self):
-        started = self.run.start("tutorial01")
-        self.assertEqual(len(started["look"]["things"]), 2)
-        turned = self.run.call("turn", {"orders": [{"things": [1], "do": "move"}], "at_most": 2,
-                                        "why": "to see what it can do"})
-        self.assertEqual(turned["look"], {"time": 2.0})
-        pictures = turned["pictures"]
-        self.assertTrue(pictures["minimap"]["file"].endswith("turns/001-minimap.png"))
-        self.assertTrue(Path(pictures["overhead"]["file"]).exists())
-        self.assertEqual(pictures["overhead"]["step"], 50.0)
-        self.assertEqual([h["text"] for h in turned["heard"]], ["minimap", "overhead"])
-        self.assertIn("000-minimap.png", started["pictures"]["minimap"]["file"])
-        with self.assertRaises(play.Failed):
-            self.run.call("turn", {"orders": ["refuse"]})
-        entries = self.logged()
-        self.assertEqual(entries[0]["start"]["map"], "tutorial01")
-        turn, refused = entries[1], entries[2]
-        self.assertEqual(turn["args"]["why"], "to see what it can do")
-        self.assertEqual(turn["answer"]["look"], {"time": 2.0})
-        self.assertEqual(turn["record"]["hash"], f"{32:016x}")
-        self.assertEqual(refused["refused"], {"error": "bad_request", "why": "no such order"})
-        self.assertEqual(self.run.failed, 2, "the refused order and the refused turn")
-        self.run.call("turn", {"special": {"op": "flare"}, "at_most": 0})
-        self.assertEqual(self.run.failed, 3, "and a refused special operation")
-        for _ in range(2):
-            self.run.call("turn", {"at_most": 0})
-        turns = sorted(f.name for f in (self.run.dir / "turns").iterdir())
-        self.assertEqual(len([f for f in turns if "overhead" in f]), 5, "none for the refused turn")
-
-    def test_findings_keep_their_moment_and_go_into_the_report(self):
-        self.run.start("tutorial01")
-        self.run.call("turn", {"at_most": 0})
-        self.run.call("turn", {"at_most": 1})
-        self.run.call("report", {"finding": "the regiment's tooltip names no cost"})
-        self.run.match.won = True
-        ended = self.run.call("turn", {"at_most": 10})
-        self.assertTrue(ended["ended"]["won"])
-        self.assertIs(self.run.match.closed, False)
-        report = json.loads((self.run.dir / "report.json").read_text())
-        found, = report["findings"]
-        self.assertEqual([c["tool"] for c in found["calls"]], ["turn", "turn"])
-        self.assertEqual(found["screenshot"], "finding-1.png")
-        self.assertTrue((self.run.dir / "ended.png").exists())
-        written = (self.run.dir / "report.md").read_text()
-        self.assertIn("![The debriefing](debriefing.png)", written)
-        self.assertIn("names no cost", written)
-        self.assertEqual(len(found["look"]["things"]), 2)
-        self.assertEqual(self.logged()[-1]["ended"]["won"], True)
-        self.assertTrue((self.run.dir / "match.film").exists())
-        with self.assertRaises(play.Failed):
-            self.run.call("turn", {})
-
-    def test_a_run_ends_unwon_once_its_turns_are_used(self):
-        self.run.start("tutorial01", turns=2)
-        self.run.call("turn", {"at_most": 0})
-        self.run.call("turn", {"at_most": 0})
-        ended = self.run.call("turn", {"at_most": 0})
-        self.assertEqual(ended["ended"]["outcome"], "out of turns: 2")
-        self.assertFalse(ended["ended"]["won"])
-        self.assertIs(self.run.match.closed, True)
-
-    def test_screenshots_go_into_the_report_with_the_camera_put_back(self):
-        self.run.start("tutorial01")
-        self.run.call("turn", {"at_most": 2})
-        self.assertFalse((self.run.dir / "start.png").exists())
-        self.run.call("turn", {"at_most": 4})
-        self.assertTrue((self.run.dir / "start.png").exists())
-        self.run.call("screenshot", {"caption": "the enemy's bunker", "at": 2})
-        self.assertEqual(self.run.match.cameras, [[50.0, 50.0], [0.0, 0.0]])
-        self.assertTrue((self.run.dir / "shot-1.png").exists())
-        self.run.call("end", {})
-        written = (self.run.dir / "report.md").read_text()
-        self.assertIn("![the enemy's bunker](shot-1.png)", written)
-        self.assertIn("![The start](start.png)", written)
-        self.assertIn("Objectives: 1/2 completed", written)
-
-    def test_a_finding_whose_screenshot_fails_is_kept(self):
-        self.run.start("tutorial01")
-        self.run.call("report", {"finding": "odd", "at": 99})
-        self.assertIsNone(self.run.findings[0]["screenshot"])
-        with self.assertRaises(play.Failed):
-            self.run.call("screenshot", {"caption": "nothing", "at": 99})
-
-    def test_a_run_not_over_has_no_debriefing(self):
-        self.run.start("tutorial01")
-        self.run.call("end", {})
-        self.assertFalse((self.run.dir / "debriefing.png").exists())
-
-    def test_a_run_adds_to_its_maps_history_and_notes(self):
-        self.run.start("tutorial01", model="claude-opus-5-5")
-        self.run.call("note", {"line": "the Corps HQ is north of the start"})
-        self.run.call("end", {})
-        started = self.run.start("tutorial01")
-        self.assertIn("north of the start", started["notes"])
-        self.run.call("end", {})
-        self.assertEqual(self.run.dir.parent, Path(self.dir) / "aa" / "tutorial01")
-        rows = (self.run.dir.parent / "history.md").read_text().splitlines()
-        first, second = rows[-2], rows[-1]
-        self.assertIn("| claude-opus-5-5 | modern | given up |", first)
-        self.assertIn("modern-", first)
-        self.assertIn("| 1/2 | 0 |", first)
-        self.assertIn("| unknown |", second)
-
-    def test_a_history_with_fewer_columns_takes_the_new_ones(self):
-        played = Path(self.dir) / "aa" / "tutorial01"
-        played.mkdir(parents=True)
-        old = "| 2026-12-18 | claude-opus-5-5 | modern | won | 1 s | 1 | 1 | 0/0 | 0 | run |"
-        (played / "history.md").write_text(
-            "# History\n\n| Began | Model |\n|---|---|\n" + old + "\n")
-        self.run.start("tutorial01", judge="claude-opus-5-5")
-        self.run.call("end", {})
-        rows = (played / "history.md").read_text().splitlines()
-        self.assertIn("| Judge |", rows[4])
-        self.assertEqual(rows[6], old)
-        self.assertTrue(rows[7].endswith("| claude-opus-5-5 |"))
-
-    def test_a_maps_notes_follow_the_games_at_start(self):
-        (self.games / "aa" / "tutorial01").mkdir(parents=True)
-        (self.games / "aa" / "notes.md").write_text("Playing AA\n")
-        (self.games / "aa" / "tutorial01" / "notes.md").write_text("Playing tutorial01\n")
-        started = self.run.start("tutorial01")
-        self.assertIn("Playing AA\nPlaying tutorial01", started["notes"])
-
-
-class Server(unittest.TestCase):
-    def test_it_finds_its_copy_in_the_sessions_worktree(self):
-        main = Path(tempfile.mkdtemp()).resolve() / "main"
-        served = main / "tools" / "playtest" / "server.py"
-        served.parent.mkdir(parents=True)
-        served.write_text("")
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
-        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "server"],
-                     ["worktree", "add", "-q", "../worktree"]):
-            subprocess.run([*git, "-C", main, *args], check=True)
-        worktree = main.parent / "worktree"
-        self.assertEqual(server.session_copy(served, worktree / "tools"),
-                         (worktree, worktree / "tools" / "playtest" / "server.py"))
-        self.assertIsNone(server.session_copy(served, main))
-        self.assertIsNone(server.session_copy(served, tempfile.mkdtemp()))
-
-    def test_it_answers_mcp_requests(self):
-        lines = [
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-             "params": {"protocolVersion": "2025-06-18"}},
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-             "params": {"name": "turn", "arguments": {}}},
-            {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
-        ]
-        out = io.StringIO()
-        run = Run(runs=tempfile.mkdtemp(), opener=Match, lister=lambda: LISTED)
-        server.serve(run, [json.dumps(line) for line in lines], out)
-        replies = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4])
-        self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
-        names = [t["name"] for t in replies[1]["result"]["tools"]]
-        self.assertIn("turn", names)
-        self.assertIn("report", names)
-        self.assertNotIn("press", names)
-        self.assertEqual(replies[2]["result"]["isError"], True)
-        self.assertEqual(replies[2]["result"]["content"][0]["text"], "no match: start one")
-        self.assertEqual(replies[3]["error"]["code"], -32601)
 
 
 if __name__ == "__main__":

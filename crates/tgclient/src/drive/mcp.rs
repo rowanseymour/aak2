@@ -4,7 +4,13 @@
 //! is the answer, as `ok` or, refused, `refused`, with `heard`: what the
 //! screen has said since the call before. The same comes as JSON text for
 //! a client that reads only that, and a screenshot as a picture too.
+//!
+//! Given a folder to keep turns in, each turn also saves pictures there, the
+//! `minimap`'s, the `overhead`'s and a screenshot, which its answer names in
+//! `pictures`, and adds a line to `turns.jsonl` there with what it was asked
+//! and its answer, so a run can be gone over once it's played.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -47,19 +53,54 @@ pub(crate) struct Game {
     /// Screenshots taken to no file of the client's, numbering the files
     /// they're kept in meanwhile.
     shots: AtomicU32,
+    /// Where each turn is kept, and the turns played so far.
+    turns: Option<Kept>,
 }
 
+struct Kept {
+    dir: PathBuf,
+    log: Mutex<std::fs::File>,
+    played: AtomicU32,
+}
+
+/// The pictures each turn kept saves, by the request that takes each.
+const PICTURES: [&str; 3] = ["minimap", "overhead", "screenshot"];
+
 impl Game {
-    /// The tools of the game called `name`, asking what `client` sends.
-    pub(crate) fn new(name: &str, client: Client) -> Arc<Game> {
-        Arc::new(Game {
+    /// The tools of the game called `name`, asking what `client` sends,
+    /// keeping each turn in `turns` if given.
+    pub(crate) fn new(
+        name: &str,
+        client: Client,
+        turns: Option<PathBuf>,
+    ) -> Result<Arc<Game>, String> {
+        let turns = match turns {
+            Some(dir) => {
+                let opened = std::fs::create_dir_all(&dir).and_then(|_| {
+                    let log = dir.join("turns.jsonl");
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(log)
+                });
+                let log = opened.map_err(|e| format!("{}: {e}", dir.display()))?;
+                Some(Kept {
+                    dir,
+                    log: Mutex::new(log),
+                    played: AtomicU32::new(0),
+                })
+            }
+            None => None,
+        };
+        Ok(Arc::new(Game {
             name: name.to_string(),
             tools: tools(),
             requests: requests(),
             asking: client.asking,
             heard: Mutex::new(client.heard),
             shots: AtomicU32::new(0),
-        })
+            turns,
+        }))
     }
 
     /// What the screen has said since it was last asked.
@@ -70,6 +111,22 @@ impl Game {
 
     /// Plays a turn, as [`TURN`] says.
     fn turn(&self, arguments: JsonObject) -> CallToolResult {
+        let Some(kept) = &self.turns else {
+            return self.played(arguments, None);
+        };
+        let n = kept.played.fetch_add(1, Ordering::Relaxed) + 1;
+        let asked = Value::Object(arguments.clone());
+        let called = self.played(arguments, Some(n));
+        let line = json!({"turn": n, "asked": asked, "answer": called.structured_content});
+        let mut log = kept.log.lock().expect("not poisoned");
+        if let Err(e) = writeln!(log, "{line}") {
+            bevy::log::error!("mcp turns: {e}");
+        }
+        called
+    }
+
+    /// Plays a turn, keeping its pictures as the `n`th turn if given.
+    fn played(&self, arguments: JsonObject, n: Option<u32>) -> CallToolResult {
         let turn = match Turn::read(Value::Object(arguments)) {
             Ok(turn) => turn,
             Err(refused) => return refused_with(refused, self.heard()),
@@ -96,11 +153,38 @@ impl Game {
         }
         taken["played"] = played;
         taken["look"] = seen;
+        if let Some(n) = n {
+            taken["pictures"] = self.pictures(n);
+        }
         taken["heard"] = Value::Array(self.heard());
         let structured = taken;
         let mut called = CallToolResult::success(vec![ContentBlock::text(structured.to_string())]);
         called.structured_content = Some(structured);
         called
+    }
+
+    /// Saves the `n`th kept turn's pictures, answering with what each
+    /// request said of its own and its file; one the game couldn't take
+    /// is left out.
+    fn pictures(&self, n: u32) -> Value {
+        let Some(kept) = &self.turns else {
+            return Value::Null;
+        };
+        let mut pictures = serde_json::Map::new();
+        for request in PICTURES {
+            let file = kept.dir.join(format!("{n:03}-{request}.png"));
+            let file = file.display().to_string();
+            let Ok(ok) = self.ask(json!({"request": request, "file": file})) else {
+                continue;
+            };
+            let mut picture = match ok {
+                Value::Object(said) => said,
+                _ => serde_json::Map::new(),
+            };
+            picture.insert("file".into(), file.into());
+            pictures.insert(request.into(), Value::Object(picture));
+        }
+        Value::Object(pictures)
     }
 
     /// Gives one order, as a turn would without playing on.
@@ -290,6 +374,12 @@ mod tests {
 
     /// A match being played, and the tools that ask it.
     fn playing() -> (World, Arc<Game>) {
+        playing_keeping(None)
+    }
+
+    /// A match being played, and the tools that ask it, keeping each turn
+    /// in `turns` if given.
+    fn playing_keeping(turns: Option<PathBuf>) -> (World, Arc<Game>) {
         let mut world = World::new();
         world.init_resource::<super::super::Driver>();
         world.init_resource::<bevy::time::Time<bevy::time::Real>>();
@@ -297,7 +387,7 @@ mod tests {
         world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
         let (remote, client) = super::super::Remote::new();
         world.insert_resource(remote);
-        (world, Game::new("aa", client))
+        (world, Game::new("aa", client, turns).unwrap())
     }
 
     #[test]
@@ -382,5 +472,29 @@ mod tests {
         );
         let refused = &called["structuredContent"]["refused"];
         assert_eq!(refused["error"], "bad_request", "{called}");
+    }
+
+    #[test]
+    fn each_kept_turn_is_logged_with_what_it_was_asked_and_its_answer() {
+        let dir = std::env::temp_dir().join(format!("mcp-turns-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut world, game) = playing_keeping(Some(dir.clone()));
+        let asked = json!({"orders": "none", "why": "a bad turn"});
+        let called = call(&mut world, game.clone(), "turn", asked.clone());
+        call(&mut world, game, "turn", json!({"at_most": "never"}));
+        let log = std::fs::read_to_string(dir.join("turns.jsonl")).unwrap();
+        let lines: Vec<Value> = log
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert_eq!((&lines[0]["turn"], &lines[0]["asked"]), (&json!(1), &asked));
+        assert_eq!(lines[0]["answer"], called["structuredContent"]);
+        assert_eq!(
+            lines[0]["answer"]["refused"]["error"], "bad_request",
+            "{log}"
+        );
+        assert_eq!(lines[1]["turn"], 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
