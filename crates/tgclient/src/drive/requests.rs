@@ -163,8 +163,6 @@ pub(super) enum Request {
     },
     /// Everything on the map, fog or not, as [`play::Object`]s.
     Objects {},
-    /// Plays as another kingdom from here on.
-    PlayAs { kingdom: Kingdom },
     /// The units that have had a route for a while without leaving where
     /// they stand, as [`crate::watch::Stuck`]s.
     Stuck {},
@@ -256,7 +254,6 @@ impl Request {
             Request::Look { hidden: true, .. } => "look",
             Request::Create { .. } => "create",
             Request::Objects {} => "objects",
-            Request::PlayAs { .. } => "play_as",
             Request::Stuck {} => "stuck",
             Request::DestroySelected {} => "destroy_selected",
             _ => return None,
@@ -382,11 +379,6 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             return Ok(data(&play::raise(world, &template, at, owner)?));
         }
         Request::Objects {} => return Ok(data(&play::objects(&world.resource::<crate::Sim>().0))),
-        Request::PlayAs { kingdom } => {
-            let id = kingdom.id(world)?;
-            play::play_as(world, id);
-            settle(world);
-        }
         Request::Stuck {} => return Ok(data(&crate::watch::stuck_units(world))),
         Request::DestroySelected {} => play::destroy_selected(world)?,
     }
@@ -557,7 +549,7 @@ mod tests {
         for (line, request) in [
             (r#"{"request":"objects"}"#, "objects"),
             (r#"{"request":"look","hidden":true}"#, "look"),
-            (r#"{"request":"play_as","kingdom":"2"}"#, "play_as"),
+            (r#"{"request":"create","template":"squad"}"#, "create"),
             (r#"{"request":"stuck"}"#, "stuck"),
         ] {
             assert_eq!(run(&mut world, line), Err(Refused::Cheat { request }));
@@ -570,17 +562,20 @@ mod tests {
 
     #[test]
     fn a_kingdom_is_named_by_id_or_name() {
-        assert_eq!(
-            parse(r#"{"request":"play_as","kingdom":782}"#),
-            Ok(Request::PlayAs {
-                kingdom: Kingdom::Id(782)
+        let raised = |kingdom| {
+            Ok(Request::Create {
+                template: "squad".into(),
+                at: None,
+                kingdom: Some(kingdom),
             })
+        };
+        assert_eq!(
+            parse(r#"{"request":"create","template":"squad","kingdom":782}"#),
+            raised(Kingdom::Id(782))
         );
         assert_eq!(
-            parse(r#"{"request":"play_as","kingdom":"kingdom_1"}"#),
-            Ok(Request::PlayAs {
-                kingdom: Kingdom::Name("kingdom_1".into())
-            })
+            parse(r#"{"request":"create","template":"squad","kingdom":"kingdom_1"}"#),
+            raised(Kingdom::Name("kingdom_1".into()))
         );
     }
 

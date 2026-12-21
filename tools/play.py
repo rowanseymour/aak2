@@ -395,11 +395,6 @@ class Match:
         return self.ask("create", template=template,
                         **{k: v for k, v in fields.items() if v is not None})
 
-    def play_as(self, kingdom):
-        """Plays as another kingdom, by id or name, from here on: a cheat."""
-        self.ask("play_as", kingdom=kingdom)
-        self.kingdom, self.stood = self._seen()["kingdom"], {}
-
     def record(self, file=None):
         """How many steps the match has played and its hash, which runs
         that have played out the same way share; given a file, also keeps

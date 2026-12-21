@@ -76,8 +76,8 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.
-- **Setting up a test**: with `--dev`, cheats such as `create` raise things and change who plays
-  whom. They get to a situation quickly but skip whatever a mission's triggers would have done
+- **Setting up a test**: with `--dev`, cheats such as `create` raise and destroy things.
+  They get to a situation quickly but skip whatever a mission's triggers would have done
   on the way there, so use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open. With
   `--mcp-turns`, each turn also saves plans of the whole map and of what's around the camera,

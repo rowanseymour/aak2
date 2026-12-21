@@ -210,7 +210,7 @@ own:
   with whether the match is over. Nothing skips the interface or sees through the fog, so a
   playtester can't cheat by mistake.
 - **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
-  things anywhere for any side, seeing through the fog, playing as another side and
+  things anywhere for any side, seeing through the fog and
   saying what's stuck, for working on a feature or a bug. Without it, each is refused
   as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as

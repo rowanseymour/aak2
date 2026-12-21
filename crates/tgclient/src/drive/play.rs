@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
 
-use crate::lobby::Lineup;
 use crate::{Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
@@ -233,16 +232,6 @@ pub(super) fn piece(sim: &tgsim::World, id: u32) -> Option<tgsim::Piece> {
             .map(tgsim::Piece::Organization)
     };
     building.or_else(organization)
-}
-
-/// Plays as the kingdom with id `kingdom` from here on, with nothing of
-/// the last one's selected.
-pub(crate) fn play_as(world: &mut World, kingdom: u32) {
-    world.resource_mut::<Local>().0 = Some(kingdom);
-    if let Some(mut lineup) = world.get_resource_mut::<Lineup>() {
-        lineup.seat(Some(kingdom));
-    }
-    (world.resource_mut::<Selection>()).retain_organizations(|_| false);
 }
 
 /// An organization [`raise`] raised.
