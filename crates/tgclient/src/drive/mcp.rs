@@ -215,7 +215,7 @@ impl Game {
 }
 
 /// The requests that aren't tools, since only a turn makes them.
-const TURNS_OWN: [&str; 5] = ["hover", "click", "key", "minimap", "overhead"];
+const TURNS_OWN: [&str; 6] = ["hover", "click", "key", "skip_scene", "minimap", "overhead"];
 
 pub(crate) fn tools() -> Vec<Tool> {
     let heard = Value::Object(schema::<Vec<look::Heard>>());
