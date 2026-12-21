@@ -88,4 +88,4 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 [`tools/play.py`](../tools/play.py) starts a map, passes on what's asked of the game's tools
 until its mission ends, and says how it ended. A script can use it as a Python module, or
 anything can over stdin and stdout; its own help says how. A model
-[playtests a map](playtesting.md) through a server of its own instead.
+[playtests a map](playtesting.md) through the game's own tools instead.

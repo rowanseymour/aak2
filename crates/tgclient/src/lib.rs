@@ -477,6 +477,7 @@ pub fn run(program: Program) -> ExitCode {
     let Some(Options {
         side,
         mcp: mcp_asked,
+        mcp_turns,
         screenshot,
         shot_after,
         headless,
@@ -507,7 +508,13 @@ pub fn run(program: Program) -> ExitCode {
     if let Some(asked) = mcp_asked {
         let (taking, client) = drive::Remote::new();
         remote = Some(taking);
-        let game = drive::Game::new(program.name, client);
+        let game = match drive::Game::new(program.name, client, mcp_turns) {
+            Ok(game) => game,
+            Err(e) => {
+                eprintln!("{}: {e}", program.name);
+                return ExitCode::from(2);
+            }
+        };
         let served = match asked {
             cli::Mcp::Stdio => {
                 drive::serve_stdio(game);

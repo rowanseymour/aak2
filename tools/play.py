@@ -45,6 +45,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,6 +157,68 @@ class Mcp:
             return answer["result"]
 
 
+class Attached(Mcp):
+    """The MCP of a game already running, over HTTP on a port of this
+    machine, as `--mcp <port>` serves it."""
+
+    def __init__(self, port):
+        self.url = f"http://127.0.0.1:{port}/mcp"
+        # Straight to this machine, whatever proxy the environment names.
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.session = None
+        self.heard = []
+        self.asked = 0
+        self._call("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
+                                  "clientInfo": {"name": "play.py", "version": "1"}},
+                   "initialize")
+        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _post(self, message):
+        """What the game answers a message with, if anything."""
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream",
+                   "MCP-Protocol-Version": PROTOCOL}
+        if self.session:
+            headers["Mcp-Session-Id"] = self.session
+        asked = urllib.request.Request(self.url, json.dumps(message).encode(), headers)
+        try:
+            with self.opener.open(asked, timeout=ANSWER_WAIT) as answered:
+                self.session = answered.headers.get("Mcp-Session-Id") or self.session
+                body = answered.read()
+        except urllib.error.HTTPError as e:
+            raise Failed(f"{message.get('method')}: HTTP {e.code}") from None
+        except OSError as e:
+            raise Closed(f"no game answers at {self.url}: {e}") from None
+        return json.loads(body) if body.strip() else None
+
+    def _call(self, method, params, what):
+        self.asked += 1
+        answer = self._post({"jsonrpc": "2.0", "id": self.asked, "method": method,
+                             "params": params})
+        if answer is None:
+            raise Closed(f"the game didn't answer {what}")
+        if "error" in answer:
+            raise Failed(f"{what}: {answer['error'].get('message')}")
+        return answer["result"]
+
+
+def debrief(mcp, file, poll=0.1):
+    """Leaves a match that's over for its debriefing, as a player would,
+    pressing End Mission, and saves the debriefing, which says how each
+    objective came out, to a PNG file. The match can't be played after."""
+    until = time.monotonic() + DEBRIEF_WAIT
+    # A mission a scripted scene ends goes to its debriefing unasked, and
+    # the dialog that asks comes a frame after the match is over.
+    while "debriefing.exit" not in (buttons := [b["id"] for b in mcp.ask("ui")["buttons"]]):
+        if time.monotonic() > until:
+            raise Failed(f"no debriefing came up; there's {', '.join(buttons) or 'nothing'}")
+        if "outcome.end" in buttons:
+            mcp.ask("press", button="outcome.end")
+        else:
+            time.sleep(poll)
+    mcp.ask("screenshot", file=str(file))
+
+
 def refusal(refused):
     """A refusal in words."""
     kind = refused["error"]
@@ -181,20 +245,6 @@ def build(game="aa", features=()):
                       cwd=ROOT, stdout=sys.stderr).returncode:
         raise Failed(f"couldn't build {game}")
     return ROOT / "target/release" / game
-
-
-def tools(game="aa", program=None):
-    """The MCP tools a game's program serves, as it lists them: this
-    checkout's build, else the main checkout's, which a new worktree may not
-    have built yet, else this checkout's built now, which can take minutes."""
-    if program is None:
-        built = [ROOT / "target/release" / game, main_checkout() / "target/release" / game]
-        program = next((p for p in built if p.exists()), None) or build(game)
-    program = Path(program)
-    listed = subprocess.run([program, "--mcp-tools"], capture_output=True, text=True)
-    if listed.returncode:
-        raise Failed(f"{program} listed no tools: {listed.stderr.strip()}")
-    return json.loads(listed.stdout)
 
 
 class Match:
@@ -398,20 +448,9 @@ class Match:
         raise Ended(self.ended)
 
     def debriefing(self, file):
-        """Leaves a match that's over for its debriefing, as a player would,
-        pressing End Mission, and saves the debriefing, which says how each
-        objective came out, to a PNG file. The match can't be played after."""
-        until = time.monotonic() + DEBRIEF_WAIT
-        # A mission a scripted scene ends goes to its debriefing unasked, and
-        # the dialog that asks comes a frame after the match is over.
-        while "debriefing.exit" not in (buttons := self._buttons()):
-            if time.monotonic() > until:
-                raise Failed(f"no debriefing came up; there's {', '.join(buttons) or 'nothing'}")
-            if "outcome.end" in buttons:
-                self.mcp.ask("press", button="outcome.end")
-            else:
-                time.sleep(self.poll)
-        self.mcp.ask("screenshot", file=str(file))
+        """Leaves a match that's over for its debriefing and saves it to a
+        PNG file, as `debrief` does."""
+        debrief(self.mcp, file, self.poll)
 
     def close(self, leave=None):
         """Quits the game, leaving what to look into a match with, unless
@@ -477,10 +516,6 @@ class Match:
                              f'{y:.1f} since {since:.1f} without leaving it')
         self.stood = stood
         return stuck
-
-    def _buttons(self):
-        """The buttons on screen, by id, each with why it's dimmed or None."""
-        return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
 
 
 def connect(game, menus=False):

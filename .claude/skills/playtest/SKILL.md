@@ -1,6 +1,6 @@
 ---
 name: playtest
-description: Playtests a map of AA or K2 as a person would. A playtester agent plays it through the playtest MCP server's tools, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [modern|original] [haiku|sonnet|opus|fable]" or a request to playtest a map.
+description: Playtests a map of AA or K2 as a person would. This skill starts the game, a playtester agent plays it through the game's own MCP, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [modern|original] [haiku|sonnet|opus|fable]" or a request to playtest a map.
 ---
 
 # Playtest
@@ -13,16 +13,31 @@ not from what the playtester says it did.
 
 ## Playing
 
-Start the `playtester` agent with the Agent tool, giving `model` the model named. With none
-named, pick by the map's notes, `tools/playtest/<game>/<map>/notes.md`. With no notes yet,
-the run is finding out how the map is played, so take `opus`. Once the map has notes from
-earlier runs, a faster model can follow them, so take `haiku`. Tell it:
+Pick the playtester's model: the one named, else by the map's notes,
+`tools/playtest/<game>/<map>/notes.md`. With no notes yet, the run is finding out how the map
+is played, so take `opus`. Once the map has notes from earlier runs, a faster model can follow
+them, so take `haiku`.
 
-- the map, and the interface: ours, `modern`, unless another was named;
-- to pass `model` to `start` as the full id of the model it runs on, such as
-  `claude-haiku-5-5`, and `judge` as yours.
+1. Start the game, giving the interface named, ours (`modern`) unless another was, and the
+   playtester's and your own full model ids:
 
-Wait for it to finish. It answers with the run's folder.
+   ```sh
+   python3 tools/playtest/playtest.py start MAP --hud modern --model claude-haiku-5-5 --judge claude-opus-5-5
+   ```
+
+   It answers with the run's folder and the notes to give the playtester.
+2. Start the `playtester` agent with the Agent tool, giving `model` the model picked, and
+   telling it the notes' files to read. Wait for it to finish. It answers with JSON: its
+   findings, shots and notes, and why it gave up if it did.
+3. Write that JSON to `answer.json` in the run's folder, and finish the run, which ends the
+   match, writes the report and adds the notes to the map's:
+
+   ```sh
+   python3 tools/playtest/playtest.py finish RUN --answer RUN/answer.json
+   ```
+
+   If the playtester gave no JSON, finish it with an `answer.json` you write from what it said.
+   Finish every run you start, even one that went wrong: the next can't start until you do.
 
 ## Judging
 
@@ -34,14 +49,13 @@ Read the run's `report.json` and look at its screenshots. Then:
 - **Findings**: for each, whether it's the game's fault or the playtester's own mistake, from
   its moment's requests and look. Check a rule it hangs on in `docs/spec` with
   `tools/spec.py find`.
-- **The playtester**: how well it played, from `log.jsonl`: turns used, the requests that
+- **The playtester**: how well it played, from `turns/turns.jsonl`, each turn as asked and answered: turns used, the requests that
   failed and why, time spent stuck or going round in circles, and objectives it could have
   completed but didn't.
 - **How the game ran**: the report's `perf`, the frame and tick times the game kept. Go by
   the ticks: the match is paused while the playtester thinks and has no window, so its frame
   times say little.
-- **Notes**: tidy the lines the run added to the map's `notes.md`, in the playtester's
-  checkout. Cut any that are wrong, repeat another or work round a fault, which is a finding.
+- **Notes**: tidy the lines the run added to the map's `notes.md`. Cut any that are wrong, repeat another or work round a fault, which is a finding.
 
 Write that up as `summary.md` in the run's folder, with the debriefing's screenshot. Then say
 in the conversation whether the run passed, which objectives were completed, the findings
