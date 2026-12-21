@@ -119,7 +119,7 @@ pub(crate) enum Stopped {
     Out { thing: u32 },
     /// An enemy's thing came into sight for the first time.
     Sighted { thing: u32 },
-    /// Something of the player's that was moving stopped.
+    /// Something of the player's that was moving as play began stopped.
     Idle { thing: u32 },
     /// The time given ran out.
     Time,
@@ -139,7 +139,6 @@ pub(crate) struct PlayedOn {
 #[derive(Debug, Clone, Copy)]
 struct Mine {
     health: f32,
-    moving: bool,
 }
 
 /// A match being played on until something needs the player.
@@ -153,6 +152,11 @@ pub(super) struct PlayingOn {
     known: HashSet<u32>,
     /// The player's things at the last look, by id.
     mine: HashMap<u32, Mine>,
+    /// The player's things moving as it began, by id, the only ones that
+    /// stop play as they go idle: one standing still can shuffle in place,
+    /// or take in new members walking to their places, with nothing to
+    /// turn to.
+    busy: HashSet<u32>,
     /// The player's things losing health at the last look, by id, which
     /// stop play only as they begin to.
     pub(super) losing: HashSet<u32>,
@@ -181,6 +185,10 @@ impl PlayingOn {
             told: world.resource::<Said>().told,
             known: things.iter().map(|t| t.id).collect(),
             mine: mine(&things),
+            busy: (things.iter())
+                .filter(|t| t.section == "mine" && t.moving)
+                .map(|t| t.id)
+                .collect(),
             losing,
         })
     }
@@ -249,7 +257,7 @@ impl PlayingOn {
         let sighted = enemy.filter(|t| !self.known.contains(&t.id));
         stopped.extend(sighted.map(|t| Stopped::Sighted { thing: t.id }));
         for t in mine {
-            if !t.moving && self.mine.get(&t.id).is_some_and(|m| m.moving) {
+            if !t.moving && self.busy.contains(&t.id) {
                 stopped.push(Stopped::Idle { thing: t.id });
             }
         }
@@ -265,13 +273,7 @@ impl PlayingOn {
 fn mine(things: &[Thing]) -> HashMap<u32, Mine> {
     (things.iter())
         .filter(|t| t.section == "mine")
-        .map(|t| {
-            let mine = Mine {
-                health: t.health,
-                moving: t.moving,
-            };
-            (t.id, mine)
-        })
+        .map(|t| (t.id, Mine { health: t.health }))
         .collect()
 }
 
@@ -397,5 +399,39 @@ mod tests {
         let mut on = PlayingOn::begin(&mut world, 10.0, Some(exists), HashSet::new()).unwrap();
         let played = on.look(&mut world).unwrap().unwrap();
         assert_eq!(played.stopped, [Stopped::Until]);
+    }
+
+    #[test]
+    fn play_stops_for_idle_only_for_what_was_busy_as_it_began() {
+        let mut world = playing();
+        let walk = |world: &mut World, to| {
+            let sim = &mut world.resource_mut::<Sim>().0;
+            let walk = tgsim::Command::Move {
+                organization: 0,
+                to,
+                facing: None,
+            };
+            sim.apply(1, walk).unwrap();
+            // As a turn's orders do, it plays on until it's set off.
+            while !look::things(world, false)[0].moving {
+                world.resource_mut::<Sim>().0.tick();
+            }
+        };
+        let played = |world: &mut World, on: &mut PlayingOn| loop {
+            if let Some(played) = on.look(world).unwrap() {
+                break played;
+            }
+            world.resource_mut::<Sim>().0.tick();
+        };
+        // Idle as it began, then moved a little and stood again, as one
+        // jostled in place does.
+        let mut on = PlayingOn::begin(&mut world, 5.0, None, HashSet::new()).unwrap();
+        walk(&mut world, [10.0, 11.0]);
+        assert_eq!(played(&mut world, &mut on).stopped, [Stopped::Time]);
+        // Sent somewhere as it began.
+        walk(&mut world, [10.0, 14.0]);
+        let mut on = PlayingOn::begin(&mut world, 30.0, None, HashSet::new()).unwrap();
+        let stopped = played(&mut world, &mut on).stopped;
+        assert_eq!(stopped, [Stopped::Idle { thing: 1 }]);
     }
 }
