@@ -58,8 +58,6 @@ pub struct Minimap {
     radar_factors: HashMap<Id, u32>,
     /// Each template's soft shape, which its footprint is.
     soft: HashMap<Id, Shape>,
-    /// Each of the map's terrain kinds' colour, by its index.
-    terrain: Vec<[u8; 3]>,
     colours: Colours,
     sizes: Sizes,
     ranks: Ranks,
@@ -490,7 +488,6 @@ pub fn setup(
         })
         .collect();
     let base = draw_ground(map, &colours);
-    let terrain = colours.iter().map(|&c| rgb(c)).collect();
     let mut image = Image::new_fill(
         Extent3d {
             width: PIXELS as u32,
@@ -519,7 +516,6 @@ pub fn setup(
         soft: (game.bodies().into_iter())
             .map(|(id, body)| (id, body.soft))
             .collect(),
-        terrain,
         colours: palette,
         spots: spots(map.ground.size(), sizes.picture),
         marks: Picture::new(sizes.picture),
@@ -743,18 +739,35 @@ pub fn update(
 /// The supply border's pieces across the image, but for where a zone just
 /// runs off the map.
 fn supply_lines(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<(Vec2, Vec2)> {
+    (supply_pieces(size, paths).into_iter())
+        .map(|(from, to)| (to_px(size, from), to_px(size, to)))
+        .collect()
+}
+
+/// The supply border's pieces on a map `size` across, in world units, but
+/// for where a zone just runs off the map.
+pub(crate) fn supply_pieces(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<([f32; 2], [f32; 2])> {
     let inside = tgck::map::CELL_SIZE / 2.0..=size - tgck::map::CELL_SIZE / 2.0;
     let on_map = |[x, y]: [f32; 2]| inside.contains(&x) && inside.contains(&y);
-    let mut lines = Vec::new();
+    let mut pieces = Vec::new();
     for path in paths {
         for (i, &from) in path.iter().enumerate() {
             let to = path[(i + 1) % path.len()];
             if on_map(from) && on_map(to) {
-                lines.push((to_px(size, from), to_px(size, to)));
+                pieces.push((from, to));
             }
         }
     }
-    lines
+    pieces
+}
+
+/// Where the corners of the game camera's view meet the ground, as the
+/// minimap outlines it.
+pub(crate) fn camera_view(world: &mut World) -> Option<[[f32; 2]; 4]> {
+    let mut cameras = world.query::<(&Camera, &RtsCamera)>();
+    let (camera, rts) = cameras.single(world).ok()?;
+    let transform = GlobalTransform::from(rts.transform());
+    view_corners(camera, &transform, rts.focus.y)
 }
 
 /// How a thing is marked: by its icon, its footprint or a unit's square.
@@ -1272,7 +1285,7 @@ impl Canvas<'_> {
 }
 
 /// The part of a line inside a square from 0 to `n` each way, if any.
-fn clip(a: Vec2, b: Vec2, n: f32) -> Option<(Vec2, Vec2)> {
+pub(crate) fn clip(a: Vec2, b: Vec2, n: f32) -> Option<(Vec2, Vec2)> {
     let d = b - a;
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (p, q) in [(-d.x, a.x), (d.x, n - a.x), (-d.y, a.y), (d.y, n - a.y)] {
@@ -1382,9 +1395,9 @@ impl Minimap {
         self.colours.outline
     }
 
-    /// The colour of the map's terrain kind at `kind`.
-    pub(crate) fn terrain(&self, kind: usize) -> [u8; 3] {
-        self.terrain.get(kind).copied().unwrap_or(rgb([0.5; 3]))
+    /// What the supply border is drawn in.
+    pub(crate) fn border(&self) -> [u8; 3] {
+        self.colours.border
     }
 
     /// A template's soft shape, which its footprint is.

@@ -1,10 +1,9 @@
-//! The [overhead](super::overhead) picture drawn as a plan rather than
-//! rendered: the ground flat in the minimap's terrain colours under the
-//! fog, and what `look` lists in the minimap's colours for how its side
-//! stands, so that a model reading it looks things up in its key instead of
-//! telling them apart by eye. It shows nothing `look` doesn't.
-
-use std::collections::BTreeMap;
+//! The overhead and minimap pictures drawn as a plan rather than
+//! rendered: the ground in a tone for what the terrain lets cross it, under
+//! the fog, the supply border and the camera's view as the minimap draws
+//! them, and what `look` lists in the minimap's colours for how its side
+//! stands, so that a model reading it can go by its key. It shows nothing
+//! `look` doesn't.
 
 use bevy::prelude::*;
 use tgdata::Shape;
@@ -26,15 +25,50 @@ pub(super) struct Keyed {
 /// What a schematic picture shows, besides where its grid falls.
 #[derive(Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(super) struct Shown {
-    /// Each colour in the picture: the ground's, by the terrain kind most
-    /// of it is, the most ground first, then the marks of things by how
-    /// their side stands.
+    /// Each colour in the picture: the ground's, then the lines, then the
+    /// marks of things by how their side stands.
     pub(super) key: Vec<Keyed>,
     /// How bright ground explored but out of sight is, of its colour.
     /// Ground never seen is black, as is what lies off the map.
     pub(super) fogged: f32,
     /// The ids of the things drawn, as `look` lists them.
     pub(super) drawn: Vec<u32>,
+}
+
+/// What the terrain lets cross a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Ground {
+    Land,
+    Water,
+    Closed,
+}
+
+impl Ground {
+    /// By which movers the terrain lets on, land and naval: ground land
+    /// units can cross counts as land even where ships can too.
+    fn of([land, naval]: [bool; 2]) -> Ground {
+        match (land, naval) {
+            (true, _) => Ground::Land,
+            (false, true) => Ground::Water,
+            (false, false) => Ground::Closed,
+        }
+    }
+
+    fn rgb(self) -> [u8; 3] {
+        match self {
+            Ground::Land => [176, 176, 168],
+            Ground::Water => [140, 176, 216],
+            Ground::Closed => [84, 84, 84],
+        }
+    }
+
+    fn means(self) -> &'static str {
+        match self {
+            Ground::Land => "ground land units can cross",
+            Ground::Water => "water only ships can cross",
+            Ground::Closed => "ground nothing can cross",
+        }
+    }
 }
 
 /// How a thing's drawn.
@@ -56,6 +90,8 @@ struct Mark {
     form: Form,
     rgb: [u8; 3],
     means: String,
+    /// Whether it's a unit's, drawn over buildings and markers.
+    unit: bool,
 }
 
 /// A dot's least radius, in pixels.
@@ -63,14 +99,38 @@ const DOT: f32 = 1.5;
 /// How much of a building's colour is kept when it's shown as last seen,
 /// the rest going to white.
 const REMEMBERED: f32 = 0.5;
+/// What the camera's view is outlined in, as on the minimap.
+const VIEW: [u8; 3] = [255; 3];
+
+/// Saves the schematic of the square `across` metres wide from `origin`,
+/// its bottom left, to a PNG file under a grid, answering with the grid's
+/// step and what it shows.
+pub(super) fn save(
+    world: &mut World,
+    origin: [f32; 2],
+    across: f32,
+    file: &str,
+) -> Result<(f32, Shown), String> {
+    let (map, shown) = draw(world, origin, across)?;
+    let (pixels, step) = super::gridded::grid(&map, origin, across);
+    super::gridded::save(&pixels, std::path::Path::new(file))?;
+    Ok((step, shown))
+}
+
+/// The whole map's side, in metres.
+pub(super) fn map_size(world: &World) -> f32 {
+    world.resource::<Loaded>().map.ground.size()
+}
 
 /// Draws the schematic of the square `across` metres wide from `origin`,
 /// its bottom left, as the picture's map: RGBA pixels [`SIDE`] each way.
 pub(super) fn draw(
-    world: &World,
+    world: &mut World,
     origin: [f32; 2],
     across: f32,
 ) -> Result<(Vec<u8>, Shown), String> {
+    let view = crate::minimap::camera_view(world);
+    let world = &*world;
     let minimap = world
         .get_resource::<Minimap>()
         .ok_or("the match has no minimap to take colours from")?;
@@ -79,21 +139,20 @@ pub(super) fn draw(
     let fog = world.get_resource::<crate::fog::Fog>();
     let revealed = minimap.revealed() || fog.is_some_and(|f| f.lifted);
     let size = map.ground.size();
-    let terrain = &map.terrain;
-    let tile = size / terrain.side as f32;
-    let mut kinds = BTreeMap::new();
-    let ground = |[x, y]: [f32; 2]| {
-        if !(0.0..size).contains(&x) || !(0.0..size).contains(&y) {
-            return None;
-        }
-        let kind = terrain.at((x / tile) as usize, (y / tile) as usize).terrain as usize;
+    let ground = |at: [f32; 2]| {
+        let on_map = at.iter().all(|c| (0.0..size).contains(c));
+        let open = sim
+            .pathing
+            .terrain_open(tgmap::Tile::at(at))
+            .filter(|_| on_map)?;
         let light = match (revealed, fog) {
-            (false, Some(fog)) => brightness(fog.at([x, y])),
+            (false, Some(fog)) => brightness(fog.at(at)),
             _ => 1.0,
         };
-        Some((kind, light))
+        Some((Ground::of(open), light))
     };
     let mut pixels = vec![0; SIDE * SIDE * 4];
+    let mut grounds = Vec::new();
     let metres = across / SIDE as f32;
     for j in 0..SIDE {
         for i in 0..SIDE {
@@ -106,35 +165,37 @@ pub(super) fn draw(
             let Some((kind, light)) = ground(at) else {
                 continue;
             };
-            if light > 0.0 {
-                *kinds.entry(kind).or_insert(0usize) += 1;
+            if light > 0.0 && !grounds.contains(&kind) {
+                grounds.push(kind);
             }
-            let rgb = minimap.terrain(kind).map(|c| (c as f32 * light) as u8);
+            let rgb = kind.rgb().map(|c| (c as f32 * light) as u8);
             pixels[p..p + 3].copy_from_slice(&rgb);
         }
     }
-    let marks = marks(world, minimap, sim, fog);
-    let drawn = paint(&mut pixels, &marks, origin, across, minimap.outline());
-    // Many terrain kinds share a colour, so each colour is named by the
-    // kind that covers most of the picture in it.
-    let mut by_colour: BTreeMap<[u8; 3], (usize, usize)> = BTreeMap::new();
-    for (&kind, &count) in &kinds {
-        let most = by_colour.entry(minimap.terrain(kind)).or_insert((kind, 0));
-        if count > most.1 {
-            *most = (kind, count);
-        }
-    }
-    let mut colours: Vec<_> = by_colour.into_iter().collect();
-    colours.sort_by_key(|&(_, (_, count))| std::cmp::Reverse(count));
-    let mut key: Vec<Keyed> = (colours.into_iter())
-        .map(|(rgb, (kind, _))| Keyed {
-            colour: hex(rgb),
-            means: format!(
-                "ground: {}",
-                terrain.names.get(kind).map_or("unknown", String::as_str)
-            ),
+    grounds.sort();
+    let mut key: Vec<Keyed> = (grounds.into_iter())
+        .map(|g| Keyed {
+            colour: hex(g.rgb()),
+            means: g.means().into(),
         })
         .collect();
+    let mut lined = |pieces: &[([f32; 2], [f32; 2])], rgb, means: &str| {
+        if line(&mut pixels, pieces, origin, across, rgb) {
+            key.push(Keyed {
+                colour: hex(rgb),
+                means: means.into(),
+            });
+        }
+    };
+    let outline = world.get_resource::<crate::supply::Outline>();
+    let supply = crate::minimap::supply_pieces(size, outline.map_or(&[], |o| &o.0));
+    lined(&supply, minimap.border(), "supply border");
+    if let Some(corners) = view {
+        let sides: Vec<_> = (0..4).map(|i| (corners[i], corners[(i + 1) % 4])).collect();
+        lined(&sides, VIEW, "what the camera shows");
+    }
+    let marks = marks(world, minimap, sim, fog);
+    let drawn = paint(&mut pixels, &marks, origin, across, minimap.outline());
     for mark in marks.iter().filter(|m| drawn.contains(&m.id)) {
         let keyed = Keyed {
             colour: hex(mark.rgb),
@@ -144,11 +205,45 @@ pub(super) fn draw(
             key.push(keyed);
         }
     }
-    let fogged = match revealed || fog.is_none() {
-        true => 1.0,
-        false => brightness(tgsim::Seen::Explored),
+    let hidden = fog.is_some_and(|f| !f.tiles().0.is_empty());
+    let fogged = match !revealed && hidden {
+        true => brightness(tgsim::Seen::Explored),
+        false => 1.0,
     };
     Ok((pixels, Shown { key, fogged, drawn }))
+}
+
+/// Draws lines two pixels thick between pairs of points over the
+/// picture's map, answering whether any of them showed.
+fn line(
+    pixels: &mut [u8],
+    pieces: &[([f32; 2], [f32; 2])],
+    origin: [f32; 2],
+    across: f32,
+    rgb: [u8; 3],
+) -> bool {
+    let scale = SIDE as f32 / across;
+    let px = |p: [f32; 2]| (Vec2::from(p) - Vec2::from(origin)) * scale;
+    let mut shown = false;
+    for &(from, to) in pieces {
+        let Some((a, b)) = crate::minimap::clip(px(from), px(to), SIDE as f32) else {
+            continue;
+        };
+        let steps = (b - a).abs().max_element().ceil().max(1.0) as i32;
+        for i in 0..=steps {
+            let p = a.lerp(b, i as f32 / steps as f32);
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (x, y) = (p.x.floor() as i32 + dx, p.y.floor() as i32 + dy);
+                if !(0..SIDE as i32).contains(&x) || !(0..SIDE as i32).contains(&y) {
+                    continue;
+                }
+                let at = ((SIDE - 1 - y as usize) * SIDE + x as usize) * 4;
+                pixels[at..at + 3].copy_from_slice(&rgb);
+                shown = true;
+            }
+        }
+    }
+    shown
 }
 
 /// The marks of what `look` lists: buildings by their footprints, paler as
@@ -195,6 +290,7 @@ fn marks(
                     form: Form::Footprint(soft, building.facing),
                     rgb,
                     means,
+                    unit: false,
                 });
             }
             "organization" => {
@@ -218,6 +314,7 @@ fn marks(
                         form,
                         rgb: colour(false),
                         means: format!("{side} unit"),
+                        unit: true,
                     });
                 }
             }
@@ -227,6 +324,7 @@ fn marks(
                 form: Form::Marker,
                 rgb: minimap.colour(true, Relation::Neutral),
                 means: "marker".into(),
+                unit: false,
             }),
         }
     }
@@ -262,8 +360,8 @@ fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// Paints `marks` in order over the picture's map, each edged a pixel
-/// wide in `edge`, answering with the ids of those with any of their own
+/// Paints `marks` over the picture's map, units over the rest, each edged
+/// a pixel wide in `edge`, answering with the ids of those with any of their own
 /// colour left showing, in the order first drawn.
 fn paint(
     pixels: &mut [u8],
@@ -285,38 +383,33 @@ fn paint(
         pixels[p..p + 3].copy_from_slice(&rgb);
         held[row * SIDE + x] = mark;
     };
-    for (m, mark) in marks.iter().enumerate() {
-        let centre = (Vec2::from(mark.at) - Vec2::from(origin)) * scale;
-        let rows = match mark.form {
-            Form::Footprint(shape, facing) => {
-                // One too small to make out is drawn as a dot, as a
-                // soldier is.
-                let rows = footprint(centre, Vec2::splat(scale), shape, facing);
-                let wide =
-                    (rows.iter()).any(|&(_, first, last)| last - first + 1 >= 2 * DOT as i32);
-                match rows.len() as f32 >= 2.0 * DOT && wide {
-                    true => rows,
-                    false => disc(centre, DOT),
-                }
-            }
-            Form::Dot(radius) => disc(centre, (radius * scale).max(DOT)),
-            Form::Marker => {
-                let (x, y) = (centre.x.floor() as i32, centre.y.floor() as i32);
-                let mut rows = vec![(y - 3, x - 3, x + 3), (y + 3, x - 3, x + 3)];
-                rows.extend((y - 2..=y + 2).flat_map(|y| [(y, x - 3, x - 3), (y, x + 3, x + 3)]));
-                rows
-            }
-        };
-        for &(y, first, last) in &rows {
-            for dy in -1..=1 {
-                for x in first - 1..=last + 1 {
-                    put(pixels, x, y + dy, edge, None);
+    let rows: Vec<_> = (marks.iter())
+        .map(|mark| {
+            rows(
+                mark,
+                (Vec2::from(mark.at) - Vec2::from(origin)) * scale,
+                scale,
+            )
+        })
+        .collect();
+    // Within a layer, every edge before any fill, so that marks crowded
+    // together share an outline rather than hiding each other's colours.
+    for layer in [false, true] {
+        let ours = || (0..marks.len()).filter(move |&m| marks[m].unit == layer);
+        for m in ours() {
+            for &(y, first, last) in &rows[m] {
+                for dy in -1..=1 {
+                    for x in first - 1..=last + 1 {
+                        put(pixels, x, y + dy, edge, None);
+                    }
                 }
             }
         }
-        for &(y, first, last) in &rows {
-            for x in first..=last {
-                put(pixels, x, y, mark.rgb, Some(m));
+        for m in ours() {
+            for &(y, first, last) in &rows[m] {
+                for x in first..=last {
+                    put(pixels, x, y, marks[m].rgb, Some(m));
+                }
             }
         }
     }
@@ -331,6 +424,29 @@ fn paint(
         }
     }
     drawn
+}
+
+/// The rows of pixels a mark fills, centred on a point of the picture
+/// `scale` pixels to the metre.
+fn rows(mark: &Mark, centre: Vec2, scale: f32) -> Vec<(i32, i32, i32)> {
+    match mark.form {
+        Form::Footprint(shape, facing) => {
+            // One too small to make out is drawn as a dot, as a soldier is.
+            let rows = footprint(centre, Vec2::splat(scale), shape, facing);
+            let wide = (rows.iter()).any(|&(_, first, last)| last - first + 1 >= 2 * DOT as i32);
+            match rows.len() as f32 >= 2.0 * DOT && wide {
+                true => rows,
+                false => disc(centre, DOT),
+            }
+        }
+        Form::Dot(radius) => disc(centre, (radius * scale).max(DOT)),
+        Form::Marker => {
+            let (x, y) = (centre.x.floor() as i32, centre.y.floor() as i32);
+            let mut rows = vec![(y - 3, x - 3, x + 3), (y + 3, x - 3, x + 3)];
+            rows.extend((y - 2..=y + 2).flat_map(|y| [(y, x - 3, x - 3), (y, x + 3, x + 3)]));
+            rows
+        }
+    }
 }
 
 /// The rows of pixels a disc fills, as [`footprint`] gives them.
@@ -368,6 +484,7 @@ mod tests {
             form,
             rgb,
             means: String::new(),
+            unit: false,
         }
     }
 
@@ -405,6 +522,43 @@ mod tests {
         let row = SIDE - 1 - 256;
         assert_eq!(pixel(&pixels, 256 + 15, row), [7; 3]);
         assert_eq!(pixel(&pixels, 256, row - 15), [0; 3]);
+    }
+
+    #[test]
+    fn crowded_units_keep_their_colours() {
+        let mut pixels = vec![0; SIDE * SIDE * 4];
+        // Dots two pixels apart, whose edges would cover each other.
+        let marks: Vec<_> = (0..5)
+            .map(|k| Mark {
+                unit: true,
+                ..mark(k, [10.5 + 2.0 * k as f32, 10.5], Form::Dot(0.0), [5; 3])
+            })
+            .collect();
+        let drawn = paint(&mut pixels, &marks, [0.0, 0.0], 512.0, [9; 3]);
+        assert_eq!(drawn, [0, 1, 2, 3, 4]);
+        for k in 0..5 {
+            assert_eq!(pixel(&pixels, 10 + 2 * k, SIDE - 1 - 10), [5; 3]);
+        }
+    }
+
+    #[test]
+    fn lines_are_clipped_to_the_picture() {
+        let mut pixels = vec![0; SIDE * SIDE * 4];
+        let pieces = [
+            ([-1000.0, 10.5], [1000.0, 10.5]),
+            ([600.0, 0.0], [700.0, 0.0]),
+        ];
+        assert!(line(&mut pixels, &pieces, [0.0, 0.0], 512.0, [3; 3]));
+        assert_eq!(pixel(&pixels, 0, SIDE - 1 - 10), [3; 3]);
+        assert_eq!(pixel(&pixels, SIDE - 1, SIDE - 1 - 10), [3; 3]);
+        assert!(!line(&mut pixels, &pieces[1..], [0.0, 0.0], 512.0, [4; 3]));
+    }
+
+    #[test]
+    fn ground_is_land_wherever_land_units_can_cross() {
+        assert_eq!(Ground::of([true, true]), Ground::Land);
+        assert_eq!(Ground::of([false, true]), Ground::Water);
+        assert_eq!(Ground::of([false, false]), Ground::Closed);
     }
 
     #[test]

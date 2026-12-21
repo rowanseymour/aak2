@@ -131,10 +131,15 @@ pub(super) enum Request {
         #[serde(default)]
         file: Option<String>,
     },
-    /// Saves the minimap as the player sees it to a PNG file, turned so
-    /// the map's x runs right and its y up, under a grid labelled in
-    /// metres, answering with a [`Minimap`].
-    Minimap { file: String },
+    /// Saves a picture of the whole map to a PNG file, x running right
+    /// and y up, under a grid labelled in metres, answering with a
+    /// [`Minimap`]. It's a plan in flat colours, as `overhead` draws, unless
+    /// `style` asks for the minimap as the player sees it.
+    Minimap {
+        file: String,
+        #[serde(default)]
+        style: overhead::Style,
+    },
     /// Saves a picture of what's around where the camera looks, `across`
     /// metres wide, with no interface over it, to a PNG file under a grid
     /// labelled in metres, x running right and y up, answering with an
@@ -391,7 +396,7 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
                 why: "a screenshot needs a file to save to".into(),
             });
         }
-        Request::Minimap { file } => return Ok(data(&minimap(world, &file)?)),
+        Request::Minimap { file, style } => return Ok(data(&minimap(world, &file, style)?)),
         Request::Overhead {
             file,
             across,
@@ -437,19 +442,32 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
     Ok(Value::Null)
 }
 
-/// A minimap saved as a picture: where, and how far apart its grid lines
-/// are in metres.
+/// A picture of the whole map saved: where, how far apart its grid lines
+/// are in metres, and for a schematic, what it shows.
 #[derive(serde::Serialize, schemars::JsonSchema)]
 struct Minimap {
     file: String,
     step: f32,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    shown: Option<super::schematic::Shown>,
 }
 
-fn minimap(world: &World, file: &str) -> Result<Minimap, Refused> {
-    let step = super::gridded::save_minimap(world, std::path::Path::new(file))?;
+fn minimap(world: &mut World, file: &str, style: overhead::Style) -> Result<Minimap, Refused> {
+    let (step, shown) = match style {
+        overhead::Style::Schematic => {
+            let size = super::schematic::map_size(world);
+            let (step, shown) = super::schematic::save(world, [0.0, 0.0], size, file)?;
+            (step, Some(shown))
+        }
+        overhead::Style::Rendered => (
+            super::gridded::save_minimap(world, std::path::Path::new(file))?,
+            None,
+        ),
+    };
     Ok(Minimap {
         file: file.into(),
         step,
+        shown,
     })
 }
 

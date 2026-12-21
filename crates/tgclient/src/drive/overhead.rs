@@ -78,9 +78,7 @@ pub(super) fn take(
     let [x, y] = map_point(focus);
     let origin = [x - across / 2.0, y - across / 2.0];
     if style == Style::Schematic {
-        let (map, shown) = super::schematic::draw(world, origin, across)?;
-        let (pixels, step) = super::gridded::grid(&map, origin, across);
-        super::gridded::save(&pixels, std::path::Path::new(file))?;
+        let (step, shown) = super::schematic::save(world, origin, across, file)?;
         return Ok(Taking {
             from: origin,
             across,

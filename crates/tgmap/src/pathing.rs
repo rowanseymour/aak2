@@ -283,6 +283,13 @@ impl Pathing {
         matches!((area(from), area(to)), (Some(a), Some(b)) if a == b && a != CLOSED)
     }
 
+    /// Which movers the terrain under the tile lets on, land and naval,
+    /// whatever stands on it; none off the map.
+    pub fn terrain_open(&self, tile: Tile) -> Option<[bool; 2]> {
+        let bits = self.tiles[tile.index(self.side)?];
+        Some([bits & LAND != 0, bits & NAVAL != 0])
+    }
+
     /// Whether a mover on `domain` can enter the tile; off the map it can't.
     pub fn passable(&self, tile: Tile, domain: Domain) -> bool {
         tile.index(self.side)
