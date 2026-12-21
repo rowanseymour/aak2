@@ -152,8 +152,8 @@ pub use views::{Pace, Slide, View, ViewMove};
 pub use walk_out::Walkers;
 pub use yards::Yard;
 
-/// Game seconds a [`World::tick`] moves time on at normal speed, and real
-/// seconds between ticks.
+/// Game seconds a [`World::tick`] moves time on, however fast the match is
+/// played.
 pub const TICK: f32 = 0.0625;
 
 /// Game seconds [`World::landings`] keeps each landing for.
@@ -249,7 +249,7 @@ pub(crate) fn falls_due(time: f32, step: f32, from: f32, every: f32) -> bool {
 
 /// Whether the step starting at game time `time` and lasting `step` holds a
 /// turn of the thing at `i` of those looked at every `every` seconds. Each
-/// thing's turns are put off by a whole number of normal ticks of its own,
+/// thing's turns are put off by a whole number of ticks of its own,
 /// so the looks are spread out.
 pub(crate) fn staggered(time: f32, step: f32, i: usize, every: f32) -> bool {
     let spread = (every / TICK).round().max(1.0) as usize;
@@ -368,10 +368,6 @@ pub struct World {
     pub steps: u64,
     /// Game seconds since the match began.
     pub time: f32,
-    /// How many times as fast as normal the match is played, which each
-    /// step moves game time on by
-    /// ([multiplayer](../../../docs/spec/multiplayer.toml#step-game-time)).
-    pub speed: f32,
     /// Whether defending buildings have had their first look round, which
     /// stands for the map loading.
     loaded: bool,
@@ -2072,9 +2068,12 @@ impl World {
         next_chance(&mut self.rng)
     }
 
-    /// Game seconds the step being played moves time on.
+    /// Game seconds a step moves time on, the same however fast the match
+    /// is played ([multiplayer#simulation-ticks]).
+    ///
+    /// [multiplayer#simulation-ticks]: ../../../docs/spec/multiplayer.toml
     pub fn step(&self) -> f32 {
-        TICK * self.speed
+        TICK
     }
 
     /// Whether the step being played holds a once-a-second beat of the
@@ -2209,7 +2208,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.
