@@ -42,8 +42,6 @@ PORT = 4518
 PLAYING = RUNS / "playing"
 # Game seconds after which a turn's screenshot shows the match faded in.
 FADED_IN = 5
-# Real seconds the game is given to start serving its MCP.
-STARTING = 180
 # Real seconds the game is given to quit.
 QUITTING = 10
 # How much of a call's answer report.md quotes.
@@ -61,10 +59,6 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
     else:
         playing = PLAYING.read_text().strip() if PLAYING.exists() else "its run"
         raise play.Failed(f"a game already answers on port {PORT}: finish {playing} first")
-    data = os.environ.get(f"{game.upper()}_INSTALL")
-    if not data:
-        raise play.Failed(f"no game folder: set {game.upper()}_INSTALL")
-    program = play.build(game)
     began = time.time()
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(began))
     played = RUNS / game / map
@@ -76,44 +70,17 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
             break
         except FileExistsError:
             dir = played / f"{hud}-{stamp}-{n}"
-    (dir / "options.toml").write_text(f"hud = {json.dumps(hud)}\n")
-    with open(dir / "game.log", "w") as log:
-        game_run = subprocess.Popen(
-            [program, os.path.expanduser(data), map, "--seed", str(seed), "--headless",
-             "--mcp", str(PORT), "--mcp-turns", dir / "turns", "--perf", dir / "perf.jsonl",
-             "--options", dir / "options.toml"],
-            cwd=play.ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-            start_new_session=True)
-    try:
-        mcp = attach(game_run)
-        play.until_in_match(mcp, game_run)
-        mcp.ask("pause", paused=True)
-        kingdom = mcp.ask("look")["kingdom"]
-    except BaseException:
-        game_run.kill()
-        raise
+    match = play.Match(map, game=game, seed=seed, hud=hud, port=PORT, scratch=dir,
+                       args=["--mcp-turns", dir / "turns", "--perf", dir / "perf.jsonl"])
+    pid = match.leave()
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "model": model,
-           "judge": judge, "began": began, "pid": game_run.pid, "kingdom": kingdom}
+           "judge": judge, "began": began, "pid": pid, "kingdom": match.kingdom}
     (dir / "run.json").write_text(json.dumps(run, indent=1))
     PLAYING.parent.mkdir(parents=True, exist_ok=True)
     PLAYING.write_text(f"{dir}\n")
     notes = [f for f in (GAMES / game / "notes.md", GAMES / game / map / "notes.md")
              if f.exists()]
     return {"run": str(dir), "notes": [str(f) for f in notes]}
-
-
-def attach(game_run):
-    """The game's MCP, once it serves it."""
-    until = time.monotonic() + STARTING
-    while True:
-        try:
-            return play.Attached(PORT)
-        except play.Closed:
-            if game_run.poll() is not None:
-                raise play.Failed(f"the game ended before serving its MCP ({game_run.returncode})")
-            if time.monotonic() > until:
-                raise play.Failed(f"the game didn't serve its MCP in {STARTING}s")
-            time.sleep(0.5)
 
 
 def finish(dir, answer=None, games=GAMES):

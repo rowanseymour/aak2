@@ -1,41 +1,22 @@
-#!/usr/bin/env python3
-"""Plays a map with no window until its mission ends, doing what's asked of
-it as a player would, then quits and says how it ended.
-
-    tools/play.py MAP [--game aa|k2] [--data DIR] [--seed N]
-                  [--hud modern|original] [--realtime] [--limit SECONDS] [--dev]
-    tools/play.py --load SAVE [...]
-
-Requests come on stdin, a JSON object a line, naming one of the game's MCP
-tools and its arguments by name, such as a turn of orders:
-
-    {"request": "turn", "orders": [{"things": [4097], "do": "move", "at": [140, 96]}]}
-
-Each is answered on stdout by a line of {"answer": ...}, or {"error": ...}
-if it couldn't be done, with the game's refusal in "refused", whose own
-"error" is its kind, such as "dimmed" or "out_of_sight". Once the mission ends,
-a last line of {"ended": ...} says how, and it quits, as it does when stdin
-ends. It exits 0 only if the player won.
-
-As a module, Match asks the same tools, as methods taking their arguments:
+"""Plays a map with no window, through the game's own MCP tools, for a
+script: Match starts it and asks the tools, as methods taking their
+arguments, until its mission ends.
 
     with Match("tutorial01") as match:
         match.move([4097], [140, 96])
         match.turn(orders=[{"things": [4097], "do": "select"}], at_most=30)
 
-The game folder comes from --data, else AA_INSTALL (or K2_INSTALL for K2).
-It plays the game through the game's own MCP tools, on its stdin and
-stdout, which offer only what a player has, so a run proves a map can be
+The game folder comes from data, else AA_INSTALL (or K2_INSTALL for K2).
+The tools offer only what a player has, so a run proves a map can be
 played fairly. The orders, and playing on until something needs the
 player, are the game's own; this only starts the match, ends it and says
-how. With --dev, the game also takes its cheats, for setting a scenario
-up, such as create and look's hidden. The match stays paused between
-requests, and plays on only while one plays it on, unless --realtime has
-it play on in real time throughout. A match that ends with the player not
+how. With dev, the game also takes its cheats, for setting a scenario up,
+such as create and look's hidden. The match stays paused between
+requests, and plays on only while one plays it on, unless realtime has it
+play on in real time throughout. A match that ends with the player not
 winning leaves a screenshot, a save and the game's log, which stderr names.
 """
 
-import argparse
 import json
 import os
 import queue
@@ -256,11 +237,16 @@ class Match:
 
     Given a program, it runs that build of the game rather than building
     this checkout's; options are settings for its options file beside the
-    HUD, such as {"subtitles": False}."""
+    HUD, such as {"subtitles": False}. Given a port, the game serves its
+    MCP there rather than on its stdin and stdout, in a session of its
+    own, so it can be left running for another client (`leave`). Its
+    options file and log go in scratch if given, else a folder of its own
+    that goes with a match won."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
                  hud="modern", realtime=False, limit=None, poll=0.1, dev=False,
-                 headless=True, features=(), args=(), program=None, options=None):
+                 headless=True, features=(), args=(), program=None, options=None,
+                 port=None, scratch=None):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
@@ -273,7 +259,8 @@ class Match:
         self.stood = {}
         # It runs from the checkout's root.
         program = Path(program).resolve() if program else build(game, features)
-        self.scratch = Path(tempfile.mkdtemp(prefix="play-"))
+        self.own_scratch = scratch is None
+        self.scratch = Path(scratch) if scratch else Path(tempfile.mkdtemp(prefix="play-"))
         # A save keeps its own map and chances.
         if load:
             match = ["--load", Path(load).resolve()]
@@ -290,14 +277,17 @@ class Match:
         (self.scratch / "options.toml").write_text(
             "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items()))
         self.log = open(self.scratch / "game.log", "w")
+        served = ["--mcp", *([str(port)] if port else [])]
+        piped = {} if port else {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
         self.game = subprocess.Popen(
-            [program, os.path.expanduser(data), *match, *args,
-             "--mcp", "--options", self.scratch / "options.toml"],
-            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
-            text=True, encoding="utf-8",
+            [program, os.path.expanduser(data), *match, *args, *served,
+             "--options", self.scratch / "options.toml"],
+            cwd=ROOT, stderr=self.log, text=True, encoding="utf-8",
+            **(piped or {"stdin": subprocess.DEVNULL, "stdout": self.log,
+                         "start_new_session": True}),
         )
         try:
-            self.mcp = connect(self.game, menus=menus)
+            self.mcp = attach(port, self.game) if port else connect(self.game, menus=menus)
             if not menus:
                 self.begun()
         except BaseException:
@@ -311,6 +301,14 @@ class Match:
         if not self.realtime:
             self.mcp.ask("pause", paused=True)
         self.kingdom = self._seen()["kingdom"]
+
+    def leave(self):
+        """Leaves the game running for another client to play, which only a
+        game serving its MCP on a port can be; answers with its pid."""
+        if self.game.stdin:
+            raise Failed("a game on stdin and stdout ends with its client")
+        self.log.close()
+        return self.game.pid
 
     def __enter__(self):
         return self
@@ -475,7 +473,8 @@ class Match:
                 pass
         # The game ends once nothing's left asking.
         try:
-            self.game.stdin.close()
+            if self.game.stdin:
+                self.game.stdin.close()
         except OSError:
             pass
         try:
@@ -485,7 +484,8 @@ class Match:
             status = self.game.wait()
         self.log.close()
         if not leave:
-            shutil.rmtree(self.scratch, ignore_errors=True)
+            if self.own_scratch:
+                shutil.rmtree(self.scratch, ignore_errors=True)
             return
         if status:
             # Without the lines saying what was asked, which asking fills it with.
@@ -534,6 +534,20 @@ def connect(game, menus=False):
     return mcp
 
 
+def attach(port, game, wait=180):
+    """Attaches to the game's MCP on a port once it serves it."""
+    until = time.monotonic() + wait
+    while True:
+        try:
+            return Attached(port)
+        except Closed:
+            if game.poll() is not None:
+                raise Failed(f"the game ended before serving its MCP ({game.returncode})")
+            if time.monotonic() > until:
+                raise Failed(f"the game didn't serve its MCP in {wait}s")
+            time.sleep(0.5)
+
+
 def until_in_match(mcp, game, deadline=None):
     """Waits for a match to have begun."""
     deadline = deadline or time.monotonic() + 180
@@ -549,66 +563,3 @@ def until_in_match(mcp, game, deadline=None):
         if time.monotonic() > deadline or game.poll() is not None:
             raise Failed("the game never started the match")
         time.sleep(0.2)
-
-
-def serve(match, lines, out):
-    """Answers requests, a JSON object a line, until the mission ends or
-    they do."""
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            asked = json.loads(line)
-            name = asked.pop("request", None)
-            if not isinstance(name, str):
-                raise Failed("a request names a tool in request")
-            answer = {"answer": match.look(**asked) if name == "look" else match.ask(name, **asked)}
-        except Ended as e:
-            answer = {"ended": e.how}
-        except Closed as e:
-            # Nothing more can be asked of a game that's gone.
-            match.ended = {"outcome": str(e), "won": False, "time": None}
-            answer = {"ended": match.ended}
-        except (Failed, TypeError, ValueError, AttributeError) as e:
-            answer = {"error": str(e)}
-            if isinstance(e, Failed) and e.refused:
-                answer["refused"] = e.refused
-        print(json.dumps(answer), file=out, flush=True)
-        if "ended" in answer:
-            return
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    parser.add_argument("map", nargs="?")
-    parser.add_argument("--game", default="aa", choices=["aa", "k2"])
-    parser.add_argument("--data", help="the game's folder")
-    parser.add_argument("--seed", type=int, default=1,
-                        help="what the match's chances are drawn from")
-    parser.add_argument("--load", type=Path, metavar="SAVE",
-                        help="carry on a saved game rather than starting a map")
-    parser.add_argument("--hud", default="modern", choices=["modern", "original"],
-                        help="the interface to play with")
-    parser.add_argument("--realtime", action="store_true",
-                        help="play on in real time, rather than only while a request waits")
-    parser.add_argument("--limit", type=float, metavar="SECONDS",
-                        help="end the mission after this much game time")
-    parser.add_argument("--dev", action="store_true",
-                        help="let the game take cheats, for setting a scenario up; "
-                             "leave it off to prove a map can be played fairly")
-    args = parser.parse_args()
-    try:
-        match = Match(args.map, game=args.game, data=args.data, seed=args.seed,
-                      load=args.load, hud=args.hud, realtime=args.realtime,
-                      limit=args.limit, dev=args.dev)
-    except Failed as e:
-        sys.exit(f"play.py: {e}")
-    with match:
-        serve(match, sys.stdin, sys.stdout)
-    sys.exit(0 if match.ended and match.ended["won"] else 1)
-
-
-if __name__ == "__main__":
-    main()

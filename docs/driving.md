@@ -85,7 +85,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 
 ## Playing a map from a script
 
-[`tools/play.py`](../tools/play.py) starts a map, passes on what's asked of the game's tools
-until its mission ends, and says how it ended. A script can use it as a Python module, or
-anything can over stdin and stdout; its own help says how. A model
+[`tools/play.py`](../tools/play.py) is a Python module that starts a map and asks the game's
+tools until its mission ends, then says how it ended; its docstring says how. Anything else
+can be an MCP client of the game itself, as above. A model
 [playtests a map](playtesting.md) through the game's own tools instead.
