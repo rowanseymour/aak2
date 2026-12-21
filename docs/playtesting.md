@@ -92,8 +92,8 @@ tool of its own, for scripts that test the interface itself.
 After the orders, the match plays on until one of these, checked in the game as it plays:
 
 - Without `until`, what a player would turn to: an objective that comes or changes, a message
-  or subtitle, one of the player's things attacked or lost, an order finished or a unit gone
-  idle, something made coming out, or an enemy's thing first in sight.
+  or subtitle, one of the player's things attacked or lost, something moving as play began
+  stopped, something made coming out, or an enemy's thing first in sight.
 - With `until`, only what it names, such as an objective's standing, a thing idle, money
   reaching an amount or a time.
 - `at_most` game seconds gone, or the match over.
