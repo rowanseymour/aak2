@@ -335,11 +335,16 @@ fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
     world.get_resource_mut::<Orders>().ok_or("no match".into())
 }
 
-/// Pauses the match, or plays it on.
+/// Pauses the match, or plays it on. During a scripted scene, a pause
+/// waits for it to end.
 pub(super) fn game_pause(world: &mut World, pause: bool) -> Result<(), String> {
+    let due = pause && cutscene(world);
     let mut orders = playing(world)?;
     barred(&orders, &Action::Pause(pause))?;
-    orders.act(Action::Pause(pause));
+    if !due {
+        orders.act(Action::Pause(pause));
+    }
+    world.resource_mut::<Driver>().pause_due = due;
     if pause && let Some(mut display) = world.get_resource_mut::<crate::displays::Displays>() {
         display.keep_paused();
     }

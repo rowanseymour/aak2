@@ -386,8 +386,7 @@ class Match:
         return self.mcp.ask("screenshot", file=str(file))
 
     def skip_scene(self):
-        """Hurries on the scripted scene playing, as a turn does, leaving
-        the match paused."""
+        """Hurries on the scripted scene playing, as a turn does."""
         self._did(self.ask("turn", skip_scene=True, at_most=0)["skip_scene"])
 
     def create(self, template, at=None, kingdom=None):

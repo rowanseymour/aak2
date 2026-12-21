@@ -72,7 +72,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   and says the game time it got to. `play_on` plays it on until something needs the player.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
   after one and before the next. Pause it first, and the match moves only when `advance` plays
-  it on.
+  it on. A scripted scene can't be paused: the pause comes once it ends.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.

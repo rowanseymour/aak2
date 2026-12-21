@@ -87,7 +87,8 @@ pub(super) enum Request {
     },
     /// The buttons on screen.
     Ui {},
-    /// Pauses the match, or plays it on.
+    /// Pauses the match, or plays it on. A pause asked for during a scripted
+    /// scene comes once it ends.
     Pause { paused: bool },
     /// Plays the match on at once, for game seconds.
     Advance { seconds: f32 },

@@ -156,8 +156,7 @@ pub(super) struct Turn {
     /// Where to point the camera.
     #[serde(default)]
     pub(super) camera: Option<View>,
-    /// Hurries on the scripted scene playing, as Escape does, pausing the
-    /// match once it's over.
+    /// Hurries on the scripted scene playing, as Escape does.
     #[serde(default)]
     pub(super) skip_scene: bool,
     /// Orders or special operations to read the tooltips of, such as what
@@ -381,7 +380,8 @@ impl Player<'_> {
             out.insert("camera".into(), result(self.camera(view)));
         }
         if turn.skip_scene {
-            out.insert("skip_scene".into(), result(self.skip_scene()));
+            let skipped = self.ask("skip_scene", json!({}));
+            out.insert("skip_scene".into(), result(skipped));
         }
         let orders = (turn.orders.iter()).map(|command| {
             let mut done = result(command.order().and_then(|o| self.give(&o)));
@@ -416,12 +416,6 @@ impl Player<'_> {
             }
         }
         self.ask("camera", fields)
-    }
-
-    fn skip_scene(&self) -> Result<Value, Value> {
-        self.ask("skip_scene", json!({}))?;
-        // A match can't be paused during a scene, so it's playing after one.
-        self.ask("pause", json!({"paused": true}))
     }
 
     /// Closes the panel that's up, if one is.
@@ -983,20 +977,6 @@ mod tests {
         assert_eq!(taken["orders"][0]["do"], "select");
         assert_eq!(taken["orders"][0]["refused"]["error"], "unknown");
         assert_eq!(taken["open"], json!({"ok": null}));
-    }
-
-    #[test]
-    fn a_match_is_paused_once_its_scene_is_skipped() {
-        // Playing, as a match always is during a scene.
-        let fake = Fake::new(json!({"time": 0.0, "paused": false, "selected": [],
-            "buttons": [], "things": []}));
-        let turn = Turn::read(json!({"skip_scene": true})).unwrap();
-        let taken = Player { game: &fake }.take(&turn);
-        assert_eq!(taken["skip_scene"], json!({"ok": null}));
-        let asked = fake.asked.borrow();
-        let skipped = asked.iter().position(|r| r["request"] == "skip_scene");
-        let paused = (asked.iter()).position(|r| r["request"] == "pause" && r["paused"] == true);
-        assert!(skipped.is_some() && skipped < paused, "{asked:?}");
     }
 
     #[test]
