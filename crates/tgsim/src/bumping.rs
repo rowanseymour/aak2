@@ -540,8 +540,14 @@ impl World {
             self.detour_by(u, &points);
             return;
         }
-        let ahead = normalised([next[0] - at[0], next[1] - at[1]])
-            .map(|d| crate::geometry::ahead(at, d, 2.0 * step));
+        // Clear along its leg's heading, not just the way to its point, it
+        // carries on turning onto it: a unit already facing it, blocked,
+        // would otherwise carry on into the same thing every step.
+        let heading = match unit.course.leg {
+            Some(leg) => Some(leg.heading),
+            None => crate::geometry::heading(unit.from, next),
+        };
+        let ahead = heading.map(|d| crate::geometry::ahead(at, d, 2.0 * step));
         if ahead.is_some_and(|p| clear((at, p))) {
             return;
         }
@@ -1152,5 +1158,61 @@ mod tests {
             "at {:?}",
             w.units[0].position
         );
+    }
+
+    /// [movement#blocked-until-free]: a truck sent to unpack, facing its
+    /// leg's heading in a gap between two buildings with one of them across
+    /// that heading and the gap too narrow to go round in, works a
+    /// short-range route out rather than carry on into it, however clear
+    /// the way to its spot, and unpacks there.
+    ///
+    /// [movement#blocked-until-free]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_truck_facing_a_building_across_its_way_in_a_gap_gets_out_to_unpack() {
+        let mut t = truck();
+        t.owner = 7;
+        t.place([25.3, 23.3], [0.0, 1.0]);
+        let m = &mut t.members[0];
+        m.shape = Some(Shape::Circle { radius: 0.65 });
+        m.fighter.as_mut().unwrap().soft = Shape::Circle { radius: 1.68 };
+        let pathing = Pathing::uniform(30, Domain::Land);
+        let mut w = World::from_organizations(crate::Sides::default(), pathing, &[t]);
+        let hq = |x, y| {
+            let shape = Shape::Rect {
+                width: 10.0,
+                height: 10.0,
+            };
+            Obstacle::new([x, y], [0.0, -1.0], shape)
+        };
+        // And a post further along the gap, across the way out along it.
+        let post = Obstacle::new([21.5, 22.7], [0.0, 1.0], Shape::Circle { radius: 0.3 });
+        let around = [hq(25.0, 17.0), hq(21.0, 29.0), post];
+        for o in &around {
+            w.pathing.block(o);
+        }
+        w.scenery.extend(around.iter().cloned());
+        let to = [8.0, 26.0];
+        let unpack = crate::Command::Unpack {
+            organization: 0,
+            at: to,
+            facing: [0.0, 1.0],
+        };
+        w.apply(7, unpack).unwrap();
+        w.tick();
+        // Swung round onto a leg whose heading, made from back where the
+        // leg began, runs into the building above it.
+        let heading = normalised([-0.907, 0.421]).unwrap();
+        let unit = &mut w.units[0];
+        (unit.position, unit.facing) = ([25.3, 23.28], heading);
+        unit.turn_radius = 3.0;
+        unit.course.path = vec![to];
+        unit.course.detours = 0;
+        unit.course.leg = Some(crate::Leg {
+            heading,
+            aim: to,
+            snapped: false,
+        });
+        run_until(&mut w, 30.0, |w| !w.buildings.is_empty());
+        assert!(crate::distance(w.buildings[0].position, to) < 0.1);
     }
 }
