@@ -7,10 +7,10 @@ match through the game's own MCP tools in between.
     tools/playtest/playtest.py finish RUN [--answer FILE]
 
 start builds this checkout's game, starts the map paused with no window on
-the port the playtester agent attaches to, keeping each turn in the run's
+the port the playtester agent attaches to, keeping its calls in the run's
 folder, and answers with the folder and the notes to give the playtester.
 finish ends the match, keeping what's left to go over, and writes the run's
-report from its turns and the playtester's answer, adding the answer's notes
+report from its calls and the playtester's answer, adding the answer's notes
 to the map's. docs/playtesting.md says how a run goes and what it leaves.
 """
 
@@ -40,13 +40,14 @@ GAMES = HERE
 PORT = 4518
 # The run being played, so the next start can say which to finish.
 PLAYING = RUNS / "playing"
-# Game seconds after which a turn's screenshot shows the match faded in.
+# Game seconds after which a survey's screenshot shows the match faded in.
 FADED_IN = 5
 # Real seconds the game is given to quit.
 QUITTING = 10
 # How much of a call's answer report.md quotes.
 ANSWER_SHOWN = 300
-# How many turns before a finding, its own included, it keeps, for its moment.
+# How many surveys before a finding, its own included, it keeps the calls
+# from, for its moment.
 MOMENT = 3
 
 
@@ -71,7 +72,7 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
         except FileExistsError:
             dir = played / f"{hud}-{stamp}-{n}"
     match = play.Match(map, game=game, seed=seed, hud=hud, port=PORT, scratch=dir,
-                       args=["--mcp-turns", dir / "turns", "--perf", dir / "perf.jsonl"])
+                       args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl"])
     pid = match.leave()
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "model": model,
            "judge": judge, "began": began, "pid": pid}
@@ -103,7 +104,7 @@ def finish(dir, answer=None, games=GAMES):
 
 def answered(answer):
     """The playtester's answer, as the playtester agent gives it, with
-    every list there and each turn a number, or Failed saying what's wrong."""
+    every list there and each survey a number, or Failed saying what's wrong."""
     def listed(key, *fields):
         given = answer.get(key) or []
         if not isinstance(given, list):
@@ -113,11 +114,11 @@ def answered(answer):
         kept = []
         for item in given:
             try:
-                kept.append({**item, "turn": int(item["turn"]),
+                kept.append({**item, "survey": int(item["survey"]),
                              **{f: str(item[f]) for f in fields}})
             except (TypeError, KeyError, ValueError):
                 raise play.Failed(f"the answer's {key} has {json.dumps(item)}, "
-                                  f"not a turn and {' and '.join(fields)}") from None
+                                  f"not a survey and {' and '.join(fields)}") from None
         return kept
     gave_up = answer.get("gave_up")
     return {"findings": listed("findings", "finding"), "shots": listed("shots", "caption"),
@@ -128,10 +129,17 @@ def end_match(dir, run, gave_up=None):
     """Ends the match, keeping its film, the end's screenshot, the
     debriefing a match that's over goes on to and a save of one not won,
     then quits the game; answers with how it ended."""
-    ended = last_seen(dir, gave_up)
-    mcp = None
+    mcp, gone_by = None, None
     try:
         mcp = play.Attached(PORT)
+        # The match may have played on since the playtester last looked.
+        mcp.ask("survey")
+    except play.Failed as e:
+        gone_by = e
+    ended = last_seen(dir, gave_up)
+    try:
+        if mcp is None:
+            raise gone_by
         keep(mcp, "record", dir / "match.film")
         keep(mcp, "screenshot", dir / "ended.png")
         if not ended["won"]:
@@ -151,20 +159,21 @@ def end_match(dir, run, gave_up=None):
 
 
 def last_seen(dir, gave_up=None):
-    """How the match stood as the run's last turn saw it, the match having
-    been paused since."""
-    looks = [t["answer"]["look"] for t in turns(dir).values() if "look" in (t["answer"] or {})]
-    # A turn that ends as the match is left sees nothing.
-    seen = next((look for look in reversed(looks) if look), {})
+    """How the match stood as the run's last survey saw it."""
+    asked = [c["answer"] or {} for c in calls(dir) if c["tool"] == "survey"]
+    looks = [a["ok"] for a in asked if "ok" in a]
+    seen = looks[-1] if looks else {}
+    # A debriefing doesn't say the time.
+    time = next((s["time"] for s in reversed(looks) if "time" in s), None)
     came = play.came_out(seen)
     if came:
         outcome, won = came
-    elif looks and not looks[-1]:
+    elif asked and "ok" not in asked[-1]:
         outcome, won = "couldn't tell how the match ended: it had been left", False
     else:
         outcome, won = f"given up: {gave_up}" if gave_up else "given up", False
-    return {"outcome": outcome, "won": won, "time": seen.get("time"), "over": bool(came),
-            "objectives": seen.get("objectives", [])}
+    return {"outcome": outcome, "won": won, "time": time, "over": bool(came),
+            "objectives": seen.get("debriefing", seen).get("objectives", [])}
 
 
 def keep(mcp, request, file):
@@ -177,11 +186,11 @@ def keep(mcp, request, file):
 
 def gone(pid, dir):
     """Waits for the run's game to quit, ending it if it doesn't. A pid
-    whose program isn't keeping this run's turns is another's, taken once
+    whose program isn't keeping this run's log is another's, taken once
     the game had gone."""
     ran = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
                          capture_output=True, text=True).stdout
-    if str(dir / "turns") not in ran:
+    if str(dir / "log") not in ran:
         return
     until = time.monotonic() + QUITTING
     while time.monotonic() < until:
@@ -196,57 +205,62 @@ def gone(pid, dir):
         pass
 
 
-def turns(dir):
-    """The run's turns, as the game kept them, by number."""
-    log = dir / "turns" / "turns.jsonl"
+def calls(dir):
+    """The run's calls of the playtester's tools, as the game kept them."""
+    log = dir / "log" / "calls.jsonl"
     lines = log.read_text().splitlines() if log.exists() else []
-    return {t["turn"]: t for t in map(json.loads, filter(str.strip, lines))}
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def surveyed(called):
+    """The surveys among a run's calls, by number, each what it saw."""
+    seen = [(c["answer"] or {}).get("ok") for c in called if c["tool"] == "survey"]
+    return {s["survey"]: s for s in seen if s}
 
 
 def refusals(answer):
-    """How many of what a turn asked for were refused: the whole turn, or
-    its orders and the rest it asked for."""
+    """How much of what a call asked for was refused: the whole call, or a
+    command's orders and the rest it asked for."""
     if not answer or "refused" in answer:
         return 1
-    parts = [*(answer.get("orders") or []), *(answer.get("explained") or [])]
-    parts += [answer[k] for k in ("special", "open", "camera", "skip_scene", "closed")
-              if isinstance(answer.get(k), dict)]
+    done = answer.get("ok")
+    if not isinstance(done, dict):
+        return 0
+    parts = [*(done.get("orders") or []), *(done.get("explained") or [])]
+    parts += [done[k] for k in ("special", "open", "camera", "skip_scene", "closed")
+              if isinstance(done.get(k), dict)]
     return sum("refused" in p for p in parts)
 
 
-def time_of(turn):
-    """The game time a turn ended at, if it says."""
-    look = ((turn or {}).get("answer") or {}).get("look") or {}
-    return look.get("time")
-
-
 def screenshot(dir, n):
-    """The screenshot a turn kept, relative to the run's folder, if it did."""
-    shot = Path("turns") / f"{n:03}-screenshot.png"
+    """The screenshot a survey kept, relative to the run's folder, if it did."""
+    shot = Path("log") / f"{n:03}-screenshot.png"
     return str(shot) if (dir / shot).exists() else None
 
 
 def written_up(dir, run, ended, answer):
-    """The run's report, from how it ended, its turns and the playtester's
+    """The run's report, from how it ended, its calls and the playtester's
     answer."""
-    played = turns(dir)
+    called = calls(dir)
+    surveys = surveyed(called)
+    time_of = lambda n: surveys.get(n, {}).get("time")
     findings = []
     for found in answer.get("findings", []):
-        n = found["turn"]
-        moment = [played[t] for t in range(n - MOMENT + 1, n + 1) if t in played]
-        findings.append({"turn": n, "time": time_of(played.get(n)), "finding": found["finding"],
-                         "turns": moment, "screenshot": screenshot(dir, n)})
-    shots = [{"turn": s["turn"], "time": time_of(played.get(s["turn"])),
-              "caption": s["caption"], "file": screenshot(dir, s["turn"])}
+        n = found["survey"]
+        moment = [c for c in called if n - MOMENT < c["survey"] <= n]
+        findings.append({"survey": n, "time": time_of(n), "finding": found["finding"],
+                         "calls": moment, "screenshot": screenshot(dir, n)})
+    shots = [{"survey": s["survey"], "time": time_of(s["survey"]),
+              "caption": s["caption"], "file": screenshot(dir, s["survey"])}
              for s in answer.get("shots", [])]
-    faded = [n for n, t in sorted(played.items()) if (time_of(t) or 0) >= FADED_IN]
+    faded = [n for n, seen in sorted(surveys.items()) if seen.get("time", 0) >= FADED_IN]
     kept = [(screenshot(dir, faded[0]) if faded else None, "The start"),
             ("ended.png", "The end"), ("debriefing.png", "The debriefing")]
     perf = dir / "perf.jsonl"
     ran = bench.summary(perf.read_text().splitlines(), float("inf")) if perf.exists() else ""
     return {**{k: run[k] for k in ("map", "game", "hud", "seed", "model", "judge")},
-            **ended, "turns_used": len(played),
-            "failed_requests": sum(refusals(t.get("answer")) for t in played.values()),
+            **ended, "surveys": len(surveys),
+            "failed_requests": sum(refusals(c["answer"]) for c in called),
             "perf": ran, "minutes": round((time.time() - run["began"]) / 60, 1),
             "began": time.strftime("%Y-%m-%d %H:%M", time.localtime(run["began"])),
             "run": dir.name,
@@ -269,7 +283,7 @@ HISTORY = """# History
 
 A row per playtest of this map, which the run adds as it ends.
 
-| Began | Runner | Interface | Outcome | Game time | Minutes | Turns | Objectives | Findings | Run | Judge |
+| Began | Runner | Interface | Outcome | Game time | Minutes | Surveys | Objectives | Findings | Run | Judge |
 |---|---|---|---|---|---|---|---|---|---|---|
 """
 
@@ -301,7 +315,7 @@ def history_row(report):
     outcome = "won" if report["won"] else report["outcome"].split(":")[0]
     at = f"{report['time']:.0f} s" if report.get("time") is not None else ""
     cells = [report["began"], report.get("model") or "unknown", report["hud"], outcome, at,
-             f"{report['minutes']:g}", str(report["turns_used"]), done(report["objectives"]),
+             f"{report['minutes']:g}", str(report["surveys"]), done(report["objectives"]),
              str(len(report["findings"])), report["run"], report.get("judge") or ""]
     return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
 
@@ -315,7 +329,7 @@ def written(report):
         by += f", judged by {report['judge']}"
     lines = [f"# {report['map']} under the {report['hud']} interface",
              "", f"{passed.capitalize()}: {report['outcome']}{at}, "
-                 f"in {report['turns_used']} turns and {report['minutes']:g} minutes{by}.", ""]
+                 f"in {report['surveys']} surveys and {report['minutes']:g} minutes{by}.", ""]
     shots = [f"![{s['caption']}]({s['file']})" for s in report["screenshots"]]
     if shots:
         lines += [" ".join(shots), ""]
@@ -328,7 +342,7 @@ def written(report):
     if report["shots"]:
         lines += ["## Screenshots", ""]
         for shot in report["shots"]:
-            when = f"At turn {shot['turn']}"
+            when = f"At survey {shot['survey']}"
             if shot["time"] is not None:
                 when += f", {shot['time']:.0f} game seconds"
             lines += [f"{when}: {shot['caption']}", ""]
@@ -341,17 +355,17 @@ def written(report):
     if not report["findings"]:
         lines.append("No findings.")
     for n, found in enumerate(report["findings"], 1):
-        when = f"At turn {found['turn']}"
+        when = f"At survey {found['survey']}"
         if found["time"] is not None:
             when += f", {found['time']:.0f} game seconds"
         lines += [f"### {n}. {when}", "", found["finding"], ""]
         if found.get("screenshot"):
             lines += [f"![Finding {n}]({found['screenshot']})", ""]
-        for turn in found["turns"]:
-            how = json.dumps(turn.get("answer"))
-            # report.json keeps a long answer, such as a look, whole.
+        for call in found["calls"]:
+            how = json.dumps(call["answer"])
+            # report.json keeps a long answer, such as a survey's, whole.
             how = how if len(how) <= ANSWER_SHOWN else how[:ANSWER_SHOWN] + "…"
-            lines += [f"- turn {turn['turn']} {json.dumps(turn['asked'])}:", "", "  ```",
+            lines += [f"- {call['tool']} {json.dumps(call['asked'])}:", "", "  ```",
                       *(f"  {line}" for line in how.splitlines()), "  ```"]
         lines.append("")
     return "\n".join(lines)

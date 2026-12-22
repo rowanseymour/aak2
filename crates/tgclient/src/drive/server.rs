@@ -31,7 +31,7 @@ pub(crate) trait Tools: Send + Sync + 'static {
     fn name(&self) -> &str;
     /// What the model is told of how to use the tools.
     fn instructions(&self) -> &str;
-    fn tools(&self) -> &[Tool];
+    fn tools(&self) -> Vec<Tool>;
     /// Calls a tool [`Tools::tools`] lists with its arguments, waiting for
     /// what it comes to.
     fn call(&self, tool: &str, arguments: JsonObject) -> CallToolResult;
@@ -57,9 +57,12 @@ pub(crate) fn serve_stdio(tools: Arc<dyn Tools>) {
     });
 }
 
-/// Answers what's asked on `port` of this machine, at `/mcp`, any port if
-/// it's 0; where it listens.
-pub(crate) fn serve_http(port: u16, tools: Arc<dyn Tools>) -> Result<SocketAddr, String> {
+/// Answers what's asked on `port` of this machine, any port if it's 0, each
+/// of `served` at its path; where it listens.
+pub(crate) fn serve_http(
+    port: u16,
+    served: Vec<(&'static str, Arc<dyn Tools>)>,
+) -> Result<SocketAddr, String> {
     let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .map_err(|e| format!("mcp port {port}: {e}"))?;
     let at = listener.local_addr().map_err(|e| e.to_string())?;
@@ -71,15 +74,17 @@ pub(crate) fn serve_http(port: u16, tools: Arc<dyn Tools>) -> Result<SocketAddr,
         .with_json_response(true)
         .with_allowed_origins(origins)
         .enforce_origin_validation();
-    let service = StreamableHttpService::new(
-        move || Ok(Handler(tools.clone())),
-        Arc::new(LocalSessionManager::default()),
-        config,
-    );
+    let router = (served.into_iter()).fold(axum::Router::new(), |router, (path, tools)| {
+        let service = StreamableHttpService::new(
+            move || Ok(Handler(tools.clone())),
+            Arc::new(LocalSessionManager::default()),
+            config.clone(),
+        );
+        router.route_service(path, service)
+    });
     std::thread::spawn(move || {
         let served = runtime().block_on(async {
             let listener = tokio::net::TcpListener::from_std(listener)?;
-            let router = axum::Router::new().route_service("/mcp", service);
             axum::serve(listener, router).await
         });
         if let Err(e) = served {
@@ -121,7 +126,17 @@ pub(crate) fn variants<T: schemars::JsonSchema>(tag: &str) -> Vec<Tool> {
 /// differ on: `$schema`, and formats beyond JSON's own types, such as
 /// `uint32`.
 pub(crate) fn schema<T: schemars::JsonSchema>() -> JsonObject {
-    let settings = schemars::generate::SchemaSettings::draft2020_12().with(|s| {
+    generated::<T>(schemars::generate::SchemaSettings::draft2020_12())
+}
+
+/// The [`schema`] of `T` as it's answered with, where what it can leave
+/// out isn't required.
+pub(crate) fn answered<T: schemars::JsonSchema>() -> JsonObject {
+    generated::<T>(schemars::generate::SchemaSettings::draft2020_12().for_serialize())
+}
+
+fn generated<T: schemars::JsonSchema>(settings: schemars::generate::SchemaSettings) -> JsonObject {
+    let settings = settings.with(|s| {
         s.inline_subschemas = true;
         s.meta_schema = None;
     });
@@ -188,7 +203,7 @@ impl ServerHandler for Handler {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(self.0.tools().to_vec()))
+        Ok(ListToolsResult::with_all_items(self.0.tools()))
     }
 
     async fn call_tool(
@@ -237,8 +252,8 @@ mod tests {
         fn instructions(&self) -> &str {
             "Echoes."
         }
-        fn tools(&self) -> &[Tool] {
-            &self.0
+        fn tools(&self) -> Vec<Tool> {
+            self.0.clone()
         }
         fn call(&self, tool: &str, arguments: JsonObject) -> CallToolResult {
             let text = ContentBlock::text(Value::Object(arguments.clone()).to_string());
@@ -288,7 +303,7 @@ mod tests {
 
     #[test]
     fn initializing_says_what_is_offered() {
-        let at = serve_http(0, Echo::tools()).unwrap();
+        let at = serve_http(0, vec![("/mcp", Echo::tools())]).unwrap();
         let (status, answered) = post(at, None, &initialize(1));
         assert_eq!(status, 200);
         let result = &answered["result"];
@@ -300,7 +315,7 @@ mod tests {
 
     #[test]
     fn tools_are_listed_and_called() {
-        let at = serve_http(0, Echo::tools()).unwrap();
+        let at = serve_http(0, vec![("/mcp", Echo::tools())]).unwrap();
         let listed = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
         let (_, listed) = post(at, None, &listed);
         let names: Vec<&str> = (listed["result"]["tools"].as_array().unwrap().iter())
@@ -320,7 +335,7 @@ mod tests {
 
     #[test]
     fn only_a_local_page_may_ask() {
-        let at = serve_http(0, Echo::tools()).unwrap();
+        let at = serve_http(0, vec![("/mcp", Echo::tools())]).unwrap();
         let (status, _) = post(at, Some("http://localhost:5173"), &initialize(1));
         assert_eq!(status, 200);
         let (status, _) = post(at, Some("https://rebound.example.com"), &initialize(1));

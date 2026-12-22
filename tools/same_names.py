@@ -40,10 +40,14 @@ def screens(match):
 
     seen = {"start": listed()}
     match.move([regiment], [corps["x"] + 25, corps["y"] + 25])
-    match.wait(until=f"idle {regiment}")
+    # It sets off once the match plays on.
+    match.wait(1)
+    match.until(lambda seen: not any(t["id"] == regiment and t["moving"] for t in seen["things"]),
+                f"{regiment} idle")
     match.recruit("regiment_usa_hq_infantry", corps["id"])
-    match.wait(until="exists regiment_usa_hq_infantry", seconds=300)
-    division = next(t["id"] for t in mine() if t["template"] == "regiment_usa_hq_infantry")
+    divisions = lambda seen: [t["id"] for t in seen["things"]
+                              if t["mine"] and t["template"] == "regiment_usa_hq_infantry"]
+    division = divisions(match.until(divisions, "a division HQ out", seconds=300))[0]
     # Two of a kind queued, to name the second by its number.
     match.select([corps["id"]])
     for _ in range(2):

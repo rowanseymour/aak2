@@ -1,40 +1,25 @@
-//! Orders, such as moving or recruiting, and a turn of them: what a person
-//! playing gives in a few presses, each made of ordinary
+//! Orders, such as moving or recruiting, and a command giving a list of
+//! them: what a person playing gives in a few presses, each made of ordinary
 //! [requests](super::requests) asked in turn, and reading only what `look`
 //! says, so an order can do nothing a player couldn't and meets the same
 //! refusals. They're asked from the MCP side, as a client would ask them,
 //! and some look between their steps, such as for the menu a press opens.
 //!
-//! A [`Turn`] gives its orders, plays the match on until something needs
-//! the player, then looks.
-
-use std::time::Duration;
+//! An order is done once its last press or click is taken. None plays the
+//! match on to see what comes of it, so they can be given while it's paused,
+//! and a later look shows how they went.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::requests::{Held, Mouse, a_minute};
-use super::wake;
+use super::requests::{Held, Mouse};
 use crate::ui::slug;
 
-/// Game seconds played at a time while an order waits for what it did to
-/// show.
-const STEP: f32 = 0.5;
-/// The least `advance` is asked for, which plays at least a tick.
-const MIN_STEP: f32 = 0.1;
-/// Game seconds an order waits for what it did to show.
-const SHOWN_WITHIN: f32 = 5.0;
-/// Game seconds played after a click that changes what's selected, as a
-/// person takes at least that before their next click: a map's triggers
-/// see the selection only once a tick has passed.
-const CLICK_GAP: f32 = MIN_STEP;
 /// The button that shows the formation buttons, where they're kept behind
 /// one.
 const PICKER: &str = "formation.picker";
 /// The button that closes the panel that's up.
 const CLOSE: &str = "panel.close";
-/// Real time waited between looks at a match playing in real time.
-const REAL_WAIT: Duration = Duration::from_millis(50);
 
 /// A thing by its id, or the player's first of a template.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -42,24 +27,6 @@ const REAL_WAIT: Duration = Duration::from_millis(50);
 pub(super) enum Thing {
     Id(u32),
     Template(String),
-}
-
-impl Thing {
-    /// A thing by a word: its id, or else a template.
-    pub(super) fn read(word: &str) -> Thing {
-        match word.parse() {
-            Ok(id) => Thing::Id(id),
-            Err(_) => Thing::Template(word.to_string()),
-        }
-    }
-
-    /// Whether `thing`, as `look` says it, is what this names.
-    pub(super) fn names(&self, thing: &super::look::Thing) -> bool {
-        match self {
-            Thing::Id(id) => thing.id == *id,
-            Thing::Template(t) => thing.section == "mine" && slug(&thing.template) == slug(t),
-        }
-    }
 }
 
 impl std::fmt::Display for Thing {
@@ -91,35 +58,31 @@ impl std::fmt::Display for Place {
     }
 }
 
-/// An order, as a turn's [`Command`] gives it.
+/// An order, as a [`Given`] says it.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Order {
     /// Clicks the first thing and shift-clicks the rest, answering with the
     /// ids selected.
     Select { things: Vec<Thing> },
-    /// Selects things and right-clicks a place or thing, answering once
-    /// they're moving.
+    /// Selects things and right-clicks a place or thing.
     Move { things: Vec<Thing>, to: Place },
     /// Selects things and presses an order's action button by its command,
     /// such as `guard` for `action.guard`, then clicks the target if given,
-    /// for a button that waits for one. Answers once the order shows: with
-    /// a target, once they're moving; without, once they've stopped,
-    /// started or gone, or the action buttons have changed.
+    /// for a button that waits for one.
     Action {
         action: String,
         things: Vec<Thing>,
         target: Option<Place>,
     },
     /// Has a building recruit a template from its menu, or deliver one to a
-    /// place, answering once it's paid for: a later look shows it out, with
-    /// its id.
+    /// place: a later look shows it out, with its id.
     Recruit {
         template: String,
         building: Thing,
         at: Option<Place>,
     },
-    /// Has a builder put up a template at a place, answering with the
-    /// site's id once it's laid, or none while the builder goes to lay it.
+    /// Has a builder put up a template at a place: a later look shows the
+    /// site, with its id.
     Build {
         template: String,
         builder: Thing,
@@ -128,29 +91,28 @@ pub(super) enum Order {
     /// Has a building research a technology from its menu.
     Research { technology: String, building: Thing },
     /// Selects organizations and presses the formation button for one of
-    /// the formations they offer, answering once they're all in it.
+    /// the formations they offer.
     Formation {
         formation: String,
         things: Vec<Thing>,
     },
 }
 
-/// Gives orders, plays the match on until something needs the player, and
-/// looks. A panel left open is closed first, unless it only looks. Then the
-/// camera is pointed, a scene skipped, the orders given in turn, a special
-/// operation called in, what's asked explained and a panel opened, each as
-/// asked; a refused one doesn't stop the rest. Each order may take a `why`,
-/// as the turn does, for a log.
+/// Orders to give, and the rest a player can ask for beside them. A panel
+/// left open is closed first. Then the camera is pointed, a scene skipped,
+/// the orders given in turn, a special operation called in, what's asked
+/// explained and a panel opened, each as asked; a refused one doesn't stop
+/// the rest. Each order may take a `why`, as the command does, for a log.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Turn {
+pub(super) struct Command {
     #[serde(default)]
-    pub(super) orders: Vec<Command>,
+    pub(super) orders: Vec<Given>,
     /// A special operation to call in.
     #[serde(default)]
     pub(super) special: Option<Special>,
-    /// A panel to open, as `look`'s `panels` lists them, such as
-    /// `messages`; the next turn that does more than look closes it.
+    /// A panel to open, as `survey`'s `panels` lists them, such as
+    /// `messages`; the next command closes it.
     #[serde(default)]
     pub(super) open: Option<String>,
     /// Where to point the camera.
@@ -163,23 +125,16 @@ pub(super) struct Turn {
     /// they cost, rather than give.
     #[serde(default)]
     pub(super) explain: Vec<Explained>,
-    /// What to play on until, rather than what the player would turn to,
-    /// as `play_on` takes it.
-    #[serde(default)]
-    pub(super) until: Option<String>,
-    /// The most game seconds played on after the orders; 0 plays none.
-    #[serde(default = "a_minute")]
-    pub(super) at_most: f32,
-    /// What the turn is meant to do, for a log.
+    /// What the command is meant to do, for a log.
     #[serde(default)]
     pub(super) why: Option<String>,
 }
 
 /// What some of the player's things are to do, in the words their
-/// `orders` in `look` give.
+/// `orders` in `survey` give.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Command {
+pub(super) struct Given {
     /// What it's for: things by id, or one of yours by template.
     pub(super) things: Vec<Thing>,
     /// What they're to do: `select`, or one of their `orders`, such as
@@ -198,7 +153,7 @@ pub(super) struct Command {
     pub(super) at: Option<Place>,
 }
 
-impl Command {
+impl Given {
     /// The order it gives.
     pub(super) fn order(&self) -> Result<Order, Value> {
         let things = self.things.clone();
@@ -244,7 +199,7 @@ impl Command {
     }
 }
 
-/// A special operation the side calls in, by its id as `look`'s
+/// A special operation the side calls in, by its id as `survey`'s
 /// `special` lists it, on a thing or place where it takes one.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -267,44 +222,27 @@ pub(super) struct View {
     pub(super) pitch: Option<f32>,
 }
 
-/// What to explain: an order as a turn gives it, or a special operation.
+/// What to explain: an order as a command gives it, or a special operation.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(super) enum Explained {
-    Order(Command),
+    Order(Given),
     Special { special: String },
 }
 
-impl Turn {
-    /// Whether it asks for nothing but how things stand.
-    pub(super) fn only_looks(&self) -> bool {
-        self.at_most <= 0.0
-            && self.orders.is_empty()
-            && self.special.is_none()
-            && self.open.is_none()
-            && self.camera.is_none()
-            && !self.skip_scene
-            && self.explain.is_empty()
-    }
-
-    /// A turn from a call's arguments, which may give each order a `why`.
-    pub(super) fn read(mut arguments: Value) -> Result<Turn, Value> {
+impl Command {
+    /// A command from a call's arguments, which may give each order a `why`.
+    pub(super) fn read(mut arguments: Value) -> Result<Command, Value> {
         if let Some(Value::Array(orders)) = arguments.get_mut("orders") {
             for order in orders.iter_mut().filter_map(Value::as_object_mut) {
                 order.remove("why");
             }
         }
-        let turn: Turn = serde_json::from_value(arguments).map_err(|e| bad(e.to_string()))?;
-        for command in &turn.orders {
+        let command: Command = serde_json::from_value(arguments).map_err(|e| bad(e.to_string()))?;
+        for command in &command.orders {
             command.order()?;
         }
-        if let Some(until) = &turn.until {
-            wake::Awaited::parse(until).map_err(|e| json!(e))?;
-        }
-        if !(0.0..=wake::MOST).contains(&turn.at_most) {
-            return Err(bad(format!("at_most takes 0 to {} seconds", wake::MOST)));
-        }
-        Ok(turn)
+        Ok(command)
     }
 }
 
@@ -346,7 +284,6 @@ impl Player<'_> {
             Order::Move { things, to } => {
                 let selected = self.select(things)?;
                 self.click_on(Mouse::Right, to, &[])?;
-                self.until_moving(&selected)?;
                 Ok(json!(selected))
             }
             Order::Action {
@@ -376,40 +313,38 @@ impl Player<'_> {
         }
     }
 
-    /// Carries out what a turn asks before it plays on, answering with how
-    /// each part went, each `ok` with what it found or `refused`.
-    pub(super) fn take(&self, turn: &Turn) -> Value {
+    /// Carries out a command, answering with how each part went, each `ok`
+    /// with what it found or `refused`.
+    pub(super) fn take(&self, command: &Command) -> Value {
         let result = |done: Result<Value, Value>| match done {
             Ok(ok) => json!({"ok": ok}),
             Err(refused) => json!({"refused": refused}),
         };
         let mut out = serde_json::Map::new();
-        if !turn.only_looks()
-            && let Err(refused) = self.close_panel()
-        {
+        if let Err(refused) = self.close_panel() {
             out.insert("closed".into(), json!({"refused": refused}));
         }
-        if let Some(view) = &turn.camera {
+        if let Some(view) = &command.camera {
             out.insert("camera".into(), result(self.camera(view)));
         }
-        if turn.skip_scene {
+        if command.skip_scene {
             let skipped = self.ask("skip_scene", json!({}));
             out.insert("skip_scene".into(), result(skipped));
         }
-        let orders = (turn.orders.iter()).map(|command| {
-            let mut done = result(command.order().and_then(|o| self.give(&o)));
-            done["do"] = json!(command.act);
+        let orders = (command.orders.iter()).map(|given| {
+            let mut done = result(given.order().and_then(|o| self.give(&o)));
+            done["do"] = json!(given.act);
             done
         });
         out.insert("orders".into(), orders.collect());
-        if let Some(special) = &turn.special {
+        if let Some(special) = &command.special {
             out.insert("special".into(), result(self.special(special)));
         }
-        if !turn.explain.is_empty() {
-            let tips = turn.explain.iter().map(|e| result(self.explain(e)));
+        if !command.explain.is_empty() {
+            let tips = command.explain.iter().map(|e| result(self.explain(e)));
             out.insert("explained".into(), tips.collect());
         }
-        if let Some(panel) = &turn.open {
+        if let Some(panel) = &command.open {
             let button = format!("panel.{}", slug(panel));
             out.insert("open".into(), result(self.press(&button, Mouse::Left)));
         }
@@ -477,7 +412,7 @@ impl Player<'_> {
 
     /// The button that gives `command` to what's selected, put on screen:
     /// its menu opened, or the formations shown, where it's in one.
-    fn shown(&self, command: &Command) -> Result<String, Value> {
+    fn shown(&self, command: &Given) -> Result<String, Value> {
         let act = &command.act;
         let what = || {
             let what = command.what.as_deref();
@@ -519,15 +454,11 @@ impl Player<'_> {
 
     fn select(&self, things: &[Thing]) -> Result<Vec<u32>, Value> {
         let (first, rest) = things.split_first().ok_or_else(|| failed("select what?"))?;
-        let before = self.look()?["selected"].take();
         self.click_on(Mouse::Left, &Place::Thing(first.clone()), &[])?;
         for other in rest {
             self.click_on(Mouse::Left, &Place::Thing(other.clone()), &[Held::Shift])?;
         }
         let selected = self.look()?["selected"].take();
-        if selected != before {
-            self.play_until(CLICK_GAP, |_| Ok(false), None)?;
-        }
         let selected: Vec<u32> = serde_json::from_value(selected).unwrap_or_default();
         if selected.is_empty() {
             return Err(failed(format!(
@@ -559,30 +490,22 @@ impl Player<'_> {
         let selected = self.select(things)?;
         let button = format!("action.{}", slug(action));
         self.back_out(&button)?;
-        let before = self.showing(&selected)?;
         self.press(&button, Mouse::Left)?;
-        let changed = |p: &Player| Ok(p.showing(&selected)? != before);
+        let aiming = self.look()?["aiming"] == true;
         match target {
-            Some(target) if self.look()?["aiming"] != true => {
-                self.play_until(SHOWN_WITHIN, changed, None)?;
-                Err(failed(format!(
+            Some(target) if !aiming => {
+                return Err(failed(format!(
                     "{button} takes no target: it was given at once, and {target} wasn't clicked"
-                )))
+                )));
             }
-            None => {
-                let ids: Vec<String> = selected.iter().map(u32::to_string).collect();
-                let failing = format!("nothing showed of {button} on {}", ids.join(" "));
-                self.play_until(SHOWN_WITHIN, changed, Some(&failing))?;
-                Ok(json!(selected))
+            Some(target) => self.aim_at(target)?,
+            None if aiming => {
+                self.ask("key", json!({"key": "esc"}))?;
+                return Err(failed(format!("{action} takes an `at`")));
             }
-            Some(target) => {
-                let aimed = self.look()?;
-                self.click_on(Mouse::Left, target, &[])?;
-                self.taken(target, &aimed)?;
-                self.until_moving(&selected)?;
-                Ok(json!(selected))
-            }
-        }
+            None => Value::Null,
+        };
+        Ok(json!(selected))
     }
 
     fn formation(&self, formation: &str, things: &[Thing]) -> Result<Value, Value> {
@@ -593,9 +516,6 @@ impl Player<'_> {
         }
         let button = self.formations_shown(&formation)?;
         self.press(&button, Mouse::Left)?;
-        let failing = format!("they didn't take up {formation}");
-        let taken = |p: &Player| p.in_formation(&selected, &formation);
-        self.play_until(SHOWN_WITHIN, taken, Some(&failing))?;
         Ok(json!(selected))
     }
 
@@ -624,41 +544,17 @@ impl Player<'_> {
         } else {
             "recruit"
         };
-        let before = self.money()?;
-        let after = self.choose(&format!("action.{menu}"), &slug(template))?;
-        if let Some(at) = at {
-            let aimed = self.look()?;
-            self.click_on(Mouse::Left, at, &[])?;
-            self.taken(at, &aimed)?;
+        self.choose(&format!("action.{menu}"), &slug(template))?;
+        match at {
+            Some(at) => self.aim_at(at),
+            None => Ok(Value::Null),
         }
-        // Past halfway to what the hovered entry said it would leave, so
-        // neither income nor upkeep is taken for paying.
-        let paid = after.map_or(before, |after| (before + after) / 2.0);
-        let failing = format!("{template} wasn't paid for");
-        self.play_until(SHOWN_WITHIN, |p| Ok(p.money()? < paid), Some(&failing))?;
-        Ok(Value::Null)
     }
 
     fn build(&self, template: &str, builder: &Thing, at: &Place) -> Result<Value, Value> {
-        let selected = self.select(std::slice::from_ref(builder))?;
-        let before = self.mine(template)?;
+        self.select(std::slice::from_ref(builder))?;
         self.choose("action.construct", &slug(template))?;
-        let aimed = self.look()?;
-        self.click_on(Mouse::Left, at, &[])?;
-        self.taken(at, &aimed)?;
-        let laid = std::cell::RefCell::new(Vec::<u32>::new());
-        let shown = |p: &Player| {
-            let mut laid = laid.borrow_mut();
-            laid.extend(
-                p.mine(template)?
-                    .into_iter()
-                    .filter(|id| !before.contains(id)),
-            );
-            Ok(!laid.is_empty() || p.moving(&selected)?)
-        };
-        let failing = format!("{builder} didn't take up building {template}");
-        self.play_until(SHOWN_WITHIN, shown, Some(&failing))?;
-        Ok(json!(laid.into_inner().into_iter().min()))
+        self.aim_at(at)
     }
 
     fn press(&self, button: &str, mouse: Mouse) -> Result<Value, Value> {
@@ -671,9 +567,6 @@ impl Player<'_> {
         let seen = self.look()?;
         self.click_on(Mouse::Left, at, &[])?;
         self.taken(at, &seen)?;
-        if self.look()?["selected"] != seen["selected"] {
-            self.play_until(CLICK_GAP, |_| Ok(false), None)?;
-        }
         Ok(Value::Null)
     }
 
@@ -753,10 +646,9 @@ impl Player<'_> {
     }
 
     /// Presses an entry of a menu, opening the menu first unless it's open
-    /// already, answering with the money it said would be left if it buys
-    /// something. It's hovered first, as a player would, to see what it
+    /// already. It's hovered first, as a player would, to see what it
     /// costs, and refused if the money's short.
-    fn choose(&self, menu: &str, entry: &str) -> Result<Option<f32>, Value> {
+    fn choose(&self, menu: &str, entry: &str) -> Result<(), Value> {
         let prefix = format!("{menu}.");
         let buttons = self.buttons()?;
         let offered: Vec<&str> = (buttons.iter())
@@ -773,14 +665,11 @@ impl Player<'_> {
             self.press(menu, Mouse::Left)?;
         }
         let button = format!("{prefix}{entry}");
-        let mut after = None;
         match self.ask("hover", json!({"button": button})) {
             Err(e) if e["error"] == "missing" => {}
             Err(e) => return Err(e),
             Ok(_) => {
-                after = self.look()?["resources"]["after"]["money"]
-                    .as_f64()
-                    .map(|m| m as f32);
+                let after = self.look()?["resources"]["after"]["money"].as_f64();
                 self.ask("hover", json!({}))?;
                 if let Some(after) = after.filter(|a| *a < 0.0) {
                     return Err(failed(format!(
@@ -791,7 +680,7 @@ impl Player<'_> {
             }
         }
         self.press(&button, Mouse::Left)?;
-        Ok(after)
+        Ok(())
     }
 
     /// Backs out of a menu left open, as a player would, when the button
@@ -803,87 +692,7 @@ impl Player<'_> {
         }
         Ok(())
     }
-
-    fn money(&self) -> Result<f32, Value> {
-        let money = self.look()?["resources"]["money"].as_f64();
-        Ok(money.unwrap_or_default() as f32)
-    }
-
-    /// The ids of the player's things of a template.
-    fn mine(&self, template: &str) -> Result<Vec<u32>, Value> {
-        let seen = self.look()?;
-        let things = seen["things"].as_array().into_iter().flatten();
-        let mine = things.filter(|t| mine_of(t, template));
-        Ok(mine
-            .filter_map(|t| t["id"].as_u64().map(|id| id as u32))
-            .collect())
-    }
-
-    /// What an order could change of what the screen shows: whether each
-    /// thing is there and moving, and the action buttons, which a dialog
-    /// it opens would cover.
-    fn showing(&self, ids: &[u32]) -> Result<Showing, Value> {
-        let seen = self.look()?;
-        let things = (seen["things"].as_array().into_iter().flatten())
-            .filter_map(|t| Some((t["id"].as_u64()?, t["moving"] == true)))
-            .filter(|(id, _)| ids.contains(&(*id as u32)));
-        let buttons = (seen["buttons"].as_array().into_iter().flatten())
-            .filter_map(|b| b["id"].as_str())
-            .filter(|b| b.starts_with("action."))
-            .map(String::from);
-        Ok((things.collect(), buttons.collect()))
-    }
-
-    fn moving(&self, ids: &[u32]) -> Result<bool, Value> {
-        Ok(self.showing(ids)?.0.iter().any(|(_, moving)| *moving))
-    }
-
-    fn until_moving(&self, ids: &[u32]) -> Result<(), Value> {
-        let named: Vec<String> = ids.iter().map(u32::to_string).collect();
-        let failing = format!("{} didn't move", named.join(" "));
-        self.play_until(SHOWN_WITHIN, |p| p.moving(ids), Some(&failing))
-    }
-
-    /// Plays the match on until `met` holds, refusing after `limit` game
-    /// seconds with `failing`, or answering then if there's none. A match
-    /// played in real time is watched rather than played.
-    fn play_until(
-        &self,
-        limit: f32,
-        mut met: impl FnMut(&Player) -> Result<bool, Value>,
-        failing: Option<&str>,
-    ) -> Result<(), Value> {
-        let start = self.look()?["time"].as_f64().unwrap_or_default() as f32;
-        let until = start + limit;
-        loop {
-            if met(self)? {
-                return Ok(());
-            }
-            let seen = self.look()?;
-            let now = seen["time"].as_f64().unwrap_or_default() as f32;
-            if now >= until - 1e-3 {
-                return failing.map_or(Ok(()), |f| Err(failed(f)));
-            }
-            // Said only once it's over.
-            if seen["outcome"].is_array() {
-                return Err(failed("the match is over"));
-            }
-            if seen["paused"] == true {
-                let step = (until - now).clamp(MIN_STEP, STEP);
-                let got = self.ask("advance", json!({"seconds": step}))?["time"].as_f64();
-                if got.is_none_or(|t| t as f32 <= now) {
-                    return Err(failed(format!("the match stopped moving at {now:.1}")));
-                }
-            } else {
-                std::thread::sleep(REAL_WAIT);
-            }
-        }
-    }
 }
-
-/// Whether each thing an order's given is there and moving, by id, and the
-/// action buttons.
-type Showing = (Vec<(u64, bool)>, Vec<String>);
 
 /// Whether `thing`, as `look` says it, is one of the player's of
 /// `template`.
@@ -907,8 +716,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_turn_reads_its_orders_and_what_it_waits_for() {
-        let turn = Turn::read(json!({
+    fn a_command_reads_its_orders() {
+        let command = Command::read(json!({
             "orders": [
                 {"things": [13399, "usa_truck_supply"], "do": "move", "at": [60, 380],
                  "why": "to the depot"},
@@ -919,12 +728,10 @@ mod tests {
             ],
             "special": {"op": "supply-drop", "at": 2146},
             "open": "messages",
-            "until": "objective take active",
             "why": "set up",
         }))
         .unwrap();
-        assert_eq!(turn.at_most, 60.0);
-        let orders: Vec<Order> = turn.orders.iter().map(|c| c.order().unwrap()).collect();
+        let orders: Vec<Order> = command.orders.iter().map(|c| c.order().unwrap()).collect();
         assert_eq!(
             orders[0],
             Order::Move {
@@ -957,10 +764,9 @@ mod tests {
                 target: None,
             }
         );
-        assert_eq!(turn.special.unwrap().op, "supply-drop");
-        assert_eq!(turn.open.as_deref(), Some("messages"));
-        let wrong = |turn| Turn::read(turn).unwrap_err()["error"].clone();
-        assert_eq!(wrong(json!({"until": "later"})), "bad_request");
+        assert_eq!(command.special.unwrap().op, "supply-drop");
+        assert_eq!(command.open.as_deref(), Some("messages"));
+        let wrong = |asked| Command::read(asked).unwrap_err()["error"].clone();
         assert_eq!(wrong(json!({"orders": [{"order": "move"}]})), "bad_request");
         // What it takes, and who it's for, are checked before anything's given.
         assert_eq!(
@@ -973,16 +779,16 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_closes_a_panel_left_open_then_says_how_each_part_went() {
+    fn a_command_closes_a_panel_left_open_then_says_how_each_part_went() {
         let fake = Fake::new(json!({"time": 0.0, "paused": true, "selected": [],
             "buttons": [{"id": "panel.close"}], "resources": {"money": 100.0}, "things": []}));
         let player = Player { game: &fake };
-        let turn = Turn::read(json!({
+        let command = Command::read(json!({
             "orders": [{"things": [9], "do": "select"}],
             "open": "objectives",
         }))
         .unwrap();
-        let taken = player.take(&turn);
+        let taken = player.take(&command);
         let pressed: Vec<Value> = (fake.asked.borrow().iter())
             .filter(|r| r["request"] == "press")
             .map(|r| r["button"].clone())
@@ -994,33 +800,14 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_that_only_looks_leaves_a_panel_open() {
-        let fake = Fake::new(json!({"time": 0.0, "paused": true, "selected": [],
-            "buttons": [{"id": "panel.close"}], "things": []}));
-        let turn = Turn::read(json!({"at_most": 0, "why": "a look"})).unwrap();
-        assert!(turn.only_looks());
-        let taken = Player { game: &fake }.take(&turn);
-        assert_eq!(taken, json!({"orders": []}));
-        assert!(fake.asked.borrow().is_empty());
-        for more in [
-            json!({"at_most": 1}),
-            json!({"at_most": 0, "skip_scene": true}),
-            json!({"at_most": 0, "camera": {"zoom": 1.0}}),
-            json!({"at_most": 0, "orders": [{"things": [1], "do": "select"}]}),
-        ] {
-            assert!(!Turn::read(more.clone()).unwrap().only_looks(), "{more}");
-        }
-    }
-
-    #[test]
     fn a_special_operation_the_side_cannot_call_in_is_refused_with_why() {
         let fake = Fake::new(
             json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
             "special": {"cannot": {"drop": "Insufficient experience"}}, "things": []}),
         );
         let player = Player { game: &fake };
-        let turn = Turn::read(json!({"special": {"op": "drop", "at": 7}})).unwrap();
-        let taken = player.take(&turn);
+        let command = Command::read(json!({"special": {"op": "drop", "at": 7}})).unwrap();
+        let taken = player.take(&command);
         assert_eq!(
             taken["special"]["refused"]["why"],
             "Insufficient experience"
@@ -1058,12 +845,6 @@ mod tests {
             match request["request"].as_str() {
                 Some("look") => Ok(seen.clone()),
                 Some("ui") => Ok(json!({"buttons": seen["buttons"]})),
-                Some("advance") => {
-                    let time =
-                        seen["time"].as_f64().unwrap() + request["seconds"].as_f64().unwrap();
-                    seen["time"] = json!(time);
-                    Ok(json!({"time": time}))
-                }
                 Some("click") if request["on"]["object"].is_number() => {
                     seen["selected"] = json!([request["on"]["object"]]);
                     Ok(Value::Null)
@@ -1105,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn a_move_that_shows_nothing_is_refused_after_a_while() {
+    fn an_order_is_given_without_playing_the_match_on() {
         let things = json!([{"section": "mine", "kind": "organization", "template": "squad",
                              "id": 1, "at": [10.0, 10.0], "moving": false}]);
         let fake = Fake::new(match_of(things));
@@ -1114,13 +895,29 @@ mod tests {
             things: vec![Thing::Id(1)],
             to: Place::At([30.0, 30.0]),
         };
-        let refused = player.give(&order).unwrap_err();
-        assert_eq!(refused, failed("1 didn't move"));
-        let time = fake.seen.borrow()["time"].as_f64().unwrap();
-        assert!(
-            (SHOWN_WITHIN as f64..SHOWN_WITHIN as f64 + 1.0).contains(&time),
-            "{time}"
+        assert_eq!(player.give(&order), Ok(json!([1])));
+        assert_eq!(
+            fake.clicks(),
+            [json!({"object": 1}), json!({"map": [30.0, 30.0]})]
         );
+        assert!(!(fake.asked.borrow().iter()).any(|r| r["request"] == "advance"));
+    }
+
+    #[test]
+    fn an_action_that_waits_for_a_target_given_none_is_called_off() {
+        let mut seen = match_of(json!([{"section": "mine", "kind": "organization",
+            "template": "squad", "id": 1, "at": [10.0, 10.0], "moving": false}]));
+        seen["aiming"] = json!(true);
+        let fake = Fake::new(seen);
+        let order = Order::Action {
+            action: "unpack".into(),
+            things: vec![Thing::Id(1)],
+            target: None,
+        };
+        let refused = Player { game: &fake }.give(&order);
+        assert_eq!(refused, Err(failed("unpack takes an `at`")));
+        let asked = fake.asked.borrow();
+        assert_eq!(asked.last().unwrap()["key"], "esc");
     }
 
     #[test]

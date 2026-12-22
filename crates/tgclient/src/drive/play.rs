@@ -9,6 +9,9 @@ use crate::{Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
 
+/// The most game seconds played at once.
+const MOST: f32 = 600.0;
+
 /// How far a match has played, and its hash, which copies of a match
 /// share while they've played out the same way.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
@@ -318,8 +321,8 @@ pub(crate) fn act(world: &mut World, action: Action) -> Result<(), String> {
 /// Plays the game on at once for `seconds` of game time, answering
 /// with the game time reached.
 pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
-    if !(0.0..=super::wake::MOST).contains(&seconds) {
-        return Err(format!("takes 0 to {} seconds", super::wake::MOST));
+    if !(0.0..=MOST).contains(&seconds) {
+        return Err(format!("takes 0 to {} seconds", MOST));
     }
     let mut orders = world.remove_resource::<Orders>().ok_or("no match")?;
     let mut selection = world.resource::<Selection>().clone();

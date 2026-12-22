@@ -78,8 +78,8 @@ pub(crate) struct Debrief {
     /// The match's own name, its mission's or else its map's.
     title: String,
     /// Lost, or still playing when left, is a defeat.
-    won: bool,
-    objectives: Vec<Objective>,
+    pub(crate) won: bool,
+    pub(crate) objectives: Vec<Objective>,
     /// The boxes a completed objective and any other are drawn behind.
     icons: [Option<String>; 2],
     /// The campaign mission it was, if one.

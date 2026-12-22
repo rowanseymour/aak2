@@ -351,6 +351,21 @@ pub(super) fn game_pause(world: &mut World, pause: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Has the match play as near `speed` times as fast as the speed keys
+/// step to, answering with the speed.
+pub(super) fn game_speed(world: &mut World, speed: f32) -> Result<f32, String> {
+    if !(speed.is_finite() && speed > 0.0) {
+        return Err(format!("can't play {speed} times as fast"));
+    }
+    playing(world)?;
+    let speeds = world.resource::<crate::Loaded>().game.game_speeds();
+    let to = crate::clock::stepped(speed.log2(), 0.0, &speeds).exp2();
+    let mut orders = playing(world)?;
+    barred(&orders, &Action::Speed(to))?;
+    orders.act(Action::Speed(to));
+    Ok(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

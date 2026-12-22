@@ -35,10 +35,12 @@ options:
                             every side
   --mcp [<port>]            take requests of what a player does and sees as MCP
                             tools, on stdin and stdout, or over HTTP on a port
-                            of this machine, in a match no other machine shares
-  --mcp-turns <dir>         with --mcp, keep each turn in a folder: what it was
-                            asked, its answer, and pictures of the map and the
-                            screen after it
+                            of this machine, at /mcp, or /playtest for only what
+                            a playtester needs, in a match no other machine
+                            shares
+  --mcp-log <dir>           with --mcp, keep how the match was played in a
+                            folder: each command and survey with its answer,
+                            and each survey's pictures of the map and screen
   --mcp-tools               print the MCP tools as JSON and exit, for a client
                             that serves them on
   --screenshot <file.png>   save a frame to a file and exit, without a window
@@ -122,8 +124,8 @@ fn take_mcp(args: &mut Vec<String>) -> Option<Mcp> {
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
     pub(crate) mcp: Option<Mcp>,
-    /// Where each MCP turn is kept.
-    pub(crate) mcp_turns: Option<std::path::PathBuf>,
+    /// Where how the match was played over MCP is kept.
+    pub(crate) mcp_log: Option<std::path::PathBuf>,
     pub(crate) screenshot: Option<String>,
     pub(crate) shot_after: f64,
     pub(crate) headless: bool,
@@ -154,9 +156,9 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         Some(n) => Some(n.parse().ok()?),
         None => None,
     };
-    let mcp_turns = take_option(args, "--mcp-turns")?.map(std::path::PathBuf::from);
+    let mcp_log = take_option(args, "--mcp-log")?.map(std::path::PathBuf::from);
     let mcp = take_mcp(args);
-    if mcp_turns.is_some() && mcp.is_none() {
+    if mcp_log.is_some() && mcp.is_none() {
         return None;
     }
     let screenshot = take_option(args, "--screenshot")?;
@@ -217,7 +219,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     Some(Options {
         side,
         mcp,
-        mcp_turns,
+        mcp_log,
         screenshot,
         shot_after,
         headless,
@@ -306,16 +308,16 @@ mod tests {
         assert_eq!(asked(&["game", "--mcp"]).unwrap().0, Some(Mcp::Stdio));
         assert_eq!(asked(&["game"]).unwrap().0, None);
         assert!(asked(&["game", "--join", "127.0.0.1:4000", "--mcp"]).is_none());
-        assert!(asked(&["game", "--mcp-turns", "/tmp/t"]).is_none());
+        assert!(asked(&["game", "--mcp-log", "/tmp/t"]).is_none());
         let mut args = vec![
             "game".to_string(),
             "--mcp".into(),
-            "--mcp-turns".into(),
+            "--mcp-log".into(),
             "t".into(),
         ];
         let options = parse(&mut args).unwrap();
         assert_eq!(
-            (options.mcp, options.mcp_turns),
+            (options.mcp, options.mcp_log),
             (Some(Mcp::Stdio), Some("t".into()))
         );
     }

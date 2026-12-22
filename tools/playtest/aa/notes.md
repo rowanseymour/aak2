@@ -5,7 +5,7 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 
 ## The screen
 
-- `look` lists what's yours (`mine`), others' things in sight (`seen`), and buildings the fog
+- A `survey` lists what's yours (`mine`), others' things in sight (`seen`), and buildings the fog
   shows as last seen (`known`), each with its id and place in metres. Click things by id.
   Among them are `marker`s, what the minimap marks with nothing on the map to click, such as
   where an objective wants you: give one's id as a place to go.
@@ -20,13 +20,13 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 - An order on a thing the fog hides is refused as `out_of_sight`.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
-- Missions also give timed prompts, such as to retreat before a regiment routs. A turn stops
-  for what's said, so play on without `until` while one may come.
+- Missions also give timed prompts, such as to retreat before a regiment routs. Keep
+  waits short while one may come.
 
 ## Orders
 
 - An order that takes a place, such as `unpack`, takes it as `at`.
-- A special operation, from `look`'s `special`, goes on what its `at` names if it works on
+- A special operation, from a survey's `special`, goes on what its `at` names if it works on
   that, else on the ground there.
 
 ## Money and supply

@@ -374,7 +374,8 @@ pub(crate) fn told(
 }
 
 /// Names each interface's formation buttons by the formation they offer;
-/// one offering none goes without.
+/// one offering none goes without. A HUD may take a button down the same
+/// frame.
 pub fn name(
     formations: Res<Formations>,
     buttons: Query<(Entity, &FormationButton, Option<&crate::ui::ButtonId>)>,
@@ -385,8 +386,8 @@ pub fn name(
             .map(|f| format!("formation.{}", crate::ui::slug(f.as_str())));
         match (name, called) {
             (Some(name), Some(called)) if name == called.0 => {}
-            (Some(name), _) => _ = commands.entity(button).insert(crate::ui::called(name)),
-            (None, Some(_)) => _ = commands.entity(button).remove::<crate::ui::ButtonId>(),
+            (Some(name), _) => _ = commands.entity(button).try_insert(crate::ui::called(name)),
+            (None, Some(_)) => _ = commands.entity(button).try_remove::<crate::ui::ButtonId>(),
             (None, None) => {}
         }
     }

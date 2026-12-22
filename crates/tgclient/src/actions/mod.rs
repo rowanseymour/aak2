@@ -506,15 +506,15 @@ pub fn sound_slots(
         let ready = shown.faces[slot.0].as_ref().is_some_and(|f| f.ready);
         let click = own.map_or(Some(crate::ui::Click::COMMAND), |own| own.0);
         match (click.filter(|_| ready), clicks) {
-            (Some(click), false) => _ = commands.entity(id).insert(click),
-            (None, true) => _ = commands.entity(id).remove::<crate::ui::Click>(),
+            (Some(click), false) => _ = commands.entity(id).try_insert(click),
+            (None, true) => _ = commands.entity(id).try_remove::<crate::ui::Click>(),
             _ => {}
         }
     }
 }
 
 /// Names the grid's buttons, of either interface, by what's in them; an
-/// empty one goes without.
+/// empty one goes without. A HUD may take a button down the same frame.
 pub fn name_slots(
     shown: Res<Shown>,
     slots: Query<(Entity, &Slot, Option<&crate::ui::ButtonId>)>,
@@ -525,8 +525,10 @@ pub fn name_slots(
     for (id, slot, called) in &slots {
         match (&shown.names[slot.0], called) {
             (Some(name), Some(called)) if *name == called.0 => {}
-            (Some(name), _) => _ = commands.entity(id).insert(crate::ui::called(name.clone())),
-            (None, Some(_)) => _ = commands.entity(id).remove::<crate::ui::ButtonId>(),
+            (Some(name), _) => {
+                _ = (commands.entity(id)).try_insert(crate::ui::called(name.clone()));
+            }
+            (None, Some(_)) => _ = commands.entity(id).try_remove::<crate::ui::ButtonId>(),
             (None, None) => {}
         }
     }
@@ -860,5 +862,23 @@ mod tests {
         world.resource_mut::<Shown>().faces[2] = ready(false);
         world.run_system(settle).unwrap();
         assert!(!clicks(&world, waiting));
+    }
+
+    #[test]
+    fn a_button_taken_down_as_its_named_is_left_be() {
+        let mut shown = Shown::default();
+        shown.names[0] = Some("action.move".into());
+        let mut app = App::new();
+        app.insert_resource(shown);
+        app.world_mut().spawn(Slot(0));
+        app.world_mut().spawn((Slot(1), crate::ui::called("gone")));
+        let take_down = |slots: Query<Entity, With<Slot>>, mut commands: Commands| {
+            slots.iter().for_each(|e| commands.entity(e).despawn());
+        };
+        app.add_systems(
+            Update,
+            (take_down, name_slots, sound_slots).chain_ignore_deferred(),
+        );
+        app.update();
     }
 }

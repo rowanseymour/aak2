@@ -30,13 +30,10 @@ pub(crate) struct Said {
     next: u64,
     /// Where each objective stood when last heard, by its name.
     standings: HashMap<String, (tgsim::Standing, String)>,
-    /// How many lines have been heard, which playing on watches for more.
-    pub(super) told: u64,
 }
 
 impl Said {
     fn hear(&mut self, heard: Heard) {
-        self.told += 1;
         if self.unsent.len() >= KEPT {
             self.unsent.remove(0);
         }
@@ -136,6 +133,8 @@ fn heard(sim: &tgsim::World, kind: &str, text: &str, about: Option<About>) -> He
 pub(crate) struct Look {
     pub(crate) time: f32,
     pub(crate) paused: bool,
+    /// How many times as fast as normal the match plays.
+    pub(crate) speed: f32,
     /// The kingdom played.
     pub(crate) kingdom: u32,
     /// How the match came out for each side, once it's over.
@@ -148,10 +147,10 @@ pub(crate) struct Look {
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
     pub(crate) buttons: Vec<UiButton>,
-    /// The special operations the side can call in now, as a turn's
+    /// The special operations the side can call in now, as a command's
     /// `special` takes them, and why any it can't can't.
     pub(crate) special: Offered,
-    /// The panels a turn can `open`, such as `messages`.
+    /// The panels a command can `open`, such as `messages`.
     pub(crate) panels: Vec<String>,
     /// What the tooltip of what's under the pointer says: an action grid
     /// button's, or any other part's.
@@ -228,6 +227,7 @@ impl Look {
         let time = sim.time;
         let outcome = sim.over.then(|| super::play::outcome(sim));
         let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
+        let speed = world.get_resource::<Orders>().map_or(1.0, Orders::speeding);
         let camera = super::camera::view(world);
         let resources = Resources::of(world, player);
         let objectives = objectives(&world.resource::<Sim>().0, player);
@@ -247,6 +247,7 @@ impl Look {
         Ok(Look {
             time,
             paused,
+            speed,
             kingdom: player,
             outcome,
             camera,
@@ -305,22 +306,51 @@ fn panels(buttons: &[UiButton]) -> Vec<String> {
 /// where it stands.
 pub(super) fn objectives(sim: &tgsim::World, player: u32) -> Vec<(tgsim::Standing, Objective)> {
     let held = sim.objectives.get(&player).map_or(&[][..], |o| &o.0);
-    (held.iter())
-        .map(|o| {
-            let standing = match o.standing {
+    held.iter()
+        .map(|o| (o.standing, Objective::of(o)))
+        .collect()
+}
+
+impl Objective {
+    fn of(o: &tgsim::Objective) -> Objective {
+        Objective {
+            name: o.name.clone(),
+            standing: match o.standing {
                 tgsim::Standing::Active => "active",
                 tgsim::Standing::Completed => "completed",
                 tgsim::Standing::Failed => "failed",
-            };
-            let objective = Objective {
-                name: o.name.clone(),
-                standing,
-                secondary: !o.primary,
-                text: o.text.clone(),
-            };
-            (o.standing, objective)
+            },
+            secondary: !o.primary,
+            text: o.text.clone(),
+        }
+    }
+}
+
+/// What the debriefing of a match that's been left says of it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Debriefing {
+    debriefing: Debriefed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Debriefed {
+    won: bool,
+    objectives: Vec<Objective>,
+}
+
+impl Debriefing {
+    /// What the debriefing on screen says, if one is.
+    pub(crate) fn of(world: &World) -> Option<Debriefing> {
+        let screen = world.get_resource::<State<crate::Screen>>()?;
+        let shown = *screen.get() == crate::Screen::Debriefing;
+        let debrief = (world.get_resource::<crate::leaving::Debrief>()).filter(|_| shown)?;
+        Some(Debriefing {
+            debriefing: Debriefed {
+                won: debrief.won,
+                objectives: debrief.objectives.iter().map(Objective::of).collect(),
+            },
         })
-        .collect()
+    }
 }
 
 fn selected(world: &World) -> Vec<u32> {
@@ -576,7 +606,7 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
     [mine, seen, known].concat()
 }
 
-/// An order a grid button gives, as a turn's orders name it: the order,
+/// An order a grid button gives, as a command's orders name it: the order,
 /// such as `recruit`, or `order` for an action of its own, what it takes,
 /// such as the template, if anything, and why it can't be given now, if it
 /// can't.
