@@ -454,7 +454,9 @@ impl World {
             }
         }
         for b in &mut self.buildings {
-            if let Some(n) = number(b.id) {
+            // The organization it stands in has the number they share.
+            let within = b.organization.as_ref().and_then(|o| number(o.id));
+            if let Some(n) = within.or_else(|| number(b.id)) {
                 b.number = Some(n);
             }
         }
@@ -871,5 +873,16 @@ mod tests {
         // A count below those already given out doesn't hand them out again.
         w.number_as_stored(|_| None, &BTreeMap::from([((1, Id::from("truck")), 2)]));
         assert_eq!(w.numbers[&(1, Id::from("truck"))], 10);
+    }
+
+    #[test]
+    fn a_building_takes_the_number_stored_for_the_organization_it_stands_in() {
+        let mut w = headquarters();
+        let mut hq = building(41, 1, [40.0, 10.0]);
+        hq.organization = Some(Box::new(tgmap::Organization { id: 40, ..truck() }));
+        w.add_buildings(&[hq]);
+        let b = w.buildings.len() - 1;
+        w.number_as_stored(|id| (id == 40).then_some(3), &BTreeMap::new());
+        assert_eq!(w.buildings[b].number, Some(3));
     }
 }

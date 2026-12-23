@@ -56,10 +56,8 @@ const KNOWN: &[(&str, Why)] = &[
     ("head.facing", Why::Issue(972)),
     (".speed", Why::Issue(972)),
     (".morale", Why::Issue(972)),
-    (".experience", Why::Issue(972)),
     (".leader", Why::Issue(972)),
     (".desired_formation", Why::Issue(972)),
-    ("trailer.number", Why::Issue(972)),
     ("].position[][]", Why::Issue(972)),
     // A mind's record, three deep in the components.
     ("[][][].", Why::Issue(971)),
