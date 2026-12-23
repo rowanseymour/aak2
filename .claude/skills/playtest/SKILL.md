@@ -52,6 +52,9 @@ Read the run's `report.json` and look at its screenshots. Then:
 - **How the game ran**: the report's `perf`, the frame and tick times the game kept. Go by
   the ticks: the match is paused while the playtester thinks and has no window, so its frame
   times say little.
+- **Shots**: copy any screenshot good enough for the README, whether or not the playtester
+  picked it, to the `shots` folder `docs/playtesting.md` describes: something happening, well
+  framed, with no "Paused" or panel over it. Most runs have none or a few.
 - **Notes**: tidy the lines the run added to the map's `notes.md`. Cut any that are wrong, repeat another or work round a fault, which is a finding.
 
 Write that up as `summary.md` in the run's folder, with the debriefing's screenshot. Then say
