@@ -180,6 +180,26 @@ mod tests {
         assert!(!area.touches(&at([51.6, 50.0], small)));
     }
 
+    /// The worked examples of `triggers#in-area-test`: the area the infantry
+    /// tutorial's move objective waits on.
+    #[test]
+    fn a_regiment_on_the_tutorials_marker_is_outside_its_turned_area() {
+        let area = Area {
+            position: [207.39, 179.4],
+            facing: [0.539, 0.842],
+            outline: AreaShape::Box {
+                low: [-38.1, -2.0],
+                high: [38.1, 2.0],
+            },
+            radius: 38.15,
+            ..wall()
+        };
+        let regiment = Shape::Circle { radius: 1.0 };
+        assert!(!area.holds(&at([202.37, 185.88], regiment)));
+        assert!(area.holds(&at([203.46, 181.74], regiment)));
+        assert!(area.holds(&at([225.19, 181.35], regiment)));
+    }
+
     #[test]
     fn only_circles_and_boxes_are_areas() {
         let mut thing = Thing {
