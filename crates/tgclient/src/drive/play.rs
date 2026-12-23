@@ -150,49 +150,6 @@ impl Resources {
     }
 }
 
-/// A building, organization or flare on the map, whether the player can
-/// see it or not.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct Object {
-    /// building, organization or flare.
-    pub(crate) kind: &'static str,
-    pub(crate) template: String,
-    pub(crate) id: u32,
-    pub(crate) kingdom: u32,
-    pub(crate) at: [f32; 2],
-    /// Whether any of an organization's members is moving.
-    pub(crate) moving: bool,
-}
-
-/// The buildings, organizations and flares still on the map.
-pub(crate) fn objects(sim: &tgsim::World) -> Vec<Object> {
-    let object = |kind, template: &tgdata::Id, id, kingdom, at| Object {
-        kind,
-        template: template.to_string(),
-        id,
-        kingdom,
-        at,
-        moving: false,
-    };
-    let buildings = (sim.buildings.iter())
-        .filter(|b| !b.gone())
-        .map(|b| object("building", &b.template, b.id, b.owner, b.position));
-    let organizations = (0..sim.organizations.len())
-        .filter(|&r| !sim.destroyed(r))
-        .map(|r| {
-            let o = &sim.organizations[r];
-            Object {
-                moving: sim.survivors(r).any(|u| sim.units[u].moving()),
-                ..object("organization", &o.template, o.id, o.owner, sim.centre(r))
-            }
-        });
-    let flares = (sim.flares.iter()).map(|f| {
-        let at = sim.flare_position(f);
-        object("flare", &f.template, f.id, f.owner, at)
-    });
-    buildings.chain(organizations).chain(flares).collect()
-}
-
 /// Where to point at the thing with `id` for a click on it to land on it:
 /// a building's place, or for an organization the place of its member
 /// nearest its centre.
@@ -353,18 +310,6 @@ pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     Ok(world.resource::<Sim>().0.time)
 }
 
-pub(super) fn destroy_selected(world: &mut World) -> Result<(), String> {
-    let selected = world.resource::<Selection>().organizations().to_vec();
-    if selected.is_empty() {
-        return Err("nothing selected".into());
-    }
-    for r in selected {
-        act(world, Action::Destroy(r))?;
-    }
-    world.resource_mut::<Selection>().clear();
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,30 +385,6 @@ mod tests {
         let said = save(&world, file.to_str().unwrap()).unwrap_err();
         assert!(said.starts_with(&format!("{}: ", file.display())), "{said}");
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn objects_lists_every_organization_and_whether_it_is_moving() {
-        let mut sim = crate::orders::testing::fresh();
-        let command = tgsim::Command::Move {
-            organization: 0,
-            to: [40.0, 10.0],
-            facing: None,
-        };
-        sim.apply(1, command).unwrap();
-        for _ in 0..4 {
-            sim.tick();
-        }
-        let listed: Vec<_> = (objects(&sim).into_iter())
-            .map(|o| (o.kind, o.template, o.id, o.kingdom, o.moving))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("organization", "squad".into(), 1, 1, true),
-                ("organization", "squad".into(), 3, 2, false)
-            ]
-        );
     }
 
     #[test]

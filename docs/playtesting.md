@@ -161,8 +161,7 @@ only one HUD has, each with why.
 
 ### A survey
 
-`objects` lists everything on the map, fog or not, and it's a cheat. A playtester should know
-only what a player would, which a `survey` says. For example, trimmed:
+A playtester should know only what a player would, which a `survey` says. For example, trimmed:
 
 ```json
 {"time": 10.3, "paused": true, "kingdom": 13383,
@@ -207,9 +206,8 @@ own:
   screen shows, pausing and setting the speed, with how the match came out once it's over. Nothing skips the interface or sees through the fog, so a playtester
   can't cheat by mistake.
 - **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
-  things anywhere for any side, listing what the fog hides and saying what's stuck, for working
-  on a feature or a bug. Without it, each is refused as a cheat, so a playtest that proves a map
-  can be finished fairly runs without `--dev`.
+  things anywhere for any side, for working on a feature or a bug. Without it, each is refused
+  as a cheat, so a playtest that proves a map can be finished fairly runs without `--dev`.
 - **Replies are data**: a survey is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": 13392}`, so neither
   a script nor the model reads wording to tell failures apart.

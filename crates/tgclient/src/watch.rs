@@ -75,18 +75,6 @@ impl Watch {
         self.stood.retain(|id, _| routed.contains(id));
         self.warned.retain(|id| routed.contains(id));
     }
-
-    /// The units stuck, by index: each has had a route for
-    /// [`STUCK_AFTER`] without leaving where it stands.
-    fn stuck(&self, sim: &tgsim::World) -> Vec<usize> {
-        (sim.units.iter().enumerate())
-            .filter(|(_, unit)| {
-                (self.stood.get(&unit.id))
-                    .is_some_and(|&(_, since)| sim.time - since >= STUCK_AFTER)
-            })
-            .map(|(u, _)| u)
-            .collect()
-    }
 }
 
 /// Looks at the match after each of a frame's ticks, in a game run for
@@ -95,34 +83,6 @@ pub(crate) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMu
     if dev.is_some_and(|d| d.0) {
         watch.look(&sim.0);
     }
-}
-
-/// A unit stuck: its id, its organization's, and how its
-/// move stands, in words.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct Stuck {
-    pub(crate) unit: u32,
-    pub(crate) organization: u32,
-    pub(crate) how: String,
-}
-
-impl Stuck {
-    fn of(sim: &tgsim::World, u: usize) -> Stuck {
-        let unit = &sim.units[u];
-        Stuck {
-            unit: unit.id,
-            organization: sim.organizations[unit.organization].id,
-            how: told(sim, u),
-        }
-    }
-}
-
-/// The units stuck where they stand.
-pub(crate) fn stuck_units(world: &World) -> Vec<Stuck> {
-    let sim = &world.resource::<Sim>().0;
-    (world.resource::<Watch>().stuck(sim).into_iter())
-        .map(|u| Stuck::of(sim, u))
-        .collect()
 }
 
 /// How the move of the unit at `u` stands, in a line: what it is and
@@ -215,11 +175,11 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_with_a_route_that_stays_put_counts_as_stuck_until_it_moves() {
+    fn a_unit_with_a_route_that_stays_put_is_warned_of_until_it_moves() {
         let mut sim = sent();
         let mut watch = Watch::default();
         watch.look(&sim);
-        assert!(watch.stuck(&sim).is_empty());
+        assert!(watch.warned.is_empty());
         // Held where it is with its route, as a unit that can't get on is.
         let (u, at) = (0, sim.units[0].position);
         let hold = |sim: &mut tgsim::World, watch: &mut Watch, seconds: f32| {
@@ -231,11 +191,11 @@ mod tests {
             }
         };
         hold(&mut sim, &mut watch, STUCK_AFTER - 1.0);
-        assert!(watch.stuck(&sim).is_empty());
+        assert!(watch.warned.is_empty());
         hold(&mut sim, &mut watch, 2.0);
-        assert_eq!(watch.stuck(&sim), [u]);
+        assert_eq!(watch.warned, BTreeSet::from([sim.units[u].id]));
         sim.tick();
         watch.look(&sim);
-        assert!(watch.stuck(&sim).is_empty());
+        assert!(watch.warned.is_empty());
     }
 }

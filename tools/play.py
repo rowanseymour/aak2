@@ -40,8 +40,8 @@ WAIT_LIMIT = 60
 # Game seconds it plays between looks.
 SLICE = 0.5
 # Game seconds something of the player's that's moving stays in one place
-# before it's taken as stuck, without the cheat that says what's stuck:
-# long, since look can't tell a regiment held up from one standing to fight.
+# before it's taken as stuck: long, since look can't tell a regiment held up
+# from one standing to fight.
 STUCK_AFTER = 60
 # Real seconds a mission that's over is given to show its debriefing.
 DEBRIEF_WAIT = 30
@@ -246,7 +246,7 @@ class Match:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
         if map is not None and load is not None:
             raise Failed("takes a map or a save to load, not both")
-        self.limit, self.poll, self.dev = limit, poll, dev
+        self.limit, self.poll = limit, poll
         self.ended = None
         # What's been said since the last look.
         self.heard = []
@@ -370,10 +370,6 @@ class Match:
     def press(self, button, mouse="left"):
         return self.ask("press", button=button, mouse=mouse)
 
-    def camera(self, at=None, zoom=None, pitch=None):
-        fields = {"at": list(at) if at is not None else None, "zoom": zoom, "pitch": pitch}
-        return self.ask("camera", **{k: v for k, v in fields.items() if v is not None})
-
     def screenshot(self, file):
         return self.mcp.ask("screenshot", file=str(file))
 
@@ -490,11 +486,8 @@ class Match:
         return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
 
     def _stuck(self, seen):
-        """What's stuck, a line each: as the cheat says, with dev; without,
-        the player's things look shows moving that haven't left where they
-        stand for STUCK_AFTER game seconds."""
-        if self.dev:
-            return [s["how"] for s in self.mcp.ask("stuck")]
+        """The player's things look shows moving that haven't left where
+        they stand for STUCK_AFTER game seconds, a line each."""
         now, stuck, stood = seen["time"], [], {}
         for thing in seen["things"]:
             if not (thing["mine"] and thing["moving"]):

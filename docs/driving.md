@@ -7,7 +7,7 @@ same for both games and for any map.
 
 A run like that is a pure test: it proves a map can be played through fairly. Feature work and
 bug fixing often need a scenario set up first instead, so with `--dev` the game also takes
-cheats, such as raising things for any side or listing what the fog hides. Without `--dev` each
+cheats, such as raising things for any side. Without `--dev` each
 is refused as a cheat, so a test can't lean on one by mistake.
 
 ## Starting a match to drive
@@ -80,9 +80,10 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.
-- **Setting up a test**: with `--dev`, cheats such as `create` raise and destroy things.
+- **Setting up a test**: with `--dev`, cheats such as `create` raise things.
   They get to a situation quickly but skip whatever a mission's triggers would have done
-  on the way there, so use them to test a game rule, not a mission's flow.
+  on the way there, so use them to test a game rule, not a mission's flow. Started with
+  `--fog none`, a survey lists everything on the map, whoever's it is.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open. With
   `--mcp-log`, each survey also saves plans of the whole map and of what's around the camera,
   north up under a grid in the metres orders take.

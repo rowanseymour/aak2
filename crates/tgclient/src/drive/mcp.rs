@@ -151,7 +151,8 @@ pub(super) fn answered(answer: Result<Value, Value>) -> CallToolResult {
 
 /// The requests that aren't tools, since only a command or a survey makes
 /// them.
-const INNER: [&str; 7] = [
+const INNER: [&str; 8] = [
+    "camera",
     "hover",
     "click",
     "key",
@@ -283,7 +284,7 @@ mod tests {
             assert!(requests.iter().any(|r| r.name == inner), "{inner}");
             assert!(!names.contains(&inner), "{inner}: {names:?}");
         }
-        for name in ["press", "advance", "screenshot", "create", "objects"] {
+        for name in ["press", "advance", "screenshot", "create"] {
             assert!(names.contains(&name), "{name}: {names:?}");
         }
         assert_eq!(names.iter().filter(|n| **n == "press").count(), 1);
@@ -314,7 +315,7 @@ mod tests {
         assert_eq!(names, ["command", "pause", "speed", "survey"]);
         world.insert_resource(crate::Dev(true));
         assert_eq!(
-            playtester.call("objects", JsonObject::new()).is_error,
+            playtester.call("create", JsonObject::new()).is_error,
             Some(true)
         );
     }
@@ -373,25 +374,16 @@ mod tests {
     #[test]
     fn a_cheat_is_refused_without_dev() {
         let (mut world, game) = playing();
-        let called = call(&mut world, game.clone(), "objects", json!({}));
+        let called = call(&mut world, game, "create", json!({"template": "squad"}));
         assert_eq!(called["isError"], true);
         let refused = &called["structuredContent"]["refused"];
-        assert_eq!(*refused, json!({"error": "cheat", "request": "objects"}));
-        world.insert_resource(crate::Dev(true));
-        let called = call(&mut world, game, "objects", json!({}));
-        assert_eq!(called["isError"], false);
-        assert!(called["structuredContent"]["ok"].is_array());
+        assert_eq!(*refused, json!({"error": "cheat", "request": "create"}));
     }
 
     #[test]
     fn arguments_it_does_not_take_are_refused() {
         let (mut world, game) = playing();
-        let called = call(
-            &mut world,
-            game,
-            "objects",
-            json!({"request": "quit", "x": 1}),
-        );
+        let called = call(&mut world, game, "ui", json!({"request": "quit", "x": 1}));
         let refused = &called["structuredContent"]["refused"];
         assert_eq!(refused["error"], "bad_request", "{called}");
     }
