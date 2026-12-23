@@ -1163,7 +1163,8 @@ mod tests {
         assert!(near(w.organizations[0].task.bombard.unwrap().spot, spot));
         assert!(w.organizations[0].task.bombard.unwrap().moving);
         assert!(w.units[0].shelling.is_none());
-        assert_eq!(w.activity(0), "mind_moving");
+        assert_eq!(w.activity(0), "mind_bombard");
+        assert!(!w.busy_elsewhere(0));
         assert!(w.units[0].position[1] > 10.5);
         run(&mut w, 8.0);
         // Once in reach it stops and shells.

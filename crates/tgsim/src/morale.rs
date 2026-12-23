@@ -166,11 +166,15 @@ impl World {
                 "mind_attacking"
             }
             _ if organization.guarding() => "mind_guarding",
-            _ if organization.task.bombard.is_some_and(|b| b.moving) => "mind_moving",
-            _ if organization.task.bombarding => "mind_bombard",
+            _ if organization.task.bombard.is_some() || organization.task.bombarding => {
+                "mind_bombard"
+            }
             _ if organization.task.explore.is_some() => "mind_exploring",
             // Resting between legs, it shows as resting.
             _ if organization.task.rampage.is_some_and(|s| s.leg.is_some()) => "mind_rampaging",
+            // These orders last until it's there, however often it's held up.
+            _ if organization.order == Order::Run => "mind_retreating",
+            _ if organization.order == Order::Attack => "mind_attacking",
             // Got where it was sent, it's unpacking until it has.
             _ if organization.task.unpack_at.is_some()
                 && !self.underway(r)
@@ -182,11 +186,7 @@ impl World {
                 || organization.task.unpack_at.is_some()
                 || self.company_moving(r) =>
             {
-                match organization.order {
-                    Order::Run => "mind_retreating",
-                    Order::Attack => "mind_attacking",
-                    Order::Move | Order::Pursue(_) => "mind_moving",
-                }
+                "mind_moving"
             }
             _ => match mending {
                 Some(Piece::Building(b)) if self.buildings[b].constructing => "mind_building",
@@ -721,21 +721,20 @@ impl World {
         }
     }
 
-    /// Whether the organization at `r` is doing something that lets it
-    /// regain morale: resting, guarding, reforming or exhausted, and never
-    /// while it's in a fight.
+    /// Whether the organization at `r` is doing something the data has it
+    /// regain morale doing, and never while it's in a fight or landing.
     fn regaining(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        if organization.unpacked_into.is_some() || self.fighting(r) {
+        let away = organization.arriving || organization.unpacked_into.is_some();
+        if away || self.fighting(r) {
             return false;
         }
-        match organization.mind {
-            Mind::Reforming { .. } | Mind::Exhausted => true,
-            Mind::Routing { .. } => false,
-            Mind::Steady => {
-                (self.resting(r) && organization.task.mending.is_none()) || organization.guarding()
-            }
-        }
+        // Exhausted, it's resting, though some of it walks to its place.
+        let doing = match organization.mind {
+            Mind::Exhausted => crate::states::RESTING,
+            _ => self.carrying_out(r),
+        };
+        self.conduct(doing).morale_replenish
     }
 
     /// Whether the organization at `r` takes orders that move or fight it:
@@ -1193,6 +1192,26 @@ mod tests {
     }
 
     #[test]
+    fn a_run_or_attack_on_the_ground_done_with_shows_as_resting() {
+        for run_off in [true, false] {
+            let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+            let (organization, to, facing) = (0, [14.0, 10.0], None);
+            let order = match run_off {
+                true => Command::Run {
+                    organization,
+                    to,
+                    facing,
+                },
+                false => Command::Attack { organization, to },
+            };
+            w.apply(1, order).unwrap();
+            assert_ne!(w.activity(0), "mind_resting");
+            run_until(&mut w, 20.0, |w| w.activity(0) == "mind_resting");
+            assert_eq!(w.activity(0), "mind_resting");
+        }
+    }
+
+    #[test]
     fn running_costs_morale_only_while_engaged() {
         let mut w = standoff();
         w.rules.morale_rules.retreat_penalty = 5.0;
@@ -1314,6 +1333,26 @@ mod tests {
     }
 
     #[test]
+    fn what_regains_morale_is_what_the_data_says_does() {
+        let mut w = standoff();
+        assert!(w.regaining(0));
+        w.rules.conducts.remove(&Id::from("mind_resting"));
+        assert!(!w.regaining(0));
+        w.organizations[0].mind = Mind::Reforming { until: 100.0 };
+        assert!(w.regaining(0));
+    }
+
+    #[test]
+    fn an_exhausted_regiment_regains_morale_while_its_members_walk_to_their_places() {
+        let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+        move_to(&mut w, 1, 0, [10.0, 0.0]);
+        run(&mut w, 0.5);
+        assert!(w.underway(0) && !w.regaining(0));
+        w.organizations[0].mind = Mind::Exhausted;
+        assert!(w.regaining(0));
+    }
+
+    #[test]
     fn building_repairing_or_landing_regains_no_morale() {
         let mut w = with_morale(supplied_division(), 5.0, 2.0);
         let r = 1;
@@ -1382,13 +1421,16 @@ mod tests {
     }
 
     #[test]
-    fn reforming_and_exhausted_regiments_are_aggressive_in_any_formation() {
+    fn a_reforming_regiment_is_aggressive_in_any_formation_and_an_exhausted_one_as_its_formation_is()
+     {
         let mut w = standoff();
         w.organizations[0].formations[0].aggressive = false;
         assert!(!w.aggressive(0));
         w.organizations[0].mind = Mind::Reforming { until: 1000.0 };
         assert!(w.aggressive(0));
         w.organizations[0].mind = Mind::Exhausted;
+        assert!(!w.aggressive(0));
+        w.organizations[0].formations[0].aggressive = true;
         assert!(w.aggressive(0));
     }
 

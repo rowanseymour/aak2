@@ -9,7 +9,7 @@ use crate::astray::Errand;
 use crate::bumping::{Blocker, Surroundings};
 use crate::follow::NEW_AIM;
 use crate::{
-    CONTACT, Footing, Mind, Order, OutOfReach, PURSUIT_DRIFT, Piece, Relation, Step, Target, World,
+    CONTACT, Footing, Order, OutOfReach, PURSUIT_DRIFT, Piece, Relation, Step, Target, World,
     bounding_radius, distance, drifted, heading, squared_distance, within, within_strictly,
 };
 
@@ -107,34 +107,14 @@ impl World {
 
     /// Whether the organization at `r` takes on enemies that come within
     /// its control range or that it runs into, not only what fires on it:
-    /// never while routing; always while reforming, Exhausted, attacking,
-    /// chasing, engaged, bombarding or guarding; never while building or
-    /// repairing, on its way to the work included; else as its formation
-    /// is.
+    /// as the data has it for what it's doing, else as the formation it was
+    /// put in is ([combat#formation-aggressiveness]).
+    ///
+    /// [combat#formation-aggressiveness]: ../../../docs/spec/combat.toml
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        match organization.mind {
-            Mind::Routing { .. } => return false,
-            Mind::Reforming { .. } | Mind::Exhausted => return true,
-            Mind::Steady => {}
-        }
-        // A move onto an enemy is an attack approached as a move, but
-        // chasing is chasing however it came about.
-        let attacking = match organization.order {
-            Order::Attack => true,
-            Order::Pursue(_) => !organization.task.onto_enemy,
-            _ => false,
-        };
-        if attacking
-            || organization.chasing()
-            || !organization.engaged.is_empty()
-            || organization.task.bombard.is_some()
-            || organization.guarding()
-        {
-            return true;
-        }
-        let working = organization.task.mending.is_some() || organization.task.build.is_some();
-        !working && organization.formations[organization.formation].aggressive
+        let formation = &organization.formations[organization.formation];
+        (self.conduct(self.carrying_out(r)).aggressive).unwrap_or(formation.aggressive)
     }
 
     /// Has the organization at `r` give up or keep chasing what it pursues,
@@ -2291,31 +2271,45 @@ mod tests {
     }
 
     #[test]
+    fn aggressiveness_is_what_the_data_sets_for_the_state() {
+        let mut w = skirmish();
+        let mut set = |state: &str, aggressive| {
+            let conduct = w.rules.conducts.entry(state.into()).or_default();
+            conduct.aggressive = aggressive;
+        };
+        set("mind_resting", Some(true));
+        set("mind_repairing", None);
+        assert!(w.aggressive(0));
+        w.organizations[1].task.mending = Some(Piece::Organization(0));
+        assert!(w.aggressive(1));
+        w.organizations[1].formations[0].aggressive = false;
+        assert!(!w.aggressive(1));
+    }
+
+    #[test]
     fn aggressiveness_follows_what_a_regiment_is_doing() {
         let mut w = skirmish();
         assert!(w.aggressive(1) && !w.aggressive(0));
-        // Running, it's as its formation is.
+        // Running, never.
         w.organizations[1].order = Order::Run;
-        assert!(w.aggressive(1));
+        assert!(!w.aggressive(1));
         // Reforming, always; building or repairing, never.
         w.organizations[0].mind = crate::Mind::Reforming { until: 100.0 };
         assert!(w.aggressive(0));
         w.organizations[1].order = Order::Move;
-        w.organizations[1].task.mending = Some(Piece::Building(0));
+        w.organizations[1].task.mending = Some(Piece::Organization(0));
         assert!(!w.aggressive(1));
-        // Walking to the work counts too, a building to put up included.
+        // Walking to the work is moving, as its formation is.
         move_to(&mut w, 2, 1, [10.0, 38.0]);
         w.plan_pending();
-        w.organizations[1].task.mending = Some(Piece::Building(0));
-        assert!(w.underway(1) && !w.aggressive(1));
-        w.organizations[1].task.mending = None;
-        assert!(w.aggressive(1));
-        w.organizations[1].task.build = Some(crate::Build {
-            template: "house".into(),
-            at: [10.0, 38.0],
-            facing: [0.0, 1.0],
-        });
-        assert!(!w.aggressive(1));
+        w.organizations[1].task.mending = Some(Piece::Organization(0));
+        assert!(w.underway(1) && w.aggressive(1));
+        // Exhausted, it's as resting is.
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        assert!(!w.aggressive(0));
+        w.organizations[0].formations[0].aggressive = true;
+        assert!(w.aggressive(0));
+        w.organizations[0].formations[0].aggressive = false;
         // Chasing after an enemy it was moved onto, always, its formation
         // whatever it is.
         w.organizations[0].mind = crate::Mind::Steady;

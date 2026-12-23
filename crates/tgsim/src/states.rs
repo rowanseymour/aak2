@@ -16,6 +16,8 @@ pub const UNDER_SIEGE: &str = "under_siege";
 pub const CONSTRUCTION: &str = "construction";
 pub const OUT_OF_SUPPLY: &str = "out_of_supply";
 pub const RESTING: &str = "mind_resting";
+pub const GUARDING: &str = "mind_guarding";
+pub const MOVING: &str = "mind_moving";
 pub const DISABLED: &str = "disabled";
 pub const DEAD: &str = "dead";
 pub const EXHAUSTED: &str = "mind_exhausted";
@@ -141,6 +143,16 @@ impl World {
         (std::iter::once(self.carrying_out(r)).chain(also))
             .map(Id::from)
             .collect()
+    }
+
+    /// What the data has a regiment do while `state` is its activity, as
+    /// [`World::carrying_out`] has it. A state held alongside one, such as
+    /// Exhausted, has no say ([combat#exhausted-settings-unread]).
+    ///
+    /// [combat#exhausted-settings-unread]: ../../../docs/spec/combat.toml
+    pub(crate) fn conduct(&self, state: &str) -> tgdata::Conduct {
+        let conducts = &self.rules.conducts;
+        conducts.get(&Id::from(state)).copied().unwrap_or_default()
     }
 
     /// Of `states`, the one that shows as what their thing is doing: the

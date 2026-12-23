@@ -832,6 +832,17 @@ pub struct PropertiesComponent {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ActorState {
     pub ids: Option<Id>,
+    /// A `#` key into the localized strings.
+    pub name: Option<String>,
+    /// Whether a regiment doing this for long enough entrenches.
+    pub entrenchable: Option<bool>,
+    /// Whether a regiment doing this regains morale.
+    pub morale_replenish: Option<bool>,
+    /// Whether a regiment leaves its group to do this.
+    pub remove_from_group: Option<bool>,
+    /// Whether a regiment doing this takes on enemies that come near:
+    /// `AGGRESSIVE`, `PASSIVE`, or as its formation has it.
+    pub behavior_required: Option<String>,
     /// Whether a regiment doing this may resupply.
     pub resupply: Option<bool>,
     /// What sort of state it is, such as `busy`, for what a building in it

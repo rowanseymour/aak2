@@ -612,7 +612,7 @@ title = "What supply gives"
 [[topic.rule]]
 id = "resupply-needs-activity"
 tags = ["code", "data"]
-text = '''A regiment in supply resupplies: it heals its damaged members and replaces its lost ones. It also needs to be doing something that allows it: its current activity's `resupply` flag in `Game/actor_states.tgi` must be true, and it must not be engaging anyone. Resting, guarding, moving, attacking (on the way), joining, reforming, building, repairing and exploring allow it; engaged, chasing, bombarding, regrouping, reattaching, routing and rampaging don't. So it resupplies on the move, and needn't stand still.'''
+text = '''A regiment in supply resupplies: it heals its damaged members and replaces its lost ones. It also needs to be doing something that allows it: its current activity's `resupply` must be true ([combat](combat.toml#activity-settings)), and it must not be engaging anyone. Resting (Exhausted or not), guarding, moving, retreating, attacking (on the way), joining, reforming, building, repairing, razing and exploring allow it; engaged, chasing, bombarding, regrouping, reattaching, routing, rampaging, packing and unpacking don't. So it resupplies on the move, and needn't stand still.'''
 
 [[topic.rule]]
 id = "resupply-order"
@@ -727,7 +727,7 @@ text = '''A newly recruited regiment arrives as its leader alone (`recruit_full 
 [[topic.rule]]
 id = "morale-supply-bonus"
 tags = ["code", "data"]
-text = '''Morale: a regiment whose activity has `morale_replenish` (resting, guarding, reforming) regains `MoraleReplenish` morale a second (2.0 in AA), plus `MoraleSupplyBonus` (1.0 in AA) while it's in supply, times its morale-recovery modifiers. So in supply it recovers 3 a second and out of supply 2.'''
+text = '''Morale: a regiment whose activity has `morale_replenish` ([combat](combat.toml#activity-settings)) regains `MoraleReplenish` morale a second (2.0 in AA), plus `MoraleSupplyBonus` (1.0 in AA) while it's in supply, times its morale-recovery modifiers. So in supply it recovers 3 a second and out of supply 2.'''
 
 [[topic.rule.example]]
 given = { in_supply = true }

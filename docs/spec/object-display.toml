@@ -165,7 +165,7 @@ text = '''
 Activities' properties (an `[ActorState]`'s `property_ids`) are held while the thing is in that state, and need the thing to have their `required_properties`. Each is gained when the state starts, so it goes to the end of the row, and goes when the state ends; one the thing takes up again goes to the end again. The ones with icons:
 - `actor_state_engaged` (`IconPropertyEngaged.png`): on a regiment while it's engaged, and on a unit while it's engaged itself ([combat](combat.toml#engaged-and-under-siege)).
 - `actor_state_targeted` (`IconPropertyAttack.png`): on a regiment while it's targeted, which it never is while engaged.
-- `actor_state_guarding` (Guarding) while guarding, and the other activities' own (`actor_state_exhausted`, `actor_state_chasing`, `actor_state_reforming`, and so on) the same way. A regiment does one activity at a time, so engaging drops Guarding, and Guarding comes back at the end of the row when the engagement ends. Targeted isn't an activity and stays alongside them.
+- `actor_state_guarding` (Guarding) while guarding, and the other activities' own (`actor_state_chasing`, `actor_state_reforming`, and so on) the same way. A regiment does one activity at a time, so engaging drops Guarding, and Guarding comes back at the end of the row when the engagement ends. Targeted and `actor_state_exhausted` aren't activities' and stay alongside them.
 - `actor_state_contested` (`IconPropertyUnderSiege.png`): on a city centre while it's under siege, for any of the reasons a building is ([buildings](buildings.toml#under-siege)), its city being contested among them. It needs `property_city`, which only the city centres (`AAVillageCenter` and those from it, capitals included) have, so other buildings under siege, the city's other buildings and units under siege don't show it.
 - `actor_state_regrouping` (`IconPropertyRegrouping.png`) never shows in AA: no regiment ever regroups there.
 '''
@@ -178,7 +178,7 @@ text = '''When an activity starts that changes the regiment's formation ([moveme
 [[topic.rule]]
 id = "broken-formation"
 tags = ["code", "data"]
-text = '''While a regiment has no formation (routing, Exhausted, chasing), it holds its layout's Broken Formation property (`BrokenProperty`, `IconPropertyCombat.png`) in place of its formation's: the formation's icon goes and Broken Formation's is gained at the end of the row. When a formation is taken up again, Broken Formation goes and the formation's icon comes back at the end.'''
+text = '''While a regiment has no formation (routing, chasing), it holds its layout's Broken Formation property (`BrokenProperty`, `IconPropertyCombat.png`) in place of its formation's: the formation's icon goes and Broken Formation's is gained at the end of the row. When a formation is taken up again, Broken Formation goes and the formation's icon comes back at the end.'''
 
 [[topic.rule]]
 id = "ability-properties-on-units"
@@ -244,7 +244,7 @@ A regiment hands down to its units every property it holds, as it gains it, unle
 - its own properties, the ones its template lists (Recon, Trailblazing);
 - its terrain properties: each unit has those of the regiment's terrain that fit it, so infantry the infantry ones and vehicles the vehicle ones ([terrain](terrain.toml)). A unit inside its regiment's area (or its leader) goes by the regiment's terrain, not the ground under itself; one straggling outside it goes by its own ground;
 - its formation's property, or Broken Formation in its place;
-- its activity's property (Guarding, Chasing, Exhausted, Reforming, Routing, Engaged) and Targeted;
+- its activity's property (Guarding, Chasing, Reforming, Routing, Engaged), Exhausted and Targeted;
 - entrenchment, by kind: infantry take `infantry_entrench` and vehicles `vehicle_entrench` ([stances](stances.toml));
 - its experience level's property ([morale](morale.toml#a-regiments-experience)), since no AA unit keeps experience of its own;
 - its side's technologies, which the unit already holds from the side in any case, so they add nothing to its row.
@@ -1537,7 +1537,7 @@ text = '''A lone unit or building has no formations and shows none, alone or in 
 [[topic.rule]]
 id = "formation-buttons-routing"
 tags = ["code"]
-text = '''A routing or exhausted regiment keeps its formation order (it chooses a formation to take up later, see [morale](morale.toml)), so its buttons show as usual.'''
+text = '''A routing or exhausted regiment keeps its formation order ([morale](morale.toml#kept-orders)), so its buttons show as usual.'''
 
 [[topic.rule]]
 id = "formation-buttons-never-greyed"
@@ -1590,7 +1590,7 @@ text = '''Counted regiments in different formations: no button is lit.'''
 [[topic.rule]]
 id = "lit-without-formation"
 tags = ["code"]
-text = '''No formation (routing, exhausted): no new button lights; the one lit before stays lit. When the display is opened on a regiment that already has no formation, the top button is lit (or the one lit last time the display showed formation buttons).'''
+text = '''No formation (routing, say): no new button lights; the one lit before stays lit. When the display is opened on a regiment that already has no formation, the top button is lit (or the one lit last time the display showed formation buttons).'''
 
 [[topic.rule]]
 id = "lit-after-mixed"

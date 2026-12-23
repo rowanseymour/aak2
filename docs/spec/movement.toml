@@ -158,7 +158,7 @@ Where the stock `SPEED_MAX` modifiers come from, and who holds them:
 | Formation `regiment_aggressive` (Assault, the layouts' combat formation) | regiment, handed down | −0.25 | while the regiment is in it |
 | Formation `regiment_column` (Column) | regiment, handed down | +0.25 | while in it |
 | Formation `regiment_defensive` (Aggressive) | — | none | |
-| Layout's Broken Formation property | regiment, handed down | +0.25 | while the regiment has no formation (routing, Exhausted, and the other states below) |
+| Layout's Broken Formation property | regiment, handed down | +0.25 | while the regiment has no formation (routing and the other states below) |
 | State `actor_state_engaged` | regiment, handed down; also a unit on its own | +0.25 | while engaged |
 | State `actor_state_targeted` | regiment, handed down | −0.10 | while targeted (below) |
 | Stance `infantry_kneel` | the unit | −0.2 | while kneeling ([stances](stances.toml)) |
@@ -175,7 +175,7 @@ Formations: the formation the regiment is in decides, moving or standing:
 - Moving or standing on the player's orders, it's in the formation the player chose, so Column is +0.25 and Assault −0.25 whether or not it's moving.
 - Attacking (the approach of an attack order or attack-ground), engaged, and guarding are in the combat formation, Assault, whatever the player chose ([combat](combat.toml#attack-orders)): −0.25.
 - Engaged also gives `actor_state_engaged` +0.25, which cancels Assault's −0.25: an engaged regiment's units are at their full `speed_max`, stances aside. On the approach of an attack order the regiment isn't engaged yet, so it closes in at 0.75.
-- A regiment in a state whose `formation_required` is `BROKEN` has no formation and holds the Broken Formation property instead: +0.25. In AA's data that's routing and Exhausted, and also chasing a lost attack target (`mind_chasing`), regrouping, reattaching, building, repairing and razing.
+- A regiment in a state whose `formation_required` is `BROKEN` has no formation and holds the Broken Formation property instead: +0.25. In AA's data that's routing, chasing a lost attack target (`mind_chasing`), regrouping, reattaching, building, repairing and razing. Exhausted sets it too, but to no effect ([combat](combat.toml#exhausted-settings-unread)).
 - Retreating (`mind_retreating`) takes the layout's `retreat_formation_IDS`, or, where it names none (no stock layout does), the last formation in the layout's list that is `organized`, whatever the player chose: Column (+0.25) for every stock regiment layout but the HQs', whose only formation, `regiment_hq`, has no speed modifier. Routing is in no formation, as above.
 '''
 
@@ -265,7 +265,7 @@ text = '''A member that joins the regiment, or comes back to it (back inside its
 [[topic.rule]]
 id = "unorganized-regiment-routes"
 tags = ["code"]
-text = '''A regiment with no `organized` formation (one routing or exhausted has no formation at all) doesn't keep place. Each member with the regiment is handed the route moved bodily by where the member stands from the leader, unturned and with no corner fitting, and drives it at the regiment's speed like the leader. A member away from the regiment is sent on a move of its own to the route's first point, shifted by where it last stood from the leader while it was with the regiment; only for a route of one point is that the move's destination.'''
+text = '''A regiment with no `organized` formation (one routing has no formation at all) doesn't keep place. Each member with the regiment is handed the route moved bodily by where the member stands from the leader, unturned and with no corner fitting, and drives it at the regiment's speed like the leader. A member away from the regiment is sent on a move of its own to the route's first point, shifted by where it last stood from the leader while it was with the regiment; only for a route of one point is that the move's destination.'''
 
 [[topic.rule]]
 id = "herding-formation-routes"
@@ -362,7 +362,7 @@ tags = ["code", "data"]
 text = '''
 A member walking a move of its own gives the move up and goes back once it has not been with its regiment for `MoverDetachedSecondsUntilReattach` seconds (2 in AA and Kohan II). Moves of its own are those it walks as its main activity: its copy of the regiment's route (on any regiment move: moving, attacking on the way, exploring, retreating, routing), its walk to its place when the regiment stops or arrives, and a move ordered to it alone ([triggers](triggers.toml#kingdom-actors-in-area-move)).
 - The count starts when the move starts, and starts again at every look the member is with its regiment. Every route the regiment hands it is a new move: so the count starts afresh at each stage of a long move, when the regiment sets off afresh (its formation changed, a new order) and when it's handed a copy on coming back. So it runs only while the member is outside the zone and still on that move, whether driving or stuck.
-- It doesn't run while the move's destination is inside the regiment's control zone and the regiment isn't retreating or routing: a member heading for a spot inside the zone keeps going however long it takes. A member's own route copy ends at its place at the end of the route, so this mostly spares a walk to its place, not a regiment move.
+- It doesn't run while the move's destination is inside the regiment's control zone and the regiment is standing (neither on the move nor unpacking): a member heading for a spot inside the zone then keeps going however long it takes. So this spares a walk to its place once the regiment has stopped, never a regiment move.
 '''
 
 [[topic.rule]]
@@ -499,7 +499,7 @@ text = '''That stand-in Move is still part of the group's order, not one given t
 [[topic.rule]]
 id = "leaving-group"
 tags = ["code", "data"]
-text = '''A regiment leaves its group (a group left empty goes) when: it accepts an order given to it rather than to the group (Group Behavior off, or the regiment ordered alone), apart from `set_formation`; it starts routing or becomes exhausted; it joins another group; it changes side; or it's removed. Orders the group itself hands its regiments don't take them out.'''
+text = '''A regiment leaves its group (a group left empty goes) when: it accepts an order given to it rather than to the group (Group Behavior off, or the regiment ordered alone), apart from `set_formation`; it takes up an activity with `remove_from_group` ([combat](combat.toml#activity-settings)), which in the data means it routs (so becoming Exhausted doesn't in itself take it out); it joins another group; it changes side; or it's removed. Orders the group itself hands its regiments don't take them out.'''
 
 [[topic.rule]]
 id = "left-group-untimed"

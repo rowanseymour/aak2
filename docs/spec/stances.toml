@@ -302,17 +302,17 @@ under = "Regiments and entrenchment"
 [[topic.rule]]
 id = "entrenching-time"
 tags = ["code", "data"]
-text = '''A regiment becomes entrenched once it has been resting or guarding (the activities whose state is `entrenchable`: `mind_resting`, `mind_guarding`) for its `entrenchment_time` divided by its `ENTRENCHMENT_RATE` (1 plus the amounts of the `ENTRENCHMENT_RATE` modifiers it holds). AA: 30 seconds (`AAInfantryOrganizationComponent`, `AAVehicleOrganizationComponent`, `AAArmorOrganizationComponent`), 24 with `tech_entrenchment` (+0.25); ambient regiments 99999. It's checked once a second, so it comes up to a second late.'''
+text = '''A regiment becomes entrenched once it has been without a break ([below](#entrench-count-start)) in activities that are `entrenchable` ([combat](combat.toml#activity-settings); in the data resting, Exhausted or not, and guarding) for its `entrenchment_time` divided by its `ENTRENCHMENT_RATE` (1 plus the amounts of the `ENTRENCHMENT_RATE` modifiers it holds). AA: 30 seconds (`AAInfantryOrganizationComponent`, `AAVehicleOrganizationComponent`, `AAArmorOrganizationComponent`), 24 with `tech_entrenchment` (+0.25); ambient regiments 99999. It's checked once a second, so it comes up to a second late.'''
 
 [[topic.rule]]
 id = "entrench-count-start"
 tags = ["code"]
-text = '''The time counts from when the regiment last went into resting or guarding from any other activity; going between resting and guarding doesn't restart it. Any spell in another activity, however short, restarts it: a move or guard order shows Moving for at least a moment even when the regiment is already where it's sent, and a fight shows Engaged, so a regiment that hasn't yet entrenched starts its 30 seconds again once it's back to resting or guarding. The regiment's activity is the one the state line and the activity rules use ([combat](combat.toml#guard-orders) for what Guarding covers).'''
+text = '''The time counts from when the regiment last went into an entrenchable activity from one that isn't; going between resting and guarding doesn't restart it. Any spell in another activity, however short, restarts it: a move or guard order shows Moving for at least a moment even when the regiment is already where it's sent, and a fight shows Engaged, so a regiment that hasn't yet entrenched starts its 30 seconds again once it's back to resting or guarding. The regiment's activity is the one the state line and the activity rules use ([combat](combat.toml#guard-orders) for what Guarding covers).'''
 
 [[topic.rule]]
 id = "non-entrenchable-activities"
 tags = ["code"]
-text = '''While the activity is anything else (Engaged, Moving, Attacking, Reforming, Chasing and so on) the regiment can't become entrenched; the count doesn't pause and resume, it starts again as above.'''
+text = '''While the activity isn't entrenchable (Engaged, Moving, Attacking, Reforming, Chasing and so on) the regiment can't become entrenched; the count doesn't pause and resume, it starts again as above.'''
 
 [[topic.rule]]
 id = "new-regiment-count"

@@ -61,6 +61,7 @@ mod weather;
 pub mod widgets;
 mod world_rules;
 
+pub use actor_states::Conduct;
 pub use airfields::{AirGroup, AirJob, Aircraft, Airfield, Landing, Runway};
 pub use audio::{
     AnimationAudio, Audio, AudioCategory, AudioControl, AudioPriority, AudioSubtitle, AudioWho,
