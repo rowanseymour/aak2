@@ -114,11 +114,23 @@ editor() {
 }
 
 scenes() {
-    for name in $(python3 "$root/tools/screenshots.py" ${ref:+--compare}); do
+    for name in $listed; do
         scene "$name"
     done
     editor berlin-editor '(2v2)Berlin' 0.235,0.26,70,0.785,0.75 12193
 }
+
+# Every scene there is to shoot, and a check that those named are among them.
+listed=$(python3 "$root/tools/screenshots.py" ${ref:+--compare})
+for name; do
+    case " $(echo $listed) berlin-editor " in
+    *" $name "*) ;;
+    *)
+        echo "$name isn't a scene to shoot here; there's" $listed berlin-editor >&2
+        exit 2
+        ;;
+    esac
+done
 
 # build <checkout> [cargo options...]
 build() {

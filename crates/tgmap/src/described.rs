@@ -101,7 +101,7 @@ pub struct Side {
     #[serde(default)]
     pub playable: bool,
     /// Its buildings, HQs among them, each raised at the clear spot nearest
-    /// its place.
+    /// its place, or left out if there's none close by.
     #[serde(default)]
     pub buildings: Vec<Placed>,
     #[serde(default)]
@@ -564,8 +564,9 @@ impl Description {
     /// One trigger that, as the match starts, puts each side's view at the
     /// opening camera, raises the buildings and regiments and sends each
     /// regiment that doesn't stand at the one in its place among the next
-    /// side's, with no computer player to steer them otherwise; and another that gives the first side the match once its
-    /// time is up. `camera` is the opening camera's id.
+    /// side's, with no computer player to steer them otherwise; and another
+    /// that gives the first side the match once its time is up. `camera` is
+    /// the opening camera's id.
     fn triggers(&self, camera: u32) -> Triggers {
         let regiments = self.regiments();
         let mut effects = Vec::new();

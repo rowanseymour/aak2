@@ -50,9 +50,9 @@ at = [[102.9, 85.9], [94.4, 94.4], [85.9, 102.9]]
 template = "temperate_rocks"
 at = [[100.8, 92.3], [92.3, 100.8]]
 
-# The camp's side: HQs and other buildings behind, regiments in front of them. Its
-# regiments in the fight are each sent at the German one in the same place in
-# the list.
+# The camp's side: HQs and other buildings behind, regiments in front of
+# them. Its regiments in the fight are each sent at the German one in the same
+# place in the list.
 [[sides]]
 name = "kingdom_1"
 nation = "nation_usa"
