@@ -344,7 +344,7 @@ pub fn emblem(
 /// the card, which [`show_card_buttons`] gives the icon of what it orders.
 fn card_button(s: &mut ChildSpawnerCommands, sim: &tgsim::World, place: [f32; 4], r: usize) {
     let [left, top, width, height] = place;
-    let id = format!("object.organization.{}.retreat", sim.organizations[r].id);
+    let id = card_button_called(sim, r);
     s.spawn((
         crate::actions::CardButton(r),
         OwnCardButton,
@@ -515,11 +515,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                             ..at(place.x, place.y, card.x, card.y)
                         });
                         let mut card = cards.spawn((card, says(Says::Unit(u))));
-                        shows_alone(
-                            &mut card,
-                            Some(Target::Unit(u)),
-                            &format!("object.unit.{}", sim.units[u].id),
-                        );
+                        shows_alone(&mut card, Some(Target::Unit(u)), &unit_called(sim, u));
                         centres(&mut card, Says::Unit(u));
                         card.with_children(|card| {
                             card.spawn((
@@ -766,7 +762,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             let backdrop = BackgroundColor(Color::BLACK);
             let mut portrait = display.spawn((inside, backdrop, says(of)));
             centres(&mut portrait, of);
-            shows_alone(&mut portrait, alone, "object.portrait");
+            shows_alone(&mut portrait, alone, PORTRAIT_CALLED);
             portrait.with_child((
                 Node {
                     width: percent(100),
@@ -996,7 +992,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
         let queue = self.shows.detail.queued.clone();
         // A truck commissioned shows its building's button.
         let pictures: Vec<_> = queue.iter().map(|t| self.shows.picture(t)).collect();
-        let names = named("object.queued", queue.iter().map(|t| Some(t.as_str())));
+        let names = queue_called(&queue);
         self.commands.entity(self.root).with_children(|display| {
             for (i, picture) in pictures.into_iter().enumerate().take(MAX_QUEUED) {
                 let node = match i {

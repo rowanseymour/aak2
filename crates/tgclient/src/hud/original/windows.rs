@@ -15,7 +15,7 @@ use crate::intent::Asks;
 /// bottom, each with what it's [`called`](crate::ui::called).
 const CLOSES: [(&str, &str); 2] = [
     ("ButtonClose", "panel.close.corner"),
-    ("SecondaryButtonClose", "panel.close"),
+    ("SecondaryButtonClose", crate::displays::CLOSE),
 ];
 
 /// A [`Stage`] under `parent`, taken down with the original's interface.

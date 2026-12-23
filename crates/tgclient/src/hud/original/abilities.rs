@@ -240,7 +240,7 @@ fn one(
     });
     Built {
         index: op.index,
-        id: format!("special_op.{}", crate::ui::slug(op.id.as_str())),
+        id: crate::special_ops::called(op.id.as_str()),
         at: reach(at),
         name: bindings.marked(&action(op.index), &op.name),
         frames,

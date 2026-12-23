@@ -13,13 +13,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::requests::{Held, Mouse};
+use crate::displays::CLOSE;
 use crate::ui::slug;
 
 /// The button that shows the formation buttons, where they're kept behind
 /// one.
 const PICKER: &str = "formation.picker";
-/// The button that closes the panel that's up.
-const CLOSE: &str = "panel.close";
 
 /// A thing by its id, or the player's first of a template.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -381,7 +380,7 @@ impl Player<'_> {
         if let Some(why) = self.look()?["special"]["cannot"][&op].as_str() {
             return Err(json!({"error": "dimmed", "why": why}));
         }
-        self.press(&format!("special_op.{op}"), Mouse::Left)?;
+        self.press(&crate::special_ops::called(&op), Mouse::Left)?;
         // One used at once, with no target to aim at, takes no click.
         let aiming = self.look()?["aiming"] == true;
         match &special.at {
@@ -398,7 +397,7 @@ impl Player<'_> {
     /// says, such as what it costs, with what the order's for selected.
     fn explain(&self, explained: &Explained) -> Result<Value, Value> {
         let button = match explained {
-            Explained::Special { special } => format!("special_op.{}", slug(special)),
+            Explained::Special { special } => crate::special_ops::called(special),
             Explained::Order(command) => {
                 self.select(&command.things)?;
                 self.shown(command)?

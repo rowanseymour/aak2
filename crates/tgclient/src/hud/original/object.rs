@@ -664,7 +664,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         self.says(&parts, "", of);
         if let Some(mut button) = self.entity(&parts, "") {
             shown::centres(&mut button, of);
-            shown::shows_alone(&mut button, alone, "object.portrait");
+            shown::shows_alone(&mut button, alone, shown::PORTRAIT_CALLED);
         }
         // What has no body has no bar.
         if let Some(fill) = fill {
@@ -775,7 +775,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
         let queue = self.shows.detail.queued.clone();
-        let names = shown::named("object.queued", queue.iter().map(|t| Some(t.as_str())));
+        let names = shown::queue_called(&queue);
         let child = |name: &str| panel.child(name);
         let (Some(current), Some(progress), Some(waiting)) =
             (child("CurrentButton"), child("Progress"), child("Queue"))
@@ -864,7 +864,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             }
             self.fill(&parts, "Health/StatusBar", Fill::Unit(u));
             self.says(&parts, "", Says::Unit(u));
-            let id = format!("object.unit.{}", self.shows.sim.units[u].id);
+            let id = shown::unit_called(self.shows.sim, u);
             if let Some(mut button) = self.entity(&parts, "") {
                 shown::shows_alone(&mut button, Some(Target::Unit(u)), &id);
                 shown::centres(&mut button, Says::Unit(u));
@@ -1299,7 +1299,7 @@ impl<'a, 'w> Draw<'a, 'w> {
             true => Says::Unit(captain),
             false => Says::Organization(r),
         };
-        let id = format!("object.organization.{}", self.shows.sim.organizations[r].id);
+        let id = shown::organization_called(self.shows.sim, r);
         if let Some(mut node) = self.entity(&parts, "") {
             node.insert((
                 Button,
@@ -1359,10 +1359,7 @@ impl<'a, 'w> Draw<'a, 'w> {
         let shown = crate::ui::visible(
             crate::actions::card_order(self.shows.sim, self.shows.local, r).is_some(),
         );
-        let id = format!(
-            "object.organization.{}.retreat",
-            self.shows.sim.organizations[r].id
-        );
+        let id = shown::card_button_called(self.shows.sim, r);
         self.s
             .spawn((
                 super::Pressable::default(),

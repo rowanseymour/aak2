@@ -25,6 +25,10 @@ const WIDTH: f32 = 461.0;
 pub(crate) const ACTIVATE: &str = "ChatActivate";
 /// What the button that opens the bar is called, in either interface.
 pub(crate) const BUTTON: &str = "control.chat";
+/// What either interface's buttons that send what's typed, and open the
+/// filter's list, are called.
+pub(crate) const SEND: &str = "chat.send";
+pub(crate) const FILTER: &str = "chat.filter";
 
 /// What the bar says.
 #[derive(Resource, Clone)]
@@ -529,7 +533,7 @@ fn draw(
         .spawn((
             ChildOf(bar),
             ui::button(words.send.clone(), Font::Body),
-            ui::called("chat.send"),
+            ui::called(SEND),
         ))
         .observe(send_pressed);
 }
@@ -593,7 +597,7 @@ fn draw_filter(
         .find(|(f, ..)| Some(*f) == filter)
         .map_or_else(String::new, |(_, name, _)| name.clone());
     let list = ui::Dropdown {
-        id: "chat.filter".into(),
+        id: FILTER.into(),
         row: holder,
         width: Val::Auto,
         label: shown.into(),

@@ -481,10 +481,6 @@ class Match:
         left.append(f"log {self.log.name}")
         print("\n".join(left), file=sys.stderr)
 
-    def _buttons(self):
-        """The buttons on screen, by id, each with why it's dimmed or None."""
-        return {b["id"]: b.get("dimmed") for b in self.mcp.ask("ui")["buttons"]}
-
     def _stuck(self, seen):
         """The player's things look shows moving that haven't left where
         they stand for STUCK_AFTER game seconds, a line each."""
