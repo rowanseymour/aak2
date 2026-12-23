@@ -1151,6 +1151,38 @@ pub(crate) mod testing {
         w
     }
 
+    /// A [`fresh`] match where player 1's soldier repairs its side's and
+    /// allies' things, and `owner`'s house stands damaged as building 0.
+    /// Player 3 is neutral to player 1.
+    pub(crate) fn damaged_building(owner: u32) -> World {
+        use tgsim::Relation::{Enemy, Itself, Neutral};
+        let mut w = with_hq(0);
+        w.sides.players[0].relations = vec![Itself, Enemy, Neutral];
+        w.sides.players[2].relations = vec![Neutral, Enemy, Itself];
+        w.units[0].fighter = Some(tgdata::Fighter {
+            health: 1.0,
+            repairs: vec![tgdata::Repair {
+                range: 1.0,
+                recharge: 1.0,
+                amount: 1.0,
+                targets: tgdata::Targets {
+                    required: vec!["constructable".into(), "friend".into()],
+                    excluded: Vec::new(),
+                },
+                animation: None,
+                sounds: Vec::new(),
+                lasts: 0.0,
+            }],
+            ..Default::default()
+        });
+        let house = &mut w.buildings[0];
+        house.owner = owner;
+        house.fighter.health = 100.0;
+        house.fighter.flags = vec!["constructable".into()];
+        house.health = 50.0;
+        w
+    }
+
     /// What a match was given but for the names its host gives sides as it
     /// begins.
     pub(crate) fn asked(record: &Record) -> Vec<Action> {

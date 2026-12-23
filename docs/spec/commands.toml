@@ -506,10 +506,10 @@ What a command accepts is fixed per command, not in the data files:
 | `bombard`, `air_attack` | yes | yes | the player's own or an ally's |
 | `guard` | yes | yes | an enemy's |
 | `move`, `retreat` | yes | yes | nothing |
-| `repair` | no | yes | an enemy's; not repairable; not damaged |
+| `repair` | no | yes | an enemy's; not repairable; not damaged ([repair-targets](#repair-targets)) |
 | `explore`, `set_rally_point`, `air_recon`, `recruit_location` | yes | no | |
 
-"The player's own or an ally's" is judged from the local player's side: own things, the selected regiment itself included, and things of sides allied to the player. Neutral things pass that test.
+"The player's own or an ally's" is judged from the local player's side: own things, the selected regiment itself included, and things of sides allied to the player. Neutral things pass that test, and pass "an enemy's" too: Guard and Repair both take a neutral's building.
 '''
 
 [[topic.rule]]
@@ -529,8 +529,15 @@ text = '''Attack has a second test once the first passes: at least one selected 
 
 [[topic.rule]]
 id = "repair-targets"
-tags = ["code", "guess"]
-text = '''For `repair`, "damaged" means below full health and not still under construction (for a regiment, any member), and "repairable" is a property of the thing itself (for a regiment, of any member), taken here to be what buildings have. A failure of either posts the same `ui_error_command_target_actor` line.'''
+tags = ["code", "data"]
+text = '''
+What the Repair cursor takes:
+- "Repairable" means the thing's template has a `[ConstructionComponent]`, its own or inherited; for a regiment, that any member's does. In AA that is every building (`Building` in `template_building.tgi` has one, so minefields and beach obstacles count too) and the big ships (`AAUnitSeaMajor`). So the only regiments that qualify are Division HQs while they're a building; as a truck they don't.
+- "Damaged" means below full health and not under construction; for a regiment, that any member is.
+- Whose it is matters only if it's an enemy's. A neutral's damaged building, or one belonging to nobody, is taken with no message, though the engineers can't mend it ([construction](construction.toml#repair-neutral)).
+
+Failing any of these posts the `ui_error_command_target_actor` line ([invalid-target-thing](#invalid-target-thing)). The abilities' own `targets` aren't looked at.
+'''
 
 [[topic.rule]]
 id = "invalid-target-ground"
@@ -550,7 +557,17 @@ text = '''The click ends the command whether it was accepted or refused: the cur
 [[topic.rule]]
 id = "right-click-command"
 tags = ["code", "data"]
-text = '''A plain right click with regiments selected never arms Attack: it gives the first command, in the order `kill`, `bombard`, `guard`, `repair`, `move`, that the selection has, that allows right-click use on what was clicked (`can_hot_command_actor` for a thing, `can_hot_command_location` for a place) and whose demands the target meets. Stock data allows `move` on both and `repair` on things. So a right click on one of the player's own or an ally's regiments or buildings is a Move to it (or a Repair, for a selection that can repair and a damaged building), with no buzzer and no line; a right click on an enemy is also a Move, which the regiment turns into an attack (see `combat.toml`, Attack orders).'''
+text = '''A plain right click with regiments selected never arms Attack: it gives the first command, in the order `kill`, `bombard`, `guard`, `repair`, `move`, that the selection has, that allows right-click use on what was clicked (`can_hot_command_actor` for a thing, `can_hot_command_location` for a place) and whose demands the target meets. Stock data allows `move` on both and `repair` on things. So a right click on one of the player's own or an ally's regiments or buildings is a Move to it (or a Repair, for a selection that can repair and a damaged building, [right-click-repair](#right-click-repair)), with no buzzer and no line; a right click on an enemy is also a Move, which the regiment turns into an attack (see `combat.toml`, Attack orders).'''
+
+[[topic.rule]]
+id = "right-click-repair"
+tags = ["code", "data"]
+text = '''
+A right click judges a Repair's target differently from the Repair cursor ([repair-targets](#repair-targets)) in two ways:
+- The thing must be the regiment's own side's or an ally's. On a neutral's damaged building a right click is a plain Move to it, with no message.
+- A building under construction counts as damaged while it's below full health. So a right click on an own or allied site is a Repair, which carries on the building work ([construction](construction.toml#abandoned-site)).
+'''
+quirk = '''The two ways of giving one order disagree about the same building. It looks as if a right click was meant to take a neutral's building too, as the cursor does.'''
 
 [[topic.rule]]
 id = "queued-targeted-orders"

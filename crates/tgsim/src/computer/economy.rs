@@ -765,7 +765,10 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let builders: Vec<usize> = (has.iter().copied())
         .filter(|&r| {
             let task = &world.organizations[r].task;
-            task.build.is_none() && task.mending.is_none()
+            // One standing by what it can't work on, such as a building
+            // since taken from its side, is free.
+            let mends = |piece| world.mend_target(r, piece).is_some();
+            task.build.is_none() && !task.mending.is_some_and(mends)
         })
         .collect();
     let buildable = buildable(&ego, picture, &has);

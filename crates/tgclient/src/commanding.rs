@@ -348,8 +348,9 @@ pub(crate) fn command(
 
 /// Moves organizations onto what's at `focus`: a flare, following what
 /// it's on until it goes, or onto any thing, which for an enemy is an
-/// attack, those that can `repair` it repairing it instead. Returns those
-/// left to go to a place, and the place: the flare's, or else `point`.
+/// attack, those that can `repair` it repairing it instead if it's their
+/// side's or an ally's. Returns those left to go to a place, and the
+/// place: the flare's, or else `point`.
 pub(crate) fn onto(
     sim: &World,
     orders: &mut Orders,
@@ -372,7 +373,11 @@ pub(crate) fn onto(
     }
     let mut moving = organizations.to_vec();
     if let Some(piece) = focus.piece() {
-        if repair && !site(sim, piece) {
+        // A site is worked on too, though the Repair cursor refuses one
+        // ([commands#right-click-repair]).
+        //
+        // [commands#right-click-repair]: ../../../docs/spec/commands.toml
+        if repair && sim.sides.friendly(player, sim.piece_owner(piece)) {
             (_, moving) = give_each(sim, orders, player, &moving, |r| tgsim::Command::Repair {
                 organization: r,
                 piece,
@@ -607,8 +612,8 @@ pub(crate) fn choose_formation(
     );
 }
 
-/// Whether `piece` is a building site, which a person's repair targeting
-/// won't take, though the match would carry out a repair order on it.
+/// Whether `piece` is a building site, which the Repair cursor won't
+/// take, though a right click does.
 pub(crate) fn site(sim: &World, piece: tgsim::Piece) -> bool {
     matches!(piece, tgsim::Piece::Building(b) if sim.buildings[b].constructing)
 }
@@ -635,6 +640,34 @@ mod tests {
         assert_eq!(at, point);
         let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point, false);
         assert_eq!((rest, at), (vec![0], point));
+    }
+
+    /// What a right click by player 1's engineers has them do to a damaged
+    /// building of `owner`'s, player 3 being neutral, `constructing` or not.
+    fn right_clicked(owner: u32, constructing: bool) -> tgsim::World {
+        let mut sim = crate::orders::testing::damaged_building(owner);
+        sim.buildings[0].constructing = constructing;
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        let on = Focus::Building(0);
+        let (rest, _) = onto(&sim, &mut orders, 1, &[0], on, [20.0, 20.0], true);
+        assert!(rest.is_empty());
+        for _ in 0..3 {
+            orders.step(&mut sim);
+        }
+        sim
+    }
+
+    #[test]
+    fn a_right_click_repairs_its_own_sides_buildings_and_sites_but_moves_to_a_neutrals() {
+        // `commands#right-click-repair`
+        let building = Some(tgsim::Piece::Building(0));
+        for constructing in [false, true] {
+            let sim = right_clicked(1, constructing);
+            assert_eq!(sim.organizations[0].task.mending, building);
+            let sim = right_clicked(3, constructing);
+            assert_eq!(sim.organizations[0].task.mending, None);
+            assert!(sim.underway(0), "it moves there");
+        }
     }
 
     #[test]
