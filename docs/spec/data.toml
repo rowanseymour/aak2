@@ -299,7 +299,7 @@ A widget's own `type` (`PUSH_BUTTON`, `SLIDER`) is never read, so how it's writt
 [[topic.rule]]
 id = "names-matched-exactly"
 tags = ["code"]
-text = '''A name the data itself makes up isn't one of those [words](#words-ignore-case). An `ids` looked up among all the definitions of its kind ignores case too, but some names must be written just as they were defined: a thing's aspect, wherever `aspect_ids` names it; the terrain a biome's `[WaterInfo]` names in `terrain_ids`; and a random map setup's own groups and sides, wherever another block of the setup names them.'''
+text = '''A name the data itself makes up isn't one of those [words](#words-ignore-case). An `ids` looked up among all the definitions of its kind ignores case too, but some names must be written just as they were defined: a thing's aspect, wherever `aspect_ids` or a breakable thing's `trampled_aspect_ids` names it; the terrain a biome's `[WaterInfo]` names in `terrain_ids`; and a random map setup's own groups and sides, wherever another block of the setup names them.'''
 
 [[topic.rule]]
 id = "reading-across-kinds"
