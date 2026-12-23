@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::fog::{Fog, Look as Shows};
 use crate::messages::{About, MessageLog};
+use crate::object_display::Glance;
 use crate::{Local, Orders, Selection, Sim};
 
 use super::camera::View;
@@ -264,21 +265,26 @@ impl Look {
     }
 }
 
-/// `things` with the formation each of the player's organizations is in,
-/// and with `orders`, what each of the player's things can be ordered to do.
+/// `things` with how each of the player's stands, the formation each of
+/// their organizations is in, and with `orders`, what each of the player's
+/// things can be ordered to do.
 fn ordered(world: &mut World, mut things: Vec<Thing>, orders: bool) -> Vec<Thing> {
     for thing in things.iter_mut().filter(|t| t.section == "mine") {
         let sim = &world.resource::<Sim>().0;
+        let looks = world.get_resource::<crate::object_display::Looks>();
         let selection = match thing.kind {
-            "building" => (sim.buildings.iter())
-                .position(|b| b.id == thing.id)
-                .map(Selection::Building),
+            "building" => {
+                let b = sim.buildings.iter().position(|b| b.id == thing.id);
+                thing.glance = b.map(|b| Glance::building(sim, looks, b));
+                b.map(Selection::Building)
+            }
             "organization" => {
                 let r = sim.organizations.iter().position(|o| o.id == thing.id);
                 let o = r.map(|r| &sim.organizations[r]);
                 thing.formation = (o.filter(|o| !o.broken()))
                     .and_then(|o| o.formations.get(o.current_formation()))
                     .map(|f| crate::ui::slug(&f.id));
+                thing.glance = r.map(|r| Glance::organization(sim, looks, r));
                 r.map(|r| Selection::Organizations(vec![r]))
             }
             _ => None,
@@ -391,6 +397,9 @@ pub(crate) struct Thing {
     /// `formation` order takes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) formation: Option<String>,
+    /// How it stands, for one of the player's.
+    #[serde(flatten)]
+    pub(crate) glance: Option<Glance>,
     /// What the player can order it to do, for one of theirs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) orders: Option<Offers>,
@@ -545,6 +554,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             last_seen: None,
             relation: relation(owner).filter(|_| section != "mine"),
             formation: None,
+            glance: None,
             orders: None,
             selectable,
         };
@@ -584,6 +594,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             last_seen: None,
             relation: None,
             formation: None,
+            glance: None,
             orders: None,
             selectable: true,
         });
@@ -615,6 +626,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             last_seen: None,
             relation: relation(o.owner).filter(|_| section != "mine"),
             formation: None,
+            glance: None,
             orders: None,
             selectable: true,
         };
@@ -790,6 +802,87 @@ mod tests {
         });
         assert!(shown(&world).iter().any(|t| t.id == HQ));
         assert!(!knows(&world, HQ));
+    }
+
+    /// What the player's organization 0 can be ordered to do.
+    fn ordered_to(world: &mut World) -> Offers {
+        let things = things(world);
+        let mine = ordered(world, things, true).swap_remove(0);
+        mine.orders.expect("the player's")
+    }
+
+    #[test]
+    fn a_builder_says_what_it_can_build_with_no_menu_open() {
+        let mut world = playing();
+        let mut rules = tgsim::Rules::default();
+        let bunker = tgmap::Building {
+            id: 0,
+            template: "usa_bunker".into(),
+            owner: 0,
+            position: [0.0, 0.0],
+            facing: [0.0, -1.0],
+            fighter: Default::default(),
+            health: 1.0,
+            zone: None,
+            members: Vec::new(),
+            obstacle: None,
+            deploy: None,
+            organization: None,
+            awake: false,
+            stockpile: 0.0,
+            states: Vec::new(),
+        };
+        rules.buildable.insert("usa_bunker".into(), bunker);
+        let mut sim = crate::orders::testing::fresh_by(rules);
+        sim.units[0].fighter = Some(Default::default());
+        world.insert_resource(Sim(sim));
+        world.insert_resource(crate::actions::Looks::bare());
+        world.init_resource::<crate::control_groups::ControlGroups>();
+        world.init_resource::<crate::keys::Bindings>();
+        world.init_resource::<Orders>();
+        let construct = "construct".to_string();
+        let offers = ordered_to(&mut world);
+        assert!(offers.action.contains(&"move".to_string()));
+        assert!(offers.build.is_empty() && !offers.action.contains(&construct));
+        let unit = &mut world.resource_mut::<Sim>().0.units[0];
+        unit.fighter.as_mut().unwrap().builds = vec!["usa_bunker".into()];
+        let offers = ordered_to(&mut world);
+        assert_eq!(offers.build, ["usa-bunker"]);
+        assert!(!offers.action.contains(&construct));
+    }
+
+    #[test]
+    fn the_players_things_say_how_they_stand() {
+        const HQ: u32 = 51;
+        let mut world = playing();
+        let mut sim = crate::orders::testing::with_hq(1);
+        sim.organizations[0].hq = sim.hq_of(0);
+        sim.organizations[0].morale_max = 4.0;
+        sim.organizations[0].morale = 1.0;
+        sim.organizations[0].in_supply = false;
+        sim.buildings[0].fighter.targetable = true;
+        world.insert_resource(Sim(sim));
+        let strings = [("actor_states_mind_resting_name", "Resting")];
+        world.insert_resource(crate::object_display::Looks {
+            strings: std::sync::Arc::new(
+                (strings.into_iter())
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            ),
+            ..Default::default()
+        });
+        let all = things(&world);
+        let all = ordered(&mut world, all, false);
+        let glance = |id| all.iter().find(|t| t.id == id).unwrap().glance.clone();
+        let squad = glance(1).unwrap();
+        assert_eq!(squad.doing, "Resting");
+        assert_eq!(squad.morale, Some(0.25));
+        assert!(squad.out_of_supply);
+        // By the building's id, which is what a survey lists.
+        assert_eq!(squad.hq, Some(HQ));
+        assert!(glance(HQ).is_some());
+        // Another side's says nothing of the kind.
+        assert_eq!(glance(3), None);
     }
 
     #[test]

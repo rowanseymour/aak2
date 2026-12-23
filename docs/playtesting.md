@@ -180,7 +180,8 @@ A playtester should know only what a player would, which a `survey` says. For ex
 - **known**: buildings the fog shows as they were last seen, with when.
 - Each of the player's things says what orders it can be given, as selecting it would show,
   by what the orders take, such as `recruit` and its templates, with why any it can't be
-  given now can't. An organization also says its formation.
+  given now can't. It also says how it stands, as the object display would with it selected,
+  such as what it's doing and whether it's out of supply. An organization also says its formation.
 - **special**: the side's special operations it can call in now, and why the rest can't be.
 - **panels**: what a command can `open`.
 - **outcome**: how the match came out for each side, once it's over.

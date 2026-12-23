@@ -12,9 +12,12 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 - What the screen says (messages, subtitles, objectives) comes in `heard`. Tutorials and
   missions say what they want there, and often wait for you to do what they name, such as
   open the message log (`open` `messages`).
+- Each of yours says how it stands, such as what it's `doing` and the `hq` it's attached to.
+  A share, such as `morale`, is from 0 to 1, and what doesn't apply is left out: a regiment is in
+  supply unless it says `out_of_supply`.
 - Each of yours lists the orders it can be given in `orders`: an `action` is a `do` of its
-  own, such as `unpack`; a `recruit` template is the `what` of `do` `recruit`. `cannot` says
-  why the rest can't be given now. `explain` an order, such as
+  own, such as `unpack`; a `recruit` template is the `what` of `do` `recruit`, and a `build` one
+  of `do` `build`. `cannot` says why the rest can't be given now. `explain` an order, such as
   `{"things": [1220], "do": "recruit", "what": "rus-truck-ammo"}`, to read its tooltip: name,
   cost, upkeep and what it's for.
 - An order on a thing the fog hides is refused as `out_of_sight`.
