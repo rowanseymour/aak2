@@ -368,6 +368,9 @@ pub(crate) fn begin(world: &mut bevy::ecs::world::World, prepared: Prepared) {
     if let Some(orders) = orders {
         world.insert_resource(orders);
     }
+    // Ticks fall due as often as the game's data has them.
+    let step = Duration::from_secs_f32(sim.step());
+    (world.resource_mut::<Time<Fixed>>()).set_timestep(step);
     world.insert_resource(Sim(sim));
     world.insert_resource(control_groups::ControlGroups::default());
     world.insert_resource(Raising(raising));

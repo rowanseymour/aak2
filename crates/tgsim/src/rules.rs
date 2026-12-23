@@ -13,6 +13,8 @@ pub struct Rules {
     /// What the match's chances are drawn from: every copy of a match is
     /// given the same one.
     pub seed: u64,
+    /// Game seconds each tick lasts, above 0.
+    pub tick: f32,
     pub terrain_rules: tgdata::TerrainRules,
     /// What each building template packs into, for those that can.
     pub packing: HashMap<Id, Packs>,
@@ -345,6 +347,7 @@ impl Default for Rules {
     fn default() -> Self {
         Rules {
             seed: 0,
+            tick: crate::TICK,
             terrain_rules: Default::default(),
             packing: HashMap::new(),
             requires: HashMap::new(),

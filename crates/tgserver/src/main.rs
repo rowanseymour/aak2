@@ -10,7 +10,7 @@ use tgdata::GameData;
 use tghost::{Client, Event, Film, Host, Link, Naming, Reach, Refusal, Setup, Succession};
 use tgnet::quic;
 use tgsim::timings::{PerfFile, Timings};
-use tgsim::{Record, Schedule, TICK, World};
+use tgsim::{Record, Schedule, World};
 
 const USAGE: &str = "\
 usage:
@@ -277,7 +277,7 @@ fn host(
             // The steps a hold put off aren't made up for.
             (began, due) = (Instant::now(), Duration::ZERO);
         }
-        due += Duration::from_secs_f32(TICK / host.schedule().speed());
+        due += Duration::from_secs_f32(host.world().step() / host.schedule().speed());
         std::thread::sleep(due.saturating_sub(began.elapsed()));
     }
     // Its links go before what carries them, which sees that what they
@@ -338,11 +338,11 @@ fn run(dir: &str, asked: Asked, perf: &mut Perf) -> Result<(World, u64), String>
         Asked::Join(at, players, name, seconds) => join(game, (at, players, name), seconds, perf),
         Asked::Replay(path) => {
             let film = Film::read(Path::new(&path))?;
+            let mut world = tghost::start(&game, &film.setup, |_| {}, || {})?.world;
             let steps = film.record.steps;
-            if steps > (LONGEST / TICK) as u64 {
+            if steps > (LONGEST / world.step()) as u64 {
                 return Err(format!("{path}: {steps} steps is too long a film"));
             }
-            let mut world = tghost::start(&game, &film.setup, |_| {}, || {})?.world;
             let replayed = film.record.replay(&mut world);
             replayed.map_err(|d| format!("{path}: plays out another way from step {}", d.step))?;
             Ok((world, film.setup.seed))
@@ -487,7 +487,7 @@ fn join(
         // Played at the game's own speed, as a host plays it.
         let events = match began.elapsed() >= due {
             true => {
-                due += Duration::from_secs_f32(TICK / hosting.schedule().speed());
+                due += Duration::from_secs_f32(hosting.world().step() / hosting.schedule().speed());
                 hosting.turn()
             }
             false => hosting.relay(),

@@ -245,7 +245,7 @@ impl Saving<'_> {
         let world = &mut file.world;
         world.game_ticks = self.world.steps as u32;
         world.game_time_end = self.world.time;
-        world.game_time_begin = self.world.time - world.game_time_per_tick;
+        world.game_time_begin = self.world.time - self.world.step();
         world.rng_seed = self.world.random_state();
         // A map's 0 would load as a match not yet begun
         // ([saved-games#save-world-fields]).
