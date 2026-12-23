@@ -1009,7 +1009,7 @@ text = '''A region's attack goal targets the most valuable enemy thing it knows 
 [[topic.rule]]
 id = "region-attack-city-target"
 tags = ["code", "data"]
-text = '''In AA a target in a city is attacked where it stands, like any other: a city's building, the city centre and a unit inside the city's zone alike, whoever holds the city. Nothing turns the attack on the city as a whole or tries to take it; a building changes hands only as capture by damage has it ([buildings](buildings.toml)). In Kohan II, a target that is part of a settlement is attacked at that settlement's centre instead, the goal's priority still the target's own worth; AA has no settlements (its cities aren't one), so this never happens there.'''
+text = '''In AA the regiments sent at a target in a city are sent to where it stands, as at any other: a city's building, the city centre and a unit inside the city's zone alike, whoever holds the city (though they never fire on the first two, [combat](combat.toml#engageable-enemies)). Nothing turns the attack on the city as a whole or tries to take it; a building changes hands only as capture by damage has it ([buildings](buildings.toml)). In Kohan II, a target that is part of a settlement is attacked at that settlement's centre instead, the goal's priority still the target's own worth; AA has no settlements (its cities aren't one), so this never happens there.'''
 
 [[topic.rule]]
 id = "attack-priority"

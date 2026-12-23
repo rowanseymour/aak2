@@ -673,7 +673,7 @@ text = '''
 At its first look after loading, a regiment goes through its saved list as a fight that has just broken out does, and keeps a target only when all of these hold:
 - it is still there and alive;
 - it is inside the regiment's control zone, or it is what the regiment was ordered to attack (its `kill` target). The zone is laid round the regiment's own position, not its leader's. A building is inside when any tile under its blocking shape's bounding box is ([objects](objects.toml#inside-zone));
-- the regiment may fight it: anything but a tier 1 thing ([combat](combat.toml#target-tiers): unarmed, with health, and neither capturable nor destructible, as a city block is), which it may fight only as its `kill` target;
+- the regiment may fight it: anything but a tier 1 thing ([combat](combat.toml#target-tiers): unarmed, with health, and neither capturable nor destructible), which it may fight only as its `kill` target, and never a city centre or a building of a city whose centre stands ([combat](combat.toml#engageable-enemies));
 - it is an enemy of the regiment's side, within the regiment's `operational_range` of its position, and at least one member has an ability that can be used on it ([combat](combat.toml#engagement)).
 
 A single unit listed instead of its regiment is dropped too, and its regiment is listed in its place if it passes these checks. Once nothing is left, the fight ends and the regiment goes back to the state underneath; a `kill` underneath then heads for its target again.

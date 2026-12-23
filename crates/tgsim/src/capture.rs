@@ -205,7 +205,7 @@ mod tests {
 
     use tgmap::{Domain, Tile};
 
-    use crate::{Notice, Piece, State, World};
+    use crate::{Command, Notice, Piece, State, World};
 
     /// What `w`'s sides have been told of buildings changing hands.
     fn captures(w: &World) -> Vec<Notice> {
@@ -264,6 +264,16 @@ mod tests {
         assert!(b.captured.is_some());
         assert!(matches!(w.buildings[1].state, State::Destroyed(_)));
         assert!(w.pathing.passable(Tile::new(10, 5), Domain::Land));
+        // What can be neither destroyed nor captured is fired on only as
+        // ordered.
+        assert_eq!(w.buildings[2].health, 100.0);
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Building(2),
+            unit: None,
+        };
+        w.apply(1, attack).unwrap();
+        run(&mut w, 30.0);
         assert_eq!(w.buildings[2].state, State::Disabled);
         assert_eq!(w.buildings[2].owner, 2);
         assert_eq!(w.units[0].target, None);

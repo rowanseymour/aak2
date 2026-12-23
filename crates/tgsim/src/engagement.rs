@@ -232,7 +232,7 @@ impl World {
     }
 
     /// The enemy unit or building the unit at `u` runs into, if it has a
-    /// weapon for it: its blocking shape against the enemy's, where this
+    /// weapon for it and its organization can engage it: its blocking shape against the enemy's, where this
     /// step takes it or, as it looks at its move, swept ahead.
     fn run_into(&self, u: usize) -> Option<Target> {
         let step = self.step();
@@ -253,7 +253,10 @@ impl World {
             })
         };
         let can = |t: Target| {
-            self.hostile(r, self.piece(t)) && self.wielded(u).any(|w| self.bears_on(u, w, t))
+            let enemy = self.piece(t);
+            self.hostile(r, enemy)
+                && self.wielded(u).any(|w| self.bears_on(u, w, t))
+                && self.can_engage(r, enemy)
         };
         let units = (self.units.iter().enumerate()).filter_map(|(v, other)| {
             let shape = other
@@ -748,7 +751,9 @@ impl World {
             (None, Piece::Organization(e)) => self.organizations[e].banner.at,
             (None, Piece::Building(b)) => self.buildings[b].position,
         };
-        if in_control && within(self.organizations[r].banner.at, there, reach) {
+        // It closes in on a city's building, but never fights it.
+        let fights = !matches!(enemy, Piece::Building(b) if self.of_city(Target::Building(b)));
+        if fights && in_control && within(self.organizations[r].banner.at, there, reach) {
             self.join(r, enemy);
             self.hold(r, enemy);
             self.hand_out_target(r, true);
@@ -779,9 +784,18 @@ impl World {
     }
 
     /// Whether the organization at `r` can engage `enemy`: something of it
-    /// is still there that one of its members has a weapon for.
+    /// is still there that one of its members has a weapon for. It never
+    /// engages a city's buildings, and what can be neither destroyed nor
+    /// captured only as its attack order's target
+    /// ([combat#engageable-enemies]).
+    ///
+    /// [combat#engageable-enemies]: ../../../docs/spec/combat.toml
     pub(crate) fn can_engage(&self, r: usize, enemy: Piece) -> bool {
+        if self.piece_tier(r, enemy) == 1 {
+            return false;
+        }
         match enemy {
+            Piece::Building(b) if self.of_city(Target::Building(b)) => false,
             Piece::Organization(e) => self.survivors(e).any(|u| self.fires_on(r, Target::Unit(u))),
             Piece::Building(b) => self.fires_on(r, Target::Building(b)),
         }
@@ -1711,6 +1725,41 @@ mod tests {
     }
 
     #[test]
+    fn organizations_close_in_on_a_citys_buildings_but_never_fire_on_them() {
+        // Destructible, as the campaigns' oil refinery is.
+        let mut centre = building(20, 2, [10.0, 30.0]);
+        centre.zone = Some(20.0);
+        centre.members = vec![21];
+        let house = building(21, 2, [18.0, 30.0]);
+        for b in 0..2 {
+            let mut w = siege(&[centre.clone(), house.clone()]);
+            w.organizations[0].formations[0].aggressive = true;
+            let attack = Command::Pursue {
+                organization: 0,
+                enemy: Piece::Building(b),
+                unit: None,
+            };
+            w.apply(1, attack).unwrap();
+            assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(b)));
+            let from = w.units[0].position;
+            run(&mut w, 20.0);
+            assert!(distance(w.units[0].position, from) > 5.0);
+            assert!(w.organizations[0].engaged.is_empty());
+            assert!(w.buildings.iter().all(|b| b.health == 100.0));
+        }
+    }
+
+    #[test]
+    fn organizations_engage_what_cant_be_taken_only_as_ordered() {
+        let mut block = building(20, 2, [10.0, 30.0]);
+        block.fighter.destructible = false;
+        let mut w = siege(&[block]);
+        assert!(!w.can_engage(0, Piece::Building(0)));
+        w.organizations[0].order = Order::Pursue(Piece::Building(0));
+        assert!(w.can_engage(0, Piece::Building(0)));
+    }
+
+    #[test]
     fn a_move_onto_an_enemy_is_an_attack_approached_as_a_move() {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
@@ -2189,6 +2238,24 @@ mod tests {
         w.units[0].position = [10.0, 19.4];
         assert!(ran_into(&mut w));
         assert_eq!(w.units[0].met, Some(Target::Building(0)));
+    }
+
+    #[test]
+    fn a_citys_building_doesnt_hide_another_run_into_with_it() {
+        let mut centre = building(20, 2, [10.0, 23.0]);
+        centre.zone = Some(20.0);
+        let bunker = building(21, 2, [10.0, 23.0]);
+        let mut w = with_buildings(
+            battle(&[1], vec![soldier(vec![rifle(2.0, 50.0)])], at_war()),
+            &[centre, bunker],
+        );
+        w.organizations[0].control_range = 0.5;
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+        w.units[0].position = [10.0, 19.4];
+        w.units[0].take(vec![[10.0, 30.0]], false);
+        (w.units[0].facing, w.units[0].speed) = ([0.0, 1.0], 2.0);
+        assert!(w.meetings(&[]).contains(&(0, Piece::Building(1))));
+        assert_eq!(w.units[0].met, Some(Target::Building(1)));
     }
 
     #[test]
