@@ -3,8 +3,9 @@
 What a player knows going in. The rules behind each point are in `docs/spec`, which
 `tools/spec.py find WORDS` searches.
 
-A point in a map's notes marked *Guide* is from a player's guide to the original, and no run has
-borne it out. Go by the screen where they differ, and note what you saw.
+A point in a map's notes marked *Guide* is from a player's guide to the original, and one marked
+*Player* from someone who knows the original well: no run has borne either out. Go by the screen
+where they differ, and note what you saw.
 
 ## The screen
 
@@ -38,6 +39,8 @@ borne it out. Go by the screen where they differ, and note what you saw.
 
 - Only money is stockpiled. Ammo and oil are rates: production either covers upkeep or it
   doesn't, and a shortfall costs money. What you recruit or research is paid in full up front.
+- Money piling up does nothing: spend it on regiments, and on the HQs and buildings that allow
+  more and better ones.
 - A regiment fights well only in supply: attached to a Division HQ, standing in a supply zone
   of its side or an ally's, not being fought and not bombarded lately. Recruiting at a Division
   HQ attaches what it recruits there.
@@ -51,6 +54,11 @@ borne it out. Go by the screen where they differ, and note what you saw.
   A Division HQ can be a truck, which drives where it's sent and unpacks there into its
   building; packed, it produces less.
 - A Division HQ holds a few regiments (three to six, by kind): one that's full refuses more.
+
+## Objectives
+
+- Once the secondary objectives are done, or one can't be got any further, go for the main one
+  rather than searching the map.
 
 ## Taking a city
 
