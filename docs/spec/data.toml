@@ -287,7 +287,19 @@ text = '''Each setting the game itself defines has a kind of its own: on/off, wh
 [[topic.rule]]
 id = "words-ignore-case"
 tags = ["code"]
-text = '''A field that takes one of a set of words (an effect command's `type`, such as `CREATE_RFX`; a position such as `MAP_CENTER`; an ability effect's `type`, such as `MAIN_DAMAGE`; an interface part's `when` or a texture's `filtering_type`) matches the word ignoring ASCII letter case, so `main_damage` and `Main_Damage` are `MAIN_DAMAGE`. Letters outside A to Z (accented ones) must match exactly. Every such field reads its word the same way. The exceptions are two special words, matched exactly as written: `this` in a random map group's `search_relative_group_ids` and `search_relative_kingdom_ids`, and `none` as a company template's unit.'''
+text = '''
+In both games, a field that takes one of a set of words the game knows matches the word in any letter case: `water`, `Water` and `WATER` are the same terrain `type`. This holds for every such field, a list of words (`control_flags`, `when`, `behavior`) and a hotkey's modifiers and key names (`ctrl-w`) included, and for a world rule's `default` when it names one of the rule's `[EnumValue]`s or a difficulty level. The exceptions, which match only as written here:
+- `this` in a random map group's `search_relative_group_ids` and `search_relative_kingdom_ids`. In another case it's taken as the name of a group or side, a load error unless there is one of that name;
+- `none` as a company template's unit. In another case it's taken as a unit's id, a load error unless there is one;
+- `DifficultyLevel` as the `ids` of a world rule whose `type` is `enum_specified`. The type itself ignores case, but any other `ids` there, another case of this one included, is a load error.
+
+A widget's own `type` (`PUSH_BUTTON`, `SLIDER`) is never read, so how it's written makes no difference; the `type` of a part drawn in it (`LABEL`, `STATUS_BAR`) is, in any case.
+'''
+
+[[topic.rule]]
+id = "names-matched-exactly"
+tags = ["code"]
+text = '''A name the data itself makes up isn't one of those [words](#words-ignore-case). An `ids` looked up among all the definitions of its kind ignores case too, but some names must be written just as they were defined: a thing's aspect, wherever `aspect_ids` names it; the terrain a biome's `[WaterInfo]` names in `terrain_ids`; and a random map setup's own groups and sides, wherever another block of the setup names them.'''
 
 [[topic.rule]]
 id = "reading-across-kinds"
@@ -534,7 +546,7 @@ Blocks of the kinds that aren't things read `ids` first, which claims the id, th
 - `Variation`: `texture`, `texture_width`, `texture_height`, `weight`, `random_variation`, `terrain_color`.
 - `WallSet`: `wall_segment_ids`, `wall_corner_ids`, `gate_ids`.
 - `Weather`: `resource`, `density`, `fall_height`, `fall_angle_range`, `fall_speed`, `wind_affect_percentage`.
-- `WorldRule`: `description`, `type`, `always_editable`, `never_editable`, `default`, `slider_min`, `slider_max`, `use_slider`, `step_size`, `editbox_max_value`, `true_name`, `false_name`, then for an `enum` rule `enumeration`, `enum_specified` and each `[EnumValue]`'s `ids` and `name`.
+- `WorldRule`: `description`, `type`, `always_editable`, `never_editable`, `default`, `slider_min`, `slider_max`, `use_slider`, `step_size`, `editbox_max_value`, `true_name`, `false_name`, then when `type` is `enum` or `enumeration`, each `[EnumValue]`'s `ids` and `name`.
 
 The computer player's kinds and random map settings are [read below](#ai-and-random-map-field-order).
 '''
