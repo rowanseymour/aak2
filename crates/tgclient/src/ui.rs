@@ -1311,6 +1311,8 @@ pub mod layer {
     /// A video a map's triggers play, over the match's interface but under
     /// the menus and questions that open over it.
     pub const MATCH_VIDEO: i32 = 95;
+    /// The chat bar, which stays open behind a menu that opens over it.
+    pub const CHAT: i32 = 97;
     /// A menu over the match, on a [`scrim`](super::scrim).
     pub const DIALOG: i32 = 100;
     /// A dialog that opens over a menu, such as the Save dialog over the

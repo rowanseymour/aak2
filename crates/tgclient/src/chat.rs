@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::Activate;
+use bevy::ui_widgets::{Activate, Button};
 use tgrender::camera::{self, RtsCamera};
 use tgsim::{Action, Channel, Relation, World};
 
@@ -29,6 +29,8 @@ pub(crate) const BUTTON: &str = "control.chat";
 /// filter's list, are called.
 pub(crate) const SEND: &str = "chat.send";
 pub(crate) const FILTER: &str = "chat.filter";
+/// What the box that's typed in is called.
+pub(crate) const BOX: &str = "chat.box";
 
 /// What the bar says.
 #[derive(Resource, Clone)]
@@ -89,10 +91,17 @@ pub struct Chat {
     asked: Option<Filter>,
     /// Whether the filter's list of who it can be for is open.
     listing: bool,
+    /// Whether the filter has taken the keyboard from the edit box, which
+    /// outlasts its list: multiplayer#chat-filter-dropdown.
+    away: bool,
+    /// Whether all that's typed is highlighted, so the next key typed
+    /// replaces it.
+    selected: bool,
 }
 
 #[derive(Component)]
 struct Bar;
+/// The words in the edit box.
 #[derive(Component)]
 struct Typed;
 #[derive(Component)]
@@ -150,6 +159,16 @@ impl Chat {
         self.open && self.listing
     }
 
+    /// Whether Escape is the bar's to take, rather than the game menu's.
+    pub(crate) fn holds_escape(&self) -> bool {
+        self.open && (self.listing || !self.away)
+    }
+
+    /// Whether what's typed is drawn highlighted.
+    pub(crate) fn is_lit(&self) -> bool {
+        self.selected && !self.away
+    }
+
     /// Closes the bar, and its list with it.
     fn shut(&mut self) {
         self.open = false;
@@ -163,9 +182,13 @@ impl Chat {
         self.asked = Some(filter);
     }
 
-    /// What's typed, with the cursor after it.
+    /// What's typed, with the cursor after it while the box has the
+    /// keyboard and nothing's highlighted.
     pub(crate) fn typed(&self) -> String {
-        format!("{}_", self.input)
+        match self.away || self.selected {
+            true => self.input.clone(),
+            false => format!("{}_", self.input),
+        }
     }
 
     /// Who the bar's for, as it names them.
@@ -291,7 +314,7 @@ fn first(sim: &World, local: Option<u32>) -> Filter {
 pub fn keys(
     mut presses: MessageReader<KeyboardInput>,
     mut intents: MessageReader<crate::intent::Intent>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     bindings: Res<Bindings>,
     mut chat: ResMut<Chat>,
     mut orders: ResMut<Orders>,
@@ -321,15 +344,16 @@ pub fn keys(
         chat.shut();
         return;
     }
-    // The filter's list has the keyboard while it's open: what's typed
-    // goes nowhere, Enter closes the bar as on the map and Escape the list:
-    // multiplayer#chat-filter-dropdown.
-    if chat.listing {
+    // Without the keyboard, what's typed goes nowhere, Enter closes the bar
+    // as on the map and Escape the list: multiplayer#chat-filter-dropdown.
+    if chat.away {
         presses.clear();
         if bindings.pressed(&keys, "ChatSend") {
             chat.shut();
-        } else if keys.just_pressed(KeyCode::Escape) {
+        } else if chat.listing && keys.just_pressed(KeyCode::Escape) {
             chat.listing = false;
+            // Used up, so the same press doesn't open the game menu.
+            keys.clear_just_pressed(KeyCode::Escape);
         }
         return;
     }
@@ -364,6 +388,7 @@ pub fn keys(
         if let Some(back) = back {
             chat.recall = Some(back);
             chat.input = chat.sent[back].clone();
+            chat.selected = false;
         }
     }
     if bindings.pressed(&keys, "NextText")
@@ -380,7 +405,15 @@ pub fn keys(
             }
         }
     }
-    type_into(&mut chat.input, tgsim::CHAT_LONGEST, &mut presses);
+    if chat.selected {
+        let mut over = String::new();
+        if type_into(&mut over, tgsim::CHAT_LONGEST, &mut presses) {
+            chat.input = over;
+            chat.selected = false;
+        }
+    } else {
+        type_into(&mut chat.input, tgsim::CHAT_LONGEST, &mut presses);
+    }
 }
 
 /// The choice `by` along from `from` in `offered`, wrapping round; the
@@ -392,11 +425,14 @@ fn stepped(offered: &[Filter], from: Option<Filter>, by: isize) -> Option<Filter
     offered.get(next as usize).copied()
 }
 
-/// Opens the bar on what it last sent to while that's still on offer.
+/// Opens the bar on what it last sent to while that's still on offer,
+/// highlighting any line left in it.
 fn open(chat: &mut Chat, orders: &Orders, sim: &World, local: Option<u32>) {
     chat.open = true;
     chat.recall = None;
     chat.listing = false;
+    chat.away = false;
+    chat.selected = !chat.input.is_empty();
     let offered = offered(orders, local);
     if chat.filter.is_none_or(|f| !offered.contains(&f)) {
         chat.filter = Some(first(sim, local));
@@ -515,19 +551,31 @@ fn draw(
                     ..default()
                 },
             ),
-            GlobalZIndex(ui::layer::DIALOG),
+            GlobalZIndex(ui::layer::CHAT),
         ))
         .id();
     commands.spawn((ChildOf(bar), Node::default(), FilterHolder));
+    let edit = commands
+        .spawn((
+            ChildOf(bar),
+            Button,
+            Hovered::default(),
+            ui::called(BOX),
+            Node {
+                flex_grow: 1.0,
+                align_self: AlignSelf::Stretch,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .observe(take_keyboard)
+        .id();
     commands.spawn((
-        ChildOf(bar),
+        ChildOf(edit),
         ui::text("", Font::Body),
+        TextBackgroundColor(Color::NONE),
         Typed,
-        Node {
-            flex_grow: 1.0,
-            overflow: Overflow::clip(),
-            ..default()
-        },
     ));
     commands
         .spawn((
@@ -546,7 +594,8 @@ fn fill_in(
     sim: Res<Sim>,
     leaders: Res<Leaders>,
     log: Res<MessageLog>,
-    mut typed: Query<&mut Text, With<Typed>>,
+    theme: Res<ui::Theme>,
+    mut typed: Query<(&mut Text, &mut TextBackgroundColor), With<Typed>>,
     shown: Query<&Children, With<Shown>>,
     mut texts: Query<&mut Text, Without<Typed>>,
 ) {
@@ -554,10 +603,15 @@ fn fill_in(
         return;
     }
     let input = chat.typed();
-    for mut text in &mut typed {
+    let lit = match chat.is_lit() {
+        true => theme.surface(ui::Surface::Accent),
+        false => Color::NONE,
+    };
+    for (mut text, mut back) in &mut typed {
         if text.0 != input {
             text.0 = input.clone();
         }
+        back.set_if_neq(TextBackgroundColor(lit));
     }
     let said = chat.shown(&words, &sim.0, &leaders, &log);
     for children in &shown {
@@ -608,21 +662,33 @@ fn draw_filter(
     *drawn = Some(now);
 }
 
-/// Opens the filter's list, or closes it if it's open:
+/// Opens the filter's list, or closes it if it's open, taking the keyboard
+/// from the edit box either way:
 /// [interface](../../../docs/spec/interface.toml#dropdown-one-control).
 pub(crate) fn toggle_list(_: On<Activate>, mut chat: ResMut<Chat>) {
     chat.listing = !chat.listing;
+    chat.away = true;
+}
+
+/// Gives the keyboard back to the edit box as it's clicked, letting go of
+/// what's highlighted in it.
+pub(crate) fn take_keyboard(_: On<Activate>, mut chat: ResMut<Chat>) {
+    chat.listing = false;
+    chat.away = false;
+    chat.selected = false;
 }
 
 /// One of the filter list's choices.
 #[derive(Component)]
 pub(crate) struct Pick(pub Filter);
 
-/// Sends the bar to the [`Pick`] chosen, closing the list.
+/// Sends the bar to the [`Pick`] chosen, closing the list and giving the
+/// keyboard back to the edit box.
 pub(crate) fn pick(activate: On<Activate>, picks: Query<&Pick>, mut chat: ResMut<Chat>) {
     if let Ok(Pick(filter)) = picks.get(activate.entity) {
         chat.filter = Some(*filter);
         chat.listing = false;
+        chat.away = false;
     }
 }
 
@@ -706,6 +772,7 @@ mod tests {
             .insert_resource(Bindings::new(&hotkeys, &Default::default()))
             .insert_resource(crate::messages::testing::log())
             .init_resource::<Leaders>()
+            .init_resource::<ui::Theme>()
             .init_resource::<crate::displays::Displays>()
             .init_resource::<Sent>()
             .add_message::<crate::intent::Intent>()
@@ -818,12 +885,19 @@ mod tests {
         );
     }
 
+    /// Presses what `on` observes, as either interface's bar would.
+    fn activate<M>(app: &mut App, on: impl bevy::ecs::observer::IntoEntityObserver<M>) {
+        let world = app.world_mut();
+        let entity = world.spawn_empty().observe(on).id();
+        world.trigger(Activate { entity });
+    }
+
     #[test]
     fn the_filter_list_takes_the_keys_while_open() {
         let mut app = app();
         press(&mut app, "enter");
         press(&mut app, "a");
-        app.world_mut().resource_mut::<Chat>().listing = true;
+        activate(&mut app, toggle_list);
         // Typing and the filter keys go nowhere.
         press(&mut app, "b");
         assert_eq!(app.world().resource::<Chat>().input, "a");
@@ -832,12 +906,76 @@ mod tests {
         let chat = app.world().resource::<Chat>();
         assert!(chat.is_open() && !chat.is_listing());
         // Enter closes the bar, list and all, sending nothing.
-        app.world_mut().resource_mut::<Chat>().listing = true;
+        activate(&mut app, toggle_list);
         press(&mut app, "enter");
         let chat = app.world().resource::<Chat>();
         assert!(!chat.is_open() && !chat.is_listing());
         assert_eq!(chat.input, "a");
         assert!(asked(&mut app).is_empty());
+    }
+
+    #[test]
+    fn escape_from_the_filter_list_leaves_the_box_without_the_keyboard() {
+        let mut app = app();
+        press(&mut app, "enter");
+        press(&mut app, "a");
+        assert!(app.world().resource::<Chat>().holds_escape());
+        activate(&mut app, toggle_list);
+        assert!(app.world().resource::<Chat>().holds_escape());
+        // The press that closes the list is used up.
+        let keys = crate::drive::press(app.world_mut(), "esc").unwrap();
+        app.update();
+        let input = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!input.just_pressed(KeyCode::Escape));
+        crate::drive::release(app.world_mut(), &keys);
+        app.update();
+        // Typing goes nowhere, and the next Escape is the game menu's.
+        press(&mut app, "b");
+        let chat = app.world().resource::<Chat>();
+        assert!(chat.is_open() && !chat.holds_escape());
+        assert_eq!(chat.typed(), "a");
+        // A click on the box gives it the keyboard again.
+        activate(&mut app, take_keyboard);
+        press(&mut app, "b");
+        let chat = app.world().resource::<Chat>();
+        assert!(chat.holds_escape());
+        assert_eq!(chat.typed(), "ab_");
+    }
+
+    #[test]
+    fn a_line_left_in_the_box_is_highlighted_as_the_bar_opens() {
+        let mut app = app();
+        let reopen = |app: &mut App| {
+            activate(app, toggle_list);
+            press(app, "enter");
+            press(app, "enter");
+        };
+        press(&mut app, "enter");
+        press(&mut app, "a");
+        assert!(!app.world().resource::<Chat>().is_lit());
+        reopen(&mut app);
+        let chat = app.world().resource::<Chat>();
+        assert!(chat.is_open() && chat.is_lit());
+        assert_eq!(chat.typed(), "a");
+        // Typing replaces it.
+        press(&mut app, "b");
+        let chat = app.world().resource::<Chat>();
+        assert!(!chat.is_lit());
+        assert_eq!(chat.typed(), "b_");
+        // A click lets it go, keeping it.
+        reopen(&mut app);
+        activate(&mut app, take_keyboard);
+        press(&mut app, "c");
+        assert_eq!(app.world().resource::<Chat>().typed(), "bc_");
+        // Enter sends it as it stands.
+        reopen(&mut app);
+        press(&mut app, "enter");
+        let sent = Action::Chat {
+            from: Some(1),
+            to: Channel::All,
+            words: "bc".into(),
+        };
+        assert_eq!(asked(&mut app), [sent]);
     }
 
     #[test]
@@ -856,6 +994,9 @@ mod tests {
         let chat = world.resource::<Chat>();
         assert!(!chat.is_listing());
         assert_eq!(chat.filter, Some(Filter::Allies));
+        // The box has the keyboard again at once.
+        press(&mut app, "a");
+        assert_eq!(app.world().resource::<Chat>().input, "a");
     }
 
     #[test]
