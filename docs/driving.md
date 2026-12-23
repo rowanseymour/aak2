@@ -93,3 +93,31 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 tools until its mission ends, then says how it ended; its docstring says how. Anything else
 can be an MCP client of the game itself, as above. A model
 [playtests a map](playtesting.md) through the game's own tools instead.
+
+## Checking what a change draws
+
+To see whether a change draws something differently, make a small map of just that thing, and
+take the same shot of it from two builds. `makemap` makes a map from a description, which
+also sets the opening view; [the bench map's](../data/aa/Maps/Bench/bench.toml) is one to
+start from, and [`described.rs`](../crates/tgmap/src/described.rs) says what one can hold. The
+game finds the map in the `data/` of the checkout it was built in, so put it there, without
+committing it:
+
+```sh
+mkdir data/aa/Maps/Check
+cargo run -p tgmap --bin makemap -- check.toml data/aa/Maps/Check/check.rmp
+./run.sh aa check --seed 1 --screenshot /tmp/new.png --shot-after 5
+```
+
+Then the same from `main`:
+
+```sh
+git worktree add --detach /tmp/main main
+cp -R data/aa/Maps/Check /tmp/main/data/aa/Maps/
+(cd /tmp/main && ./run.sh aa check --seed 1 --screenshot /tmp/old.png --shot-after 5)
+```
+
+Look at both, or have ImageMagick mark where they differ with
+`magick compare /tmp/old.png /tmp/new.png /tmp/diff.png`. Things that stand still are drawn the
+same each time. Fights aren't quite, so take a second shot from one build to see how much they
+vary by themselves.

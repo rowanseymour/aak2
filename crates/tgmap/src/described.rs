@@ -1,12 +1,13 @@
 //! Makes a map from scratch, from a [`Description`] of what's on it: its
-//! ground, ponds and scenery, the sides and the regiments each raises, and
-//! how long the match lasts.
+//! ground, ponds and scenery, the sides and the buildings and regiments each
+//! raises, and how long the match lasts.
 //!
 //! Every section is written here from the description alone, so a map made
-//! this way holds nothing of any other map. Its regiments aren't placed on
-//! it: its own triggers raise them as it loads and send each at the one
-//! facing it, with no computer player steering either side, and end the
-//! match once the description's time is up.
+//! this way holds nothing of any other map. Its sides' things aren't placed
+//! on it: its own triggers raise them as it loads and send each regiment at
+//! the one facing it, but for those that stand, with no computer player
+//! steering either side, and end the match once the description's time is
+//! up.
 
 use serde::Deserialize;
 use tgck::map::{
@@ -39,7 +40,7 @@ pub struct Description {
     #[serde(default)]
     pub ponds: Vec<Pond>,
     #[serde(default)]
-    pub scenery: Vec<Scenery>,
+    pub scenery: Vec<Placed>,
     pub sides: Vec<Side>,
 }
 
@@ -79,15 +80,15 @@ pub struct Pond {
     pub shore: String,
 }
 
-/// Scenery of one template, at each of some places.
+/// Scenery or buildings of one template, at each of some places.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Scenery {
+pub struct Placed {
     pub template: String,
     pub at: Vec<[f32; 2]>,
 }
 
-/// A side and the regiments it raises.
+/// A side and what it raises.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Side {
@@ -99,6 +100,11 @@ pub struct Side {
     /// Whether a person may play it.
     #[serde(default)]
     pub playable: bool,
+    /// Its buildings, HQs among them, each raised at the clear spot nearest
+    /// its place, or left out if there's none close by.
+    #[serde(default)]
+    pub buildings: Vec<Placed>,
+    #[serde(default)]
     pub rows: Vec<Row>,
 }
 
@@ -111,6 +117,19 @@ pub struct Row {
     pub from: [f32; 2],
     pub step: [f32; 2],
     pub count: usize,
+    /// Whether they stand where they're raised, rather than being sent at
+    /// the regiments facing them.
+    #[serde(default)]
+    pub stands: bool,
+}
+
+/// A regiment a side raises.
+struct Regiment<'a> {
+    /// What the triggers know it by.
+    name: String,
+    template: &'a str,
+    at: [f32; 2],
+    stands: bool,
 }
 
 /// The world version the map is written at, the newest.
@@ -519,33 +538,35 @@ impl Description {
         )
     }
 
-    /// Each side's regiments, by the name the triggers give them, in the
-    /// order its rows list them.
-    fn regiments(&self) -> Vec<Vec<(String, &str, [f32; 2])>> {
+    /// Each side's regiments, in the order its rows list them.
+    fn regiments(&self) -> Vec<Vec<Regiment<'_>>> {
         (self.sides.iter())
             .map(|side| {
                 let rows = side.rows.iter().flat_map(|row| {
                     (0..row.count).map(move |i| {
                         let [x, y] = row.from;
                         let [dx, dy] = row.step;
-                        (
-                            row.template.as_str(),
-                            [x + dx * i as f32, y + dy * i as f32],
-                        )
+                        (row, [x + dx * i as f32, y + dy * i as f32])
                     })
                 });
                 (rows.enumerate())
-                    .map(|(i, (template, at))| (format!("{}_{i}", side.name), template, at))
+                    .map(|(i, (row, at))| Regiment {
+                        name: format!("{}_{i}", side.name),
+                        template: &row.template,
+                        at,
+                        stands: row.stands,
+                    })
                     .collect()
             })
             .collect()
     }
 
     /// One trigger that, as the match starts, puts each side's view at the
-    /// opening camera, raises the regiments and sends each at the one in its
-    /// place on the next side, with no computer player to steer them
-    /// otherwise; and another that gives the first side the match once its
-    /// time is up. `camera` is the opening camera's id.
+    /// opening camera, raises the buildings and regiments and sends each
+    /// regiment that doesn't stand at the one in its place among the next
+    /// side's, with no computer player to steer them otherwise; and another
+    /// that gives the first side the match once its time is up. `camera` is
+    /// the opening camera's id.
     fn triggers(&self, camera: u32) -> Triggers {
         let regiments = self.regiments();
         let mut effects = Vec::new();
@@ -564,36 +585,37 @@ impl Description {
                 vec![kingdom(&side.name)],
             ));
         }
-        for (side, made) in self.sides.iter().zip(&regiments) {
-            for (name, template, at) in made {
-                effects.push(element(
-                    "organization_create_named",
-                    vec![
-                        parameter(
-                            "ma_actor_data",
-                            "mi_actor_data_named",
-                            Value::String(template.to_string()),
-                        ),
-                        kingdom(&side.name),
-                        parameter(
-                            "ma_location",
-                            "mi_location",
-                            Value::Location([at[0], at[1], 0.0]),
-                        ),
-                        parameter("ma_string", "mi_string", Value::String(name.clone())),
-                    ],
-                ));
+        for side in &self.sides {
+            for building in &side.buildings {
+                for &at in &building.at {
+                    effects.push(raise(
+                        "actor_create_named",
+                        side,
+                        &building.template,
+                        at,
+                        "",
+                    ));
+                }
             }
         }
-        for (i, made) in regiments.iter().enumerate() {
-            let facing = &regiments[(i + 1) % regiments.len()];
-            for ((name, ..), (target, ..)) in made.iter().zip(facing) {
+        for (side, made) in self.sides.iter().zip(&regiments) {
+            for r in made {
+                let effect = "organization_create_named";
+                effects.push(raise(effect, side, r.template, r.at, &r.name));
+            }
+        }
+        let sent: Vec<Vec<&Regiment>> = (regiments.iter())
+            .map(|made| made.iter().filter(|r| !r.stands).collect())
+            .collect();
+        for (i, made) in sent.iter().enumerate() {
+            let facing = &sent[(i + 1) % sent.len()];
+            for (regiment, target) in made.iter().zip(facing) {
                 effects.push(element(
                     "actor_performs_command_on_actor",
                     vec![
-                        actor_named(name),
+                        actor_named(&regiment.name),
                         parameter("ma_command", "mi_command", Value::String("kill".into())),
-                        actor_named(target),
+                        actor_named(&target.name),
                     ],
                 ));
             }
@@ -723,6 +745,28 @@ fn trigger(id: u32, name: &str, conditions: Vec<Element>, effects: Vec<Element>)
         conditions,
         effects,
     }
+}
+
+/// Raises one of `side`'s things at the clear spot nearest `at`, by the
+/// creating effect for its kind, for other effects to know by `name`.
+fn raise(effect: &str, side: &Side, template: &str, at: [f32; 2], name: &str) -> Element {
+    element(
+        effect,
+        vec![
+            parameter(
+                "ma_actor_data",
+                "mi_actor_data_named",
+                Value::String(template.into()),
+            ),
+            kingdom(&side.name),
+            parameter(
+                "ma_location",
+                "mi_location",
+                Value::Location([at[0], at[1], 0.0]),
+            ),
+            parameter("ma_string", "mi_string", Value::String(name.into())),
+        ],
+    )
 }
 
 fn element(name: &str, parameters: Vec<Parameter>) -> Element {
