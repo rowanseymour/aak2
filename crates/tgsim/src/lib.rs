@@ -152,8 +152,8 @@ pub use views::{Pace, Slide, View, ViewMove};
 pub use walk_out::Walkers;
 pub use yards::Yard;
 
-/// Game seconds a [`World::tick`] moves time on, however fast the match is
-/// played.
+/// Game seconds a tick lasts where the data doesn't say: a match's own is
+/// [`World::step`].
 pub const TICK: f32 = 0.0625;
 
 /// Game seconds [`World::landings`] keeps each landing for.
@@ -239,20 +239,22 @@ pub(crate) const BEAT: f32 = 1.0;
 
 /// Whether the step starting at game time `time` and lasting `step` holds a
 /// whole number of `every` seconds after `from`, `from` itself aside.
+/// Counted at both its ends, so that rounding in a step `f32` can't hold
+/// exactly never has one fall in two steps or none.
 pub(crate) fn falls_due(time: f32, step: f32, from: f32, every: f32) -> bool {
-    let next = ((time - from) / every).ceil().max(1.0) * every + from;
-    next < time + step
+    let passed = |t: f32| ((t - from) / every).ceil().max(1.0);
+    passed(time + step) > passed(time)
 }
 
 /// Whether the step starting at game time `time` and lasting `step` holds a
 /// turn of the thing at `i` of those looked at every `every` seconds. Each
 /// thing's turns are put off by a whole number of ticks of its own,
-/// so the looks are spread out.
+/// so the looks are spread out. Counted as [`falls_due`] does.
 pub(crate) fn staggered(time: f32, step: f32, i: usize, every: f32) -> bool {
-    let spread = (every / TICK).round().max(1.0) as usize;
-    let offset = (i % spread) as f32 * TICK;
-    let next = ((time + offset) / every).ceil() * every - offset;
-    next < time + step
+    let spread = (every / step).round().max(1.0) as usize;
+    let offset = (i % spread) as f32 * step;
+    let passed = |t: f32| ((t + offset) / every).ceil();
+    passed(time + step) > passed(time)
 }
 
 /// How far, squared, the enemy an organization pursues gets from where it's
@@ -1447,11 +1449,12 @@ pub enum Work {
 }
 
 impl Commission {
-    pub(crate) fn of(work: Work, seconds: f32) -> Self {
+    /// `work` taking `seconds`, or a tick of `step` seconds if that's longer.
+    pub(crate) fn of(work: Work, seconds: f32, step: f32) -> Self {
         Commission {
             held: matches!(work, Work::Research(_)),
             work,
-            seconds: seconds.max(TICK),
+            seconds: seconds.max(step),
             paid: 0.0,
             to: None,
             id: 0,
@@ -2060,7 +2063,7 @@ impl World {
     ///
     /// [multiplayer#simulation-ticks]: ../../../docs/spec/multiplayer.toml
     pub fn step(&self) -> f32 {
-        TICK
+        self.rules.tick
     }
 
     /// Whether the step being played holds a once-a-second beat of the
@@ -2734,5 +2737,50 @@ mod tests {
     fn the_sim_and_map_forbid_the_same_float_functions() {
         let map = include_str!("../../tgmap/clippy.toml");
         assert_eq!(include_str!("../clippy.toml"), map);
+    }
+
+    /// Game time adds up to a hair off a whole number of ticks at rates
+    /// `f32` has no exact step for.
+    #[test]
+    fn beats_come_once_each_at_any_tick_rate() {
+        for rate in [10.0f32, 16.0, 20.0, 30.0, 32.0, 60.0] {
+            let step = rate.recip();
+            for i in 0..rate as usize {
+                let (mut time, mut turns, mut dues) = (0.0f32, Vec::new(), Vec::new());
+                let from = i as f32 * step;
+                for tick in 0..(rate * 600.0) as usize {
+                    if staggered(time, step, i, BEAT) {
+                        turns.push(tick);
+                    }
+                    if time >= from && falls_due(time, step, from, BEAT) {
+                        dues.push(tick);
+                    }
+                    time += step;
+                }
+                for beats in [turns, dues] {
+                    assert!(
+                        (598..=601).contains(&beats.len()),
+                        "{rate} {i}: {}",
+                        beats.len()
+                    );
+                    let gaps = beats.windows(2).map(|w| w[1] - w[0]);
+                    for gap in gaps {
+                        assert!(gap.abs_diff(rate as usize) <= 1, "{rate} {i}: {gap}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_match_steps_by_its_rules_tick() {
+        let tile = tgmap::Pathing::uniform(4, tgmap::Domain::Land);
+        let mut w = World::from_organizations(Default::default(), tile, &[]);
+        w.rules.tick = 0.05;
+        for _ in 0..20 {
+            w.tick();
+        }
+        assert_eq!((w.steps, w.step()), (20, 0.05));
+        assert!((w.time - 1.0).abs() < 1e-5, "{}", w.time);
     }
 }

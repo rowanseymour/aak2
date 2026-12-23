@@ -147,7 +147,7 @@ impl World {
     ///
     /// [movement#stray-teleport-count]: ../../../docs/spec/movement.toml
     fn jump_back_strays(&mut self) {
-        let soon = self.time + crate::TICK / 100.0;
+        let soon = self.time + self.step() / 100.0;
         for u in 0..self.units.len() {
             if !self.on_beat(u) {
                 continue;

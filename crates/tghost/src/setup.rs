@@ -438,7 +438,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         ..tgsim::Rules::default()
     };
     given!(rules, game:
-        denizen_siege_rate, film_speed, gravity, catchup_speed, reattach_seconds, teleport_seconds, unreachable_seconds,
+        tick, denizen_siege_rate, film_speed, gravity, catchup_speed, reattach_seconds, teleport_seconds, unreachable_seconds,
         banner_catchup_floor, group_zone_range_min, group_speed_minimum, group_supply_zone_buffer,
         move_fail_seconds, leg_reach,
         recruit_search_step, siege_seconds, kill_credit_seconds, attacker_bonus,

@@ -8,7 +8,7 @@ use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
 use crate::airfields::{Attitude, Level, Path};
-use crate::{Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading};
+use crate::{Moved, Notice, Refused, Seen, World, ahead, distance, heading};
 
 /// How far around a blocked landing spot a clear one is looked for, in
 /// rings a world unit apart of [`RING`] points each.
@@ -276,11 +276,12 @@ impl Delivery {
 
     /// How far short of where the tick has it its next drop was due, at
     /// its mark, which it's `reached`, or once it had held the next as
-    /// long as it will; `None` for one not due.
-    fn due(&self, reached: bool) -> Option<f32> {
+    /// long as it will; `None` for one not due. A tick lasts `step`
+    /// seconds.
+    fn due(&self, reached: bool, step: f32) -> Option<f32> {
         let past_mark = reached.then(|| (self.flown() - self.mark).max(0.0));
         // Steps don't add up to the hold exactly.
-        let over = self.held.map(|h| h - HOLD).filter(|o| *o > -TICK / 100.0);
+        let over = self.held.map(|h| h - HOLD).filter(|o| *o > -step / 100.0);
         let past_hold = over.map(|o| o.max(0.0) * self.speed);
         match (past_mark, past_hold) {
             (Some(a), Some(b)) => Some(a.max(b)),
@@ -1106,7 +1107,7 @@ impl World {
             return;
         }
         delivery.held = delivery.held.map(|h| h + seconds);
-        if let Some(past) = delivery.due(flown.done) {
+        if let Some(past) = delivery.due(flown.done, seconds) {
             self.release(d, past);
             let delivery = &mut self.deliveries[d];
             delivery.held = Some(past / delivery.speed);

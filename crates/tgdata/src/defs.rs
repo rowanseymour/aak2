@@ -1902,6 +1902,7 @@ pub struct SVars {
     pub explore_finish_area_bonus: Option<f32>,
     pub explore_fuzzy_factor: Option<f32>,
     pub explore_inertia_close_enough: Option<f32>,
+    pub game_ticks_per_game_second: Option<f32>,
     /// The slowest and fastest a match is played, as powers of two.
     pub game_speed_min: Option<f32>,
     pub game_speed_max: Option<f32>,

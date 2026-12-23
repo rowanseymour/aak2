@@ -1067,8 +1067,11 @@ mod tests {
             properties: Vec::new(),
             properties_any: false,
         };
-        (w.buildings[depot].queue)
-            .push_back(crate::Commission::of(crate::Work::Research(research), 1.0));
+        (w.buildings[depot].queue).push_back(crate::Commission::of(
+            crate::Work::Research(research),
+            1.0,
+            crate::TICK,
+        ));
         assert_eq!(w.order_pack(1, depot), Err(Refused::Unable));
         w.buildings[depot].queue.clear();
         w.apply(1, Command::Pack { building: depot }).unwrap();

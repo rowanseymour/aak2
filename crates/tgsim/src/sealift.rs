@@ -768,7 +768,7 @@ impl World {
     /// [deliveries#trigger-boat-returns]: ../../../docs/spec/deliveries.toml
     fn unload(&mut self, b: usize) {
         self.count_walkers(b);
-        let soon = self.time + crate::TICK / 100.0;
+        let soon = self.time + self.step() / 100.0;
         let boat = &mut self.boats[b];
         if boat.look > soon {
             return;

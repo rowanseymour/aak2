@@ -99,7 +99,7 @@ impl World {
         let paid = self.cost_at(Target::Unit(u), organization);
         let seconds = self.rules.recruit_times.get(template).copied();
         let work = Work::Raise(Box::new(organization.clone()));
-        let mut commission = Commission::of(work, seconds.unwrap_or(0.0));
+        let mut commission = Commission::of(work, seconds.unwrap_or(0.0), self.step());
         (commission.paid, commission.to) = (paid, Some(to));
         commission.id = self.next_commission;
         self.next_commission += 1;

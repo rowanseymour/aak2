@@ -966,7 +966,7 @@ impl World {
         let paid = self.cost(building, organization);
         let seconds = self.rules.recruit_times.get(template).copied();
         let work = Work::Raise(Box::new(organization.clone()));
-        let mut commission = Commission::of(work, seconds.unwrap_or(0.0));
+        let mut commission = Commission::of(work, seconds.unwrap_or(0.0), self.step());
         commission.paid = paid;
         commission.to = to;
         self.spend(player, commission.paid);
@@ -977,7 +977,7 @@ impl World {
     fn research(&mut self, player: u32, building: usize, technology: &Id) -> Result<(), Refused> {
         let item = self.may_research(player, building, technology)?.clone();
         let (paid, seconds) = (self.research_cost(&item), item.seconds);
-        let mut commission = Commission::of(Work::Research(item), seconds);
+        let mut commission = Commission::of(Work::Research(item), seconds, self.step());
         commission.paid = paid;
         self.spend(player, commission.paid);
         self.enqueue(building, commission);

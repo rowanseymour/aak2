@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use tgdata::{CombatAbility, CombatEffect, CombatProfile, CombatValueRules, Id};
 
-use crate::{Piece, TICK, Target, World};
+use crate::{Piece, Target, World};
 
 /// What combat values are measured against: trimmed means over every
 /// template that can be hurt, can move and has an ability.
@@ -70,13 +70,15 @@ fn trimmed(mut values: Vec<f32>, discard: f32) -> f32 {
 }
 
 /// The combat value of something with `profile`'s figures and what
-/// `boost` adds to them, which `holds` the properties it says it does.
+/// `boost` adds to them, which `holds` the properties it says it does, in
+/// a match whose ticks last `step` seconds.
 pub(crate) fn combat_value(
     profile: &CombatProfile,
     boost: &CombatEffect,
     holds: &dyn Fn(&Id) -> bool,
     rules: &CombatValueRules,
     means: &CombatMeans,
+    step: f32,
 ) -> f32 {
     let health = profile.health * (1.0 + boost.health).max(MULTIPLY_FLOOR);
     let defense = crate::combat::defended(profile.defense, boost.defense, rules.clamp_add);
@@ -105,7 +107,7 @@ pub(crate) fn combat_value(
                 let damage =
                     crate::combat::raised(a.damage, [reach, boost.attack], rules.clamp_add);
                 let damage = (damage - means.defense).max(rules.damage_minimum);
-                damage / cycle.max(TICK)
+                damage / cycle.max(step)
                     * libm::powf(range.max(0.0), rules.range_power)
                     * libm::powf(1.0 + a.area / 2.0, rules.area_power)
             }
@@ -158,7 +160,9 @@ impl World {
         let rules = &self.rules;
         let (value_rules, means) = (&rules.combat_value_rules, &rules.combat_means);
         match rules.combat_profiles.get(template) {
-            Some(p) => combat_value(p, boost, holds, value_rules, means).min(VALUE_MOST),
+            Some(p) => {
+                combat_value(p, boost, holds, value_rules, means, rules.tick).min(VALUE_MOST)
+            }
             None => 0.0,
         }
     }
@@ -246,6 +250,17 @@ mod tests {
 
     fn rules() -> CombatValueRules {
         CombatValueRules::default()
+    }
+
+    /// [`super::combat_value`] at the usual tick.
+    fn combat_value(
+        profile: &CombatProfile,
+        boost: &CombatEffect,
+        holds: &dyn Fn(&Id) -> bool,
+        rules: &CombatValueRules,
+        means: &CombatMeans,
+    ) -> f32 {
+        super::combat_value(profile, boost, holds, rules, means, crate::TICK)
     }
 
     fn rifleman(damage: f32) -> CombatProfile {
