@@ -477,7 +477,7 @@ pub fn run(program: Program) -> ExitCode {
     let Some(Options {
         side,
         mcp: mcp_asked,
-        mcp_turns,
+        mcp_log,
         screenshot,
         shot_after,
         headless,
@@ -508,7 +508,7 @@ pub fn run(program: Program) -> ExitCode {
     if let Some(asked) = mcp_asked {
         let (taking, client) = drive::Remote::new();
         remote = Some(taking);
-        let game = match drive::Game::new(program.name, client, mcp_turns) {
+        let game = match drive::Game::new(program.name, client, mcp_log) {
             Ok(game) => game,
             Err(e) => {
                 eprintln!("{}: {e}", program.name);
@@ -517,10 +517,15 @@ pub fn run(program: Program) -> ExitCode {
         };
         let served = match asked {
             cli::Mcp::Stdio => {
-                drive::serve_stdio(game);
+                drive::serve_stdio(Arc::new(drive::Scripts(game)));
                 Ok(())
             }
-            cli::Mcp::Http(port) => drive::serve_http(port, game).map(|_| ()),
+            cli::Mcp::Http(port) => {
+                let scripts = Arc::new(drive::Scripts(game.clone()));
+                let playtester = Arc::new(drive::Playtester(game));
+                drive::serve_http(port, vec![("/mcp", scripts), ("/playtest", playtester)])
+                    .map(|_| ())
+            }
         };
         if let Err(e) = served {
             eprintln!("{}: {e}", program.name);

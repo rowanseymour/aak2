@@ -159,7 +159,7 @@ def main():
     try:
         seconds = scene(match)
         if seconds:
-            match.mcp.ask("pause", paused=False)
+            match.mcp.ask("pause", state=False)
             time.sleep(seconds)
         match.screenshot(file)
     except (play.Failed, play.Ended) as e:

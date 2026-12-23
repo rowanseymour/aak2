@@ -47,10 +47,10 @@ Read the run's `report.json` and look at its screenshots. Then:
   that's over ends on, and the report's objectives, which should agree. Say where they
   don't. With no debriefing, the match didn't end: say how it did.
 - **Findings**: for each, whether it's the game's fault or the playtester's own mistake, from
-  its moment's requests and look. Check a rule it hangs on in `docs/spec` with
+  its moment's calls. Check a rule it hangs on in `docs/spec` with
   `tools/spec.py find`.
-- **The playtester**: how well it played, from `turns/turns.jsonl`, each turn as asked and answered: turns used, the requests that
-  failed and why, time spent stuck or going round in circles, and objectives it could have
+- **The playtester**: how well it played, from `log/calls.jsonl`, each call as asked and answered: surveys taken, the requests that
+  failed and why, whether it waited too long to see what needed it, time spent stuck or going round in circles, and objectives it could have
   completed but didn't.
 - **How the game ran**: the report's `perf`, the frame and tick times the game kept. Go by
   the ticks: the match is paused while the playtester thinks and has no window, so its frame

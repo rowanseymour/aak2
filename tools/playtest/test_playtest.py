@@ -24,9 +24,12 @@ def look(time, objectives=()):
     return {"time": time, "things": [], "objectives": list(objectives)}
 
 
-def turn(n, time, asked=None, answer=None):
-    answer = answer if answer is not None else {"orders": [], "look": look(time)}
-    return {"turn": n, "asked": asked or {"why": f"turn {n}"}, "answer": answer}
+def call(n, tool, answer):
+    return {"survey": n, "tool": tool, "asked": {}, "answer": answer}
+
+
+def survey(n, time):
+    return call(n, "survey", {"ok": {**look(time), "survey": n}})
 
 
 OBJECTIVES = [{"name": "objective_1", "standing": "completed", "text": "Move"},
@@ -40,7 +43,7 @@ class Finished(unittest.TestCase):
         self.runs = Path(tempfile.mkdtemp())
         self.games = Path(tempfile.mkdtemp())
         self.dir = self.runs / "aa" / "tutorial01" / "modern-20261221-110000"
-        (self.dir / "turns").mkdir(parents=True)
+        (self.dir / "log").mkdir(parents=True)
         run = {"map": "tutorial01", "game": "aa", "hud": "modern", "seed": 1,
                "model": "claude-haiku-5-5", "judge": "claude-opus-5-5", "began": 0,
                "pid": 0}
@@ -48,11 +51,11 @@ class Finished(unittest.TestCase):
         self.ended = {"outcome": "given up: lost", "won": False, "time": 40.0, "over": False,
                       "objectives": OBJECTIVES}
 
-    def played(self, *turns):
-        (self.dir / "turns" / "turns.jsonl").write_text(
-            "".join(json.dumps(t) + "\n" for t in turns))
-        for t in turns:
-            (self.dir / "turns" / f"{t['turn']:03}-screenshot.png").write_bytes(b"png")
+    def played(self, *calls):
+        (self.dir / "log" / "calls.jsonl").write_text(
+            "".join(json.dumps(c) + "\n" for c in calls))
+        for c in calls:
+            (self.dir / "log" / f"{c['survey']:03}-screenshot.png").write_bytes(b"png")
 
     def finish(self, answer=None):
         with mock.patch.object(playtest, "end_match", return_value=dict(self.ended)), \
@@ -60,34 +63,37 @@ class Finished(unittest.TestCase):
             return playtest.finish(self.dir, answer, games=self.games)
 
     def test_findings_keep_their_moment_and_go_into_the_report(self):
-        refused = {"refused": {"error": "bad_request"}, "heard": []}
-        self.played(turn(1, 2.0), turn(2, 10.0), turn(3, 20.0, answer=refused), turn(4, 30.0))
-        report = self.finish({"findings": [{"turn": 4, "finding": "the truck stopped"}]})
+        refused = {"refused": {"error": "bad_request"}}
+        some = {"ok": {"orders": [{"do": "move", "ok": [1]}, {"do": "kill", "refused": {}}]}}
+        self.played(survey(1, 2.0), survey(2, 10.0), call(2, "pause", {"ok": None}),
+                    survey(3, 20.0), call(3, "command", refused), call(3, "command", some),
+                    survey(4, 30.0), call(4, "speed", {"ok": {"speed": 4.0}}))
+        report = self.finish({"findings": [{"survey": 4, "finding": "the truck stopped"}]})
         found, = report["findings"]
-        self.assertEqual([t["turn"] for t in found["turns"]], [2, 3, 4])
-        self.assertEqual((found["time"], found["screenshot"]), (30.0, "turns/004-screenshot.png"))
-        self.assertEqual((report["turns_used"], report["failed_requests"]), (4, 1))
+        self.assertEqual([c["survey"] for c in found["calls"]], [2, 2, 3, 3, 3, 4, 4])
+        self.assertEqual((found["time"], found["screenshot"]), (30.0, "log/004-screenshot.png"))
+        self.assertEqual((report["surveys"], report["failed_requests"]), (4, 2))
         written = (self.dir / "report.md").read_text()
-        self.assertIn("### 1. At turn 4, 30 game seconds\n\nthe truck stopped", written)
+        self.assertIn("### 1. At survey 4, 30 game seconds\n\nthe truck stopped", written)
         self.assertIn("## Objectives: 1/2 completed", written)
         self.assertEqual(json.loads((self.dir / "report.json").read_text()), report)
 
-    def test_the_start_is_the_first_turn_faded_in(self):
-        self.played(turn(1, 0.0), turn(2, 6.0))
-        report = self.finish({"shots": [{"turn": 1, "caption": "the beach"}]})
+    def test_the_start_is_the_first_survey_faded_in(self):
+        self.played(survey(1, 0.0), survey(2, 6.0))
+        report = self.finish({"shots": [{"survey": 1, "caption": "the beach"}]})
         self.assertEqual(report["screenshots"],
-                         [{"file": "turns/002-screenshot.png", "caption": "The start"}])
-        self.assertEqual(report["shots"], [{"turn": 1, "time": 0.0, "caption": "the beach",
-                                            "file": "turns/001-screenshot.png"}])
+                         [{"file": "log/002-screenshot.png", "caption": "The start"}])
+        self.assertEqual(report["shots"], [{"survey": 1, "time": 0.0, "caption": "the beach",
+                                            "file": "log/001-screenshot.png"}])
 
     def test_a_finding_after_the_match_is_over_is_kept(self):
         self.ended.update(outcome="match over", won=True, over=True)
-        self.played(turn(1, 5.0))
-        report = self.finish({"findings": [{"turn": 1, "finding": "no debriefing music"}]})
+        self.played(survey(1, 5.0))
+        report = self.finish({"findings": [{"survey": 1, "finding": "no debriefing music"}]})
         self.assertEqual(len(report["findings"]), 1)
 
     def test_a_run_adds_to_its_maps_history_and_notes(self):
-        self.played(turn(1, 5.0))
+        self.played(survey(1, 5.0))
         self.finish({"notes": ["the Corps HQ is north of the start"]})
         self.ended["outcome"] = "match over"
         self.finish()
@@ -117,11 +123,11 @@ class Finished(unittest.TestCase):
     def test_a_bad_answer_is_refused_before_the_match_ends(self):
         with mock.patch.object(playtest, "end_match") as ending:
             with self.assertRaisesRegex(play.Failed, "findings"):
-                playtest.finish(self.dir, {"findings": [{"finding": "no turn"}]},
+                playtest.finish(self.dir, {"findings": [{"finding": "no survey"}]},
                                 games=self.games)
         ending.assert_not_called()
-        report = self.finish({"findings": [{"turn": "2", "finding": "late"}], "notes": None})
-        self.assertEqual(report["findings"][0]["turn"], 2)
+        report = self.finish({"findings": [{"survey": "2", "finding": "late"}], "notes": None})
+        self.assertEqual(report["findings"][0]["survey"], 2)
 
 
 class Refusing:
@@ -139,12 +145,12 @@ class Refusing:
 class Ending(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        (self.dir / "turns").mkdir()
+        (self.dir / "log").mkdir()
 
     def ended(self, *looks, game=None, gave_up=None):
-        """How a run whose turns saw these ended."""
-        (self.dir / "turns" / "turns.jsonl").write_text("".join(
-            json.dumps(turn(n, 0, answer={"orders": [], "look": seen})) + "\n"
+        """How a run whose surveys saw these ended, None being refused."""
+        (self.dir / "log" / "calls.jsonl").write_text("".join(
+            json.dumps(call(n, "survey", {"ok": seen} if seen else {"refused": {}})) + "\n"
             for n, seen in enumerate(looks, 1)))
         attached = {"return_value": game} if game else {"side_effect": play.Closed("gone")}
         with mock.patch.object(play, "Attached", **attached), \
@@ -158,9 +164,9 @@ class Ending(unittest.TestCase):
         game = Refusing()
         ended = self.ended(look(5.0), None, game=game)
         self.assertIn("couldn't tell", ended["outcome"])
-        self.assertEqual(game.asked, ["record", "screenshot", "save", "quit"])
+        self.assertEqual(game.asked, ["survey", "record", "screenshot", "save", "quit"])
 
-    def test_it_ends_as_the_last_turn_saw_it(self):
+    def test_it_ends_as_the_last_survey_saw_it(self):
         sides = [{"name": "USA", "id": 1, "outcome": "won"},
                  {"name": "Japan", "id": 2, "outcome": "lost"}]
         over = {**look(40.0, OBJECTIVES), "kingdom": 1, "outcome": sides}
@@ -172,6 +178,12 @@ class Ending(unittest.TestCase):
         ended = self.ended(look(5.0), gave_up="lost", game=Refusing())
         self.assertEqual((ended["outcome"], ended["time"]), ("given up: lost", 5.0))
         self.assertEqual(self.ended(game=Refusing())["outcome"], "given up")
+
+    def test_a_match_gone_on_to_its_debriefing_ends_as_that_says(self):
+        left = {"debriefing": {"won": True, "objectives": OBJECTIVES}}
+        ended = self.ended(look(5.0), left)
+        self.assertEqual((ended["won"], ended["over"], ended["time"], ended["objectives"]),
+                         (True, True, 5.0, OBJECTIVES))
 
     def test_a_game_that_ended_before_its_match_did_is_said_to_have(self):
         ended = self.ended(look(5.0), gave_up="no answer")
@@ -228,14 +240,16 @@ class Attached(unittest.TestCase):
 
 
 class Waits(unittest.TestCase):
-    def test_a_wait_until_fails_if_play_stops_for_time(self):
+    def test_waiting_until_plays_on_until_it_holds_or_time_runs_out(self):
         match = object.__new__(play.Match)
-        stopped = [{"why": "time"}]
-        match.ask = lambda tool, **f: {"to": 20.0, "stopped": stopped}
-        with self.assertRaisesRegex(play.Failed, "within 20 game seconds"):
-            match.wait(seconds=20, until="objective objective_11 completed")
-        stopped[0]["why"] = "until"
-        self.assertEqual(match.wait(until="idle 4097"), 20.0)
+        now = [0.0]
+        match.look = lambda: {"time": now[0]}
+        match.wait = lambda seconds: now.__setitem__(0, now[0] + seconds)
+        seen = match.until(lambda seen: seen["time"] >= 3, "3 seconds in")
+        self.assertEqual(seen, {"time": 3.0})
+        with self.assertRaisesRegex(play.Failed, "not over within 20 game seconds"):
+            match.until(lambda seen: False, "over", seconds=20)
+        self.assertEqual(now, [23.0])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@
 //! screenshot is on disk, and the screen a click or a key leads to is up.
 
 mod camera;
+mod command;
 mod gridded;
 mod input;
 mod interface;
@@ -12,12 +13,11 @@ mod look;
 mod mcp;
 mod overhead;
 mod play;
+mod playtest;
 mod remote;
 mod requests;
 mod schematic;
 mod server;
-mod turn;
-mod wake;
 
 #[cfg(test)]
 pub(crate) use input::press;
@@ -25,11 +25,12 @@ pub(crate) use input::release;
 use input::{Over, Refused, hold_over, mouse};
 use interface::shot_taken;
 use look::Said;
-pub(crate) use mcp::{Game, tools};
+pub(crate) use mcp::{Game, Scripts, tools};
+pub(crate) use playtest::Playtester;
 pub(crate) use remote::Remote;
 pub(crate) use server::{serve_http, serve_stdio};
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
 use serde_json::Value;
@@ -119,13 +120,6 @@ pub struct Driver {
     /// Whether a pause was asked for during a scripted scene, which takes
     /// none, so the match is to be paused once it ends.
     pause_due: bool,
-    /// The match being played on until something needs the player.
-    playing: Option<wake::PlayingOn>,
-    /// Whether playing on plays the match itself, paused, rather than
-    /// watching it play in real time.
-    stepping: bool,
-    /// The player's things losing health when play last stopped, by id.
-    losing: HashSet<u32>,
 }
 
 impl Driver {
@@ -144,17 +138,12 @@ impl Driver {
     /// take their time.
     pub(crate) fn busy(&self) -> bool {
         let clocked = self.scene_since.is_some();
-        (self.playing.is_some() && self.stepping)
-            || !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
+        !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
     }
 
     /// Whether what last ran is still at work.
     fn waiting(&self) -> bool {
-        self.shots > 0
-            || self.settling > 0
-            || self.click.is_some()
-            || self.scene_since.is_some()
-            || self.playing.is_some()
+        self.shots > 0 || self.settling > 0 || self.click.is_some() || self.scene_since.is_some()
     }
 }
 
@@ -247,52 +236,7 @@ pub(crate) fn run(world: &mut World) {
         }
         return;
     }
-    if driver.playing.is_some() {
-        play_on(world);
-        return;
-    }
     run_queued(world, false);
-}
-
-/// Looks at the match being played on, replying once something needs the
-/// player, and otherwise plays it on a slice if it's paused, or leaves it
-/// playing in real time.
-fn play_on(world: &mut World) {
-    let mut driver = world.resource_mut::<Driver>();
-    let mut playing = driver.playing.take().expect("playing on");
-    // A match left while it played on has nothing left to look at.
-    let in_match = (world.get_resource::<State<Screen>>())
-        .is_some_and(|s| *s.get() == Screen::Match)
-        && world.contains_resource::<crate::Sim>()
-        && world.contains_resource::<crate::Local>();
-    if !in_match {
-        world.resource_mut::<Driver>().driven = Some(Err(Refused::NotInMatch));
-        return;
-    }
-    let looked = playing.look(world);
-    let paused = world.get_resource::<Orders>().is_some_and(Orders::pausing);
-    world.resource_mut::<Driver>().stepping = paused;
-    let played = match looked {
-        Ok(None) if paused => {
-            let before = world.resource::<crate::Sim>().0.time;
-            let slice = wake::SLICE.min(playing.left(world));
-            match play::play_for(world, slice) {
-                Ok(time) if time > before => Ok(None),
-                Ok(time) => Err(format!("the match stopped moving at {time:.1}").into()),
-                Err(e) => Err(e.into()),
-            }
-        }
-        looked => looked,
-    };
-    let mut driver = world.resource_mut::<Driver>();
-    match played {
-        Ok(None) => driver.playing = Some(playing),
-        Ok(Some(played)) => {
-            driver.losing = std::mem::take(&mut playing.losing);
-            driver.driven = Some(Ok(requests::data(&played)));
-        }
-        Err(e) => driver.driven = Some(Err(e)),
-    }
 }
 
 /// Runs what's queued until something's waited for, or while `loading`

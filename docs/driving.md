@@ -36,26 +36,30 @@ match another machine shares.
 
 ## Asking
 
-Each tool is answered once what it did shows on the screen, together with what the
-screen has said since the call before, such as messages. Orders, such as `move` or `recruit`,
-are given in `turn`, each made of the presses and clicks a player would make, a click on the
-map naming what it lands on rather than where on the screen it is; `turn` gives a list of
-them, plays the match on until something needs the player and looks, in one call: how a
-model plays, as [playtesting](playtesting.md#1-a-turn) says. With `at_most` 0 it gives them
-without playing on.
+Each tool is answered once what it did shows on the screen. None but `advance` waits for the
+match, which plays on in real time between requests unless it's paused.
+
+- `survey` says what the person playing can see, and what the screen has said since the last
+  survey, such as messages.
+- `command` gives orders, such as `move` or `recruit`, each made of the presses and clicks a
+  player would make, a click on the map naming what it lands on rather than where on the
+  screen it is. It answers with which were accepted; a later survey shows what came of them.
+- `pause` and `speed` do what the keys do.
+
+Those four are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
+`http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `press` for getting
+through the menus.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
-requests are cheats, and what comes back, and [the MCP module](../crates/tgclient/src/drive/mcp.rs)
-what a result holds. Requests run in the order they arrive, each once the one before has
-finished, so a client that waits for every answer before its next request always knows where
-the match stands.
+requests are cheats, and what comes back, [the command module](../crates/tgclient/src/drive/command.rs)
+what a command takes, and [the MCP module](../crates/tgclient/src/drive/mcp.rs) what a result
+holds. Requests run in the order they arrive, each once the one before has finished.
 
 ## Finding your way
 
-A turn's `look` says what the person playing can see: the time, what they have, what's selected,
-how the match came out once it's over, and the things they know of, with their ids. Each of the
+A `survey` says the time, what the player has, what's selected, how the match came out once
+it's over, and the things they know of, with their ids. Each of the
 player's own says what orders it can be given, in the words the orders take, as selecting it
-would show, with why any it can't be given now can't. A turn given nothing to do, with
-`at_most` 0, only looks. `ui` lists the buttons on screen, with why any dimmed one is dimmed.
+would show, with why any it can't be given now can't. `ui` lists the buttons on screen, with why any dimmed one is dimmed.
 
 To work out what a campaign mission waits for before playing it, print its triggers from the
 map file with `tgck`, which the workspace builds alongside the game, taking the map out of the
@@ -69,10 +73,10 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 ## Playing it out
 
 - **Time**: `advance` plays game time at once, however long, so a script needn't wait for it,
-  and says the game time it got to. `play_on` plays it on until something needs the player.
+  and says the game time it got to. Played in real time instead, `speed` makes waits shorter.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
   after one and before the next. Pause it first, and the match moves only when `advance` plays
-  it on. A scripted scene can't be paused: the pause comes once it ends.
+  it on or the pause ends. Orders can be given while it's paused. A scripted scene can't be paused: the pause comes once it ends.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.
@@ -80,7 +84,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   They get to a situation quickly but skip whatever a mission's triggers would have done
   on the way there, so use them to test a game rule, not a mission's flow.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open. With
-  `--mcp-turns`, each turn also saves plans of the whole map and of what's around the camera,
+  `--mcp-log`, each survey also saves plans of the whole map and of what's around the camera,
   north up under a grid in the metres orders take.
 
 ## Playing a map from a script

@@ -4,16 +4,15 @@ arguments, until its mission ends.
 
     with Match("tutorial01") as match:
         match.move([4097], [140, 96])
-        match.turn(orders=[{"things": [4097], "do": "select"}], at_most=30)
+        match.wait(30)
+        match.look()["things"]
 
 The game folder comes from data, else AA_INSTALL (or K2_INSTALL for K2).
 The tools offer only what a player has, so a run proves a map can be
-played fairly. The orders, and playing on until something needs the
-player, are the game's own; this only starts the match, ends it and says
-how. With dev, the game also takes its cheats, for setting a scenario up,
-such as create. The match stays paused between requests, and plays on only
-while one plays it on, unless realtime has it play on in real time
-throughout. A match that ends with the player not winning leaves a
+played fairly. The orders are the game's own; this only starts the match,
+waits, ends it and says how. With dev, the game also takes its cheats, for setting a scenario up,
+such as create. The match stays paused, and plays on only while `wait` or
+`until` plays it on, unless realtime has it play in real time throughout. A match that ends with the player not winning leaves a
 screenshot, a save and the game's log, which stderr names.
 """
 
@@ -36,8 +35,10 @@ ROOT = Path(__file__).resolve().parent.parent
 ANSWER_WAIT = 600
 # The MCP protocol version asked for.
 PROTOCOL = "2025-06-18"
-# Game seconds `wait` allows for what it waits on unless told otherwise.
+# Game seconds `until` allows for what it waits on unless told otherwise.
 WAIT_LIMIT = 60
+# Game seconds it plays between looks.
+SLICE = 0.5
 # Game seconds something of the player's that's moving stays in one place
 # before it's taken as stuck, without the cheat that says what's stuck:
 # long, since look can't tell a regiment held up from one standing to fight.
@@ -74,13 +75,11 @@ class Ended(Exception):
 
 
 class Mcp:
-    """The game's MCP, on the stdin and stdout of the game it started,
-    keeping what the screen says as it says it."""
+    """The game's MCP, on the stdin and stdout of the game it started."""
 
     def __init__(self, game):
         self.game = game
         self.lines = queue.Queue()
-        self.heard = []
         self.asked = 0
         threading.Thread(target=self._read, daemon=True).start()
         self._call("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
@@ -91,9 +90,7 @@ class Mcp:
     def call(self, tool, arguments):
         """Calls a tool, answering with its result as the game sent it."""
         what = json.dumps({"request": tool, **arguments})
-        result = self._call("tools/call", {"name": tool, "arguments": arguments}, what)
-        self.heard.extend((result.get("structuredContent") or {}).get("heard", []))
-        return result
+        return self._call("tools/call", {"name": tool, "arguments": arguments}, what)
 
     def ask(self, request, **fields):
         """Calls the tool a request names and returns what its reply holds,
@@ -105,7 +102,7 @@ class Mcp:
         if result.get("isError"):
             said = " ".join(c.get("text", "") for c in result.get("content", []))
             raise Failed(f"{request}: {said}")
-        return got if request == "turn" else got.get("ok")
+        return got.get("ok")
 
     def _read(self):
         for line in self.game.stdout:
@@ -147,7 +144,6 @@ class Attached(Mcp):
         # Straight to this machine, whatever proxy the environment names.
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.session = None
-        self.heard = []
         self.asked = 0
         self._call("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
                                   "clientInfo": {"name": "play.py", "version": "1"}},
@@ -230,7 +226,7 @@ def build(game="aa", features=()):
 
 class Match:
     """A map being played, and the game's tools, as methods taking their
-    arguments by name, such as match.turn(orders=[...]). A thing is named
+    arguments by name, such as match.command(orders=[...]). A thing is named
     by id, such as 4097, or by template, for the player's first of it; a
     place is [x, y] in metres. Given neither a map nor a save, it starts at
     the first menu, for pressing through to a match.
@@ -254,6 +250,8 @@ class Match:
             raise Failed("takes a map or a save to load, not both")
         self.realtime, self.limit, self.poll, self.dev = realtime, limit, poll, dev
         self.ended = None
+        # What's been said since the last look.
+        self.heard = []
         # Where each of the player's things that's moving stands, and since
         # when, by id, for telling it's stuck from look alone.
         self.stood = {}
@@ -299,7 +297,7 @@ class Match:
         menus to one, and pauses it unless it plays in real time."""
         until_in_match(self.mcp, self.game)
         if not self.realtime:
-            self.mcp.ask("pause", paused=True)
+            self.mcp.ask("pause", state=True)
 
     def leave(self):
         """Leaves the game running for another client to play, which only a
@@ -331,17 +329,17 @@ class Match:
             self.check()
 
     def look(self):
-        """What the player can see, as a turn's `look` says it, with what's
-        been said since the last look."""
+        """What a survey says the player can see, with what's been said
+        since the last look."""
         seen = self._seen()
-        seen["heard"], self.mcp.heard = self.mcp.heard, []
+        seen["heard"], self.heard = self.heard, []
         return seen
 
     def _seen(self):
-        """What a turn that only looks sees, keeping what's been said for the
-        next look."""
-        seen = self.mcp.ask("turn", at_most=0)["look"]
-        for thing in seen["things"]:
+        """What a survey sees, keeping what's been said for the next look."""
+        seen = self.mcp.ask("survey")
+        self.heard.extend(seen["heard"])
+        for thing in seen.get("things", []):
             thing["mine"] = thing["section"] == "mine"
             thing["x"], thing["y"] = thing["at"]
         return seen
@@ -349,15 +347,14 @@ class Match:
     # Orders and requests the scripts give by position.
 
     def give(self, things, do, **fields):
-        """Gives one order, as a turn does, without playing on, answering
-        with what it found, such as the ids selected, or failing on its
-        refusal."""
+        """Gives one order, answering with what it found, such as the ids
+        selected, or failing on its refusal."""
         order = {"things": list(things), "do": do,
                  **{k: v for k, v in fields.items() if v is not None}}
-        return self._did(self.ask("turn", orders=[order], at_most=0)["orders"][0])
+        return self._did(self.ask("command", orders=[order])["orders"][0])
 
     def _did(self, part):
-        """What a part of a turn found, or fails on its refusal."""
+        """What a part of a command found, or fails on its refusal."""
         if "refused" in part:
             raise Failed(refusal(part["refused"]), part["refused"])
         return part.get("ok")
@@ -385,8 +382,8 @@ class Match:
         return self.mcp.ask("screenshot", file=str(file))
 
     def skip_scene(self):
-        """Hurries on the scripted scene playing, as a turn does."""
-        self._did(self.ask("turn", skip_scene=True, at_most=0)["skip_scene"])
+        """Hurries on the scripted scene playing."""
+        self._did(self.ask("command", skip_scene=True)["skip_scene"])
 
     def create(self, template, at=None, kingdom=None):
         fields = {"at": list(at) if at is not None else None, "kingdom": kingdom}
@@ -399,19 +396,21 @@ class Match:
         the match so far there as a film for tgserver."""
         return self.mcp.ask("record", **({"file": str(file)} if file else {}))
 
-    def wait(self, seconds=None, until=None):
-        """Plays on for seconds of game time, or until what's named comes
-        about, as play_on reads it, within seconds (WAIT_LIMIT if not
-        given), failing if it doesn't. Answers with the game time."""
-        if seconds is None and until is None:
-            raise Failed("wait takes seconds, until or both")
-        if until is None:
-            return self.ask("advance", seconds=float(seconds))["time"]
-        limit = WAIT_LIMIT if seconds is None else float(seconds)
-        played = self.ask("play_on", at_most=limit, until=until)
-        if not any(s["why"] in ("until", "over") for s in played["stopped"]):
-            raise Failed(f"not {until} within {limit:g} game seconds")
-        return played["to"]
+    def wait(self, seconds):
+        """Plays on for seconds of game time, answering with the game time."""
+        return self.ask("advance", seconds=float(seconds))["time"]
+
+    def until(self, met, what, seconds=WAIT_LIMIT):
+        """Plays on until `met` holds of a look, answering with that look,
+        or fails, saying `what` was waited for, once seconds have gone."""
+        seen = self.look()
+        limit = seen["time"] + seconds
+        while not met(seen):
+            if seen["time"] >= limit:
+                raise Failed(f"not {what} within {seconds:g} game seconds")
+            self.wait(SLICE)
+            seen = self.look()
+        return seen
 
     def check(self):
         """Raises Ended once the mission is over, its time is up or a unit
@@ -425,7 +424,7 @@ class Match:
             if e.kind == "not_in_match":
                 return
             raise
-        at = seen["time"]
+        at = seen.get("time")
         if came := came_out(seen):
             self._end(*came, at, over=True)
         if self.limit and at >= self.limit:
@@ -518,6 +517,9 @@ class Match:
 def came_out(seen):
     """How the match came out, as a look says it, and whether the player
     won; None unless it's over."""
+    if "debriefing" in seen:
+        won = seen["debriefing"]["won"]
+        return f"match over: {'won' if won else 'not won'}, by its debriefing", won
     sides = seen.get("outcome")
     if not sides:
         return None

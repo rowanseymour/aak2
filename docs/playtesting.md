@@ -17,26 +17,32 @@ through the tutorials, and break within minutes of a battle:
 - A click on the ground is only right while the battle stands as it did.
 
 So they go. Instead, something decides each step from how the match stands: a model, or a
-script that looks before it acts. Both play a turn at a time through the game's `turn` tool.
+script that looks before it acts. Both play through the same few tools of the game's.
 
-## 1. A turn
+## 1. Playing
 
-A person playing looks, gives a few orders, and watches until something needs them. The game's
-`turn` tool is that loop in one call: it takes a list of orders, plays the match on until
-something needs the player, and replies with what they'd now see. So a map takes a call per
-decision rather than a call per click, and waiting, which is most of a match, happens in the
-game rather than in calls.
+A person playing looks, gives a few orders, and watches what comes of them. The game's tools
+for a playtester are the parts of that, and the playtester makes the loop of them:
+
+1. `pause` the match.
+2. `survey` it: what the screen shows, and what it has said since the last survey.
+3. Think, and give a `command`: a list of orders, with whatever else is to be done.
+4. Play it on, with `pause` again, and wait a while, outside the game.
 
 ```
-turn(orders=[...], special=..., open=..., until=..., at_most=60, why="...")
-  → each order's result, why play stopped, what was said, what changed
+pause(state=true|false)
+survey() → what the screen shows, what was said
+command(orders=[...], special=..., open=..., why="...") → which orders were accepted
+speed(speed=4) → the speed it plays at
 ```
 
-A turn with no orders is a wait, and one that plays no time only gives orders.
+No call holds the match or waits for it, so nothing stops play for the playtester: an attack
+that comes during a wait is seen at the next survey, as a player looking elsewhere would
+miss it. Shorter waits see more. `speed` makes a long one, such as a march, take less real time.
 
-A turn is given in what's to be done, never in what's pressed: buttons, clicks and keys are the
+A command is given in what's to be done, never in what's pressed: buttons, clicks and keys are the
 game's business, and its orders press them. Orders go to the player's things, in the words
-each thing's `orders` in [`look`](#look) list; beside them, a turn can call in a special
+each thing's `orders` in a [survey](#a-survey) list; beside them, a command can call in a special
 operation, open a panel, point the camera, skip a scene and ask what an order would cost. For
 example:
 
@@ -48,28 +54,28 @@ example:
  "open": "messages"}
 ```
 
-A panel left open is closed at the start of the next turn, so the map always takes the turn's
+A panel left open is closed at the start of the next command, so the map always takes its
 clicks.
 
 ### Orders
 
 Each order makes the presses a person would make, each an ordinary request of the game's
-[driving interface](#the-driving-interface) through the same queue, and reads only what `look`
-gives, never the sim. So an order can't do anything a player couldn't, and meets the same
+[driving interface](#the-driving-interface) through the same queue, and reads only what a
+survey gives, never the sim. So an order can't do anything a player couldn't, and meets the same
 refusals. Some look between their steps, such as for the panel a press opens.
 
-| Asked | Presses | Its result, once |
-|---|---|---|
-| `do: select` | a left click on the first thing, a shift-click on the rest | they're selected |
-| `do: move`, `at` | select them, a right click on the target | the order shows on them |
-| `do` an action, such as `kill` or `unpack`, `at` if it takes one | select them, press `action.<action>`, a left click on the target if it takes one | the order shows on them: they move, or without a target, they stop, start or go, or the action buttons change |
-| `do: recruit`, `what`, `at` if it's delivered | select the building, press `action.recruit` (or `action.recruit-location`), press its entry for `what`, a place if it's delivered | it's paid for |
-| `do: build`, `what`, `at` | select the builder, press `action.construct`, press `action.construct.<template>`, a left click on the site | the site is laid, with its id, or the builder sets out to lay it |
-| `do: research`, `what` | select the building, press `action.research`, press `action.research.<technology>` | it's begun |
-| `do: formation`, `what` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` | they're in it |
-| `special`: `op`, `at` | press `special_op.<op>`, a left click on the target | it's given |
-| `open` | press `panel.<panel>` | it's open |
-| `explain`: orders or special operations | select what an order's for and open its menu, hover over its button | with its tooltip, such as what it costs |
+| Asked | Presses |
+|---|---|
+| `do: select` | a left click on the first thing, a shift-click on the rest |
+| `do: move`, `at` | select them, a right click on the target |
+| `do` an action, such as `kill` or `unpack`, `at` if it takes one | select them, press `action.<action>`, a left click on the target if it takes one |
+| `do: recruit`, `what`, `at` if it's delivered | select the building, press `action.recruit` (or `action.recruit-location`), press its entry for `what`, a place if it's delivered |
+| `do: build`, `what`, `at` | select the builder, press `action.construct`, press `action.construct.<template>`, a left click on the site |
+| `do: research`, `what` | select the building, press `action.research`, press `action.research.<technology>` |
+| `do: formation`, `what` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` |
+| `special`: `op`, `at` | press `special_op.<op>`, a left click on the target |
+| `open` | press `panel.<panel>` |
+| `explain`: orders or special operations | select what an order's for and open its menu, hover over its button, answering with its tooltip, such as what it costs |
 
 A target is a thing, a place, or a place beside a thing, since models place things by what's
 there far better than by coordinates. A click names the thing or ground it lands on rather
@@ -80,53 +86,39 @@ Orders run in turn and don't hang on each other: a refused one doesn't stop the 
 result is ok, with what it found, such as the ids it selected, or refused at the first press
 that couldn't be made, with its kind and why, such as a button that isn't there or is dimmed.
 That press is part of the test, so an order never falls back to a verb that skips the
-interface. An order never waits for what takes a while to come about: a buy that's short of
-money is refused at once, saying by how much, and a recruit is done once it's paid for. A later
-reply says when it's out, with its id.
+interface. An order is accepted once its last press or click is taken, and none plays the match
+on to see what comes of it, so orders can be given while it's paused. A buy that's short of money
+is refused, saying by how much. The next surveys show the rest: things setting off, a site laid,
+or a recruit out, with its id.
 
-Orders are only given in a turn. Of the requests they're made of, those scripts need too, such
-as `press` for getting through the menus, are tools of their own.
+Of the requests orders are made of, those scripts need too, such as `press` for getting through
+the menus, are tools of their own, which a playtester isn't offered.
 
-### Playing on
+### What comes back
 
-After the orders, the match plays on until one of these, checked in the game as it plays:
-
-- Without `until`, what a player would turn to: an objective that comes or changes, a message
-  or subtitle, one of the player's things attacked or lost, something moving as play began
-  stopped, something made coming out, or an enemy's thing first in sight.
-- With `until`, only what it names, such as an objective's standing, a thing idle, money
-  reaching an amount or a time.
-- `at_most` game seconds gone, or the match over.
-
-What it watches it learns from what `look` shows, never from what the fog hides. The reply says
-what stopped it, such as `attacked 13402`. Playing on is the driving interface's `play_on`,
-which looks between slices of game time: paused, it plays each slice itself; in real time, it
-watches the match play.
-
-### The reply
-
-The reply is JSON: each order's result, and of the rest asked, why play stopped, what the
-screen has said, and the whole of the next [`look`](#look), so a turn never needs a look of its
-own and each reply stands on its own. For example, cut down:
+Replies are JSON, each standing on its own. For example, cut down, a command's and then a
+survey's:
 
 ```json
 {"orders": [{"do": "move", "ok": [13399]},
-            {"do": "recruit", "refused": {"error": "dimmed", "why": "Need 150"}}],
- "played": {"from": 10.3, "to": 28.1, "stopped": [{"why": "attacked", "thing": 13402}]},
- "look": {"time": 28.1, "paused": true,
-          "things": [{"section": "mine", "template": "usa_rifle", "id": 13402,
-                      "at": [44, 152], "units": 5, "health": 0.62, "moving": false}]},
+            {"do": "recruit", "refused": {"error": "dimmed", "why": "Need 150"}}]}
+```
+
+```json
+{"time": 28.1, "paused": true, "speed": 1.0,
+ "things": [{"section": "mine", "template": "usa_rifle", "id": 13402,
+             "at": [44, 152], "units": 5, "health": 0.62, "moving": false}],
  "heard": [{"event": "objective", "at": 22.5, "name": "take_bunker", "standing": "active"}]}
 ```
 
-- With `--mcp-turns`, a turn adds `pictures`: the files a screenshot, and plans of the whole
-  map (`minimap`) and of what's around the camera (`overhead`), were saved to after the turn,
+- With `--mcp-log`, a survey adds `pictures`: the files a screenshot, and plans of the whole
+  map (`minimap`) and of what's around the camera (`overhead`), were saved to with it,
   in the folder it names, for the model to read or leave. The plans are north up under a grid
-  in the metres orders take, in flat colours, showing only what `look` lists, with their
+  in the metres orders take, in flat colours, showing only what the survey lists, with their
   colour keys and the ids they drew beside the files. They're for finding the way and seeing
   what's there; ids and places to give orders still come from the things listed.
 - What the map places has the same id in every run, and what's made in play is known by the id
-  a reply gives it, in the message that it's out or among the player's things.
+  a survey gives it, in the message that it's out or among the player's things.
 
 ### Who talks to it
 
@@ -162,10 +154,10 @@ orders work the same under either. [`tools/same_names.py`](../tools/same_names.p
 plays the same screens under both and checks `ui` lists the same names, apart from the buttons
 only one HUD has, each with why.
 
-### `look`
+### A survey
 
 `objects` lists everything on the map, fog or not, and it's a cheat. A playtester should know
-only what a player would, which each turn's `look` says. For example, trimmed:
+only what a player would, which a `survey` says. For example, trimmed:
 
 ```json
 {"time": 10.3, "paused": true, "kingdom": 13383,
@@ -186,10 +178,14 @@ only what a player would, which each turn's `look` says. For example, trimmed:
   by what the orders take, such as `recruit` and its templates, with why any it can't be
   given now can't. An organization also says its formation.
 - **special**: the side's special operations it can call in now, and why the rest can't be.
-- **panels**: what a turn can `open`.
+- **panels**: what a command can `open`.
 - **outcome**: how the match came out for each side, once it's over.
 
-`look` isn't a cheat, since it only says what the screen already shows.
+- **heard**: what the screen has said since the last survey: the message log's lines, each with
+  the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
+  panel, and objectives as they come and change.
+
+A survey isn't a cheat, since it only says what the screen already shows.
 
 ### The driving interface
 
@@ -197,31 +193,28 @@ A script of commands only says text, which a driver has to scrape, telling one r
 another by its wording, and can only ask what's changed. So the game serves an interface of its
 own:
 
-- **Transport**: MCP on the game's stdin and stdout, or over HTTP on a port (`--mcp`), `turn` and
-  the requests scripts make, in a match no other machine shares. Each request waits for the
+- **Transport**: MCP on the game's stdin and stdout, or over HTTP on a port (`--mcp`), in a
+  match no other machine shares. Over HTTP, the playtester's tools are also served alone, at a
+  path of their own. Each request waits for the
   screen to settle before it's answered. `--mcp-tools` lists the tools without starting the
   game, for a client to read.
 - **What it offers**: only what a player has. Pressing buttons and clicking the map, what the
-  screen shows, and pausing and playing on until real-time play drops them, with how the match
-  came out once it's over. Nothing skips the interface or sees through the fog, so a playtester
+  screen shows, pausing and setting the speed, with how the match came out once it's over. Nothing skips the interface or sees through the fog, so a playtester
   can't cheat by mistake.
 - **Cheats**: with `--dev`, it also takes requests for building a scenario, such as raising
   things anywhere for any side, listing what the fog hides and saying what's stuck, for working
   on a feature or a bug. Without it, each is refused as a cheat, so a playtest that proves a map
   can be finished fairly runs without `--dev`.
-- **Replies are data**: `look` is an object, and a refusal has a kind and the reason, such as
+- **Replies are data**: a survey is an object, and a refusal has a kind and the reason, such as
   `{"error": "dimmed", "why": "…"}` or `{"error": "out_of_sight", "thing": 13392}`, so neither
   a script nor the model reads wording to tell failures apart.
-- **What was heard**: each reply carries in `heard` what the screen has said since the call
-  before: the message log's lines, each with the id of what it's about, which clicking it in
-  the log goes to, subtitles shown only in their panel, and objectives as they come and change.
 
 [Driving the game](driving.md) says how to use it.
 
 ## 3. The model
 
 ```
-turn → reply → model → turn → …
+pause → survey → model → command → play on → wait → pause → …
 ```
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,
@@ -232,11 +225,11 @@ turn → reply → model → turn → …
   that port, plays the map through the game's tools; and `finish` ends the match and writes
   the report, and the session judges what it leaves. So the playtester can be a cheaper model
   than the judge, to see how well each plays a map from its notes. The game knows nothing of
-  runs: it only keeps each turn where `--mcp-turns` says, and its frame times where `--perf`
+  runs: it only keeps the calls made where `--mcp-log` says, and its frame times where `--perf`
   does. A run's model, findings, notes and report are the script's and the skill's.
-- **Tools**: the playtester is allowed only the game's `turn`, since each tool costs schema to
-  read and is one more to choose among. Orders are kinds of order in `turn`, not tools of
-  their own. Each turn takes one `why`, for the run's log, and each order may take its own.
+- **Tools**: the playtester is served only the four tools it plays with, since each tool costs
+  schema to read and is one more to choose among. Orders are kinds of order in `command`, not tools of
+  their own. Each command takes one `why`, for the run's log, and each order may take its own.
   Pure runs offer no cheats.
 - **Notes**: besides the briefing and the screen, the model is given notes, so it plays well
   enough to reach the parts of a map worth testing. What the templates on the map are called,
@@ -246,20 +239,19 @@ turn → reply → model → turn → …
   and how to take a city. A map's own, in a folder of its own such as
   `tools/playtest/aa/tutorial01/`, are what earlier runs of it noted, which `finish` adds
   from the playtester's answer.
-- **Time**: to start with, the match is paused while the model thinks, and each turn plays it
-  on until something needs the model. Pausing is a crutch, and the aim
-  is to drop it and play in real time, as a person does.
+- **Time**: the match plays in real time, and the model pauses it to think. Pausing is a crutch,
+  and the aim is to drop it, as a person does without.
 - **Context**: each reply is whole rather than what's changed, so none depends on one the
   session has compacted away. Cutting what it costs can come later.
-- **Limits**: the playtester gives up after so many turns or so much game time, as its
+- **Limits**: the playtester gives up after so many surveys or so much game time, as its
   instructions say, so a model that's lost can't spend without end.
 - **Interface**: a run plays under ours or the original, and a map is played under both.
 
 A run *passes* if the match ends with the player winning. Either way, it reports *findings*:
 what a playtester would tell you, such as a press refused for no reason it could see, an order
 not followed, or a mission waiting on something it never said. The model keeps these as it
-plays, each by its turn, and gives them in its answer once the match is over; `finish` puts
-each in the run's report with the turns of its moment and that turn's screenshot, for a person
+plays, each by its survey, and gives them in its answer once the match is over; `finish` puts
+each in the run's report with the calls of its moment and that survey's screenshot, for a person
 to sort. They don't fail the run.
 
 ### Running one
@@ -270,7 +262,7 @@ no one watching:
 
 ```sh
 claude -p "/playtest tutorial01" --model opus \
-  --allowedTools mcp__game__turn Agent Read Write Edit "Bash(python3 tools/spec.py:*)" \
+  --allowedTools mcp__game Agent "Bash(sleep:*)" Read Write Edit "Bash(python3 tools/spec.py:*)" \
   "Bash(python3 tools/playtest/playtest.py:*)" --max-budget-usd 10
 ```
 
@@ -286,12 +278,12 @@ it. The run's folder has:
 - `summary.md`: the judge's verdict on the objectives, the findings and how the playtester
   played.
 - `perf.jsonl`: how long each frame and tick took, which the game's `--perf` keeps.
-- `turns/`: each turn as the game's `--mcp-turns` keeps it, which
-  [its MCP module](../crates/tgclient/src/drive/mcp.rs) describes.
+- `log/`: the playtester's calls and each survey's pictures, as the game's `--mcp-log` keeps
+  them, which [its playtest module](../crates/tgclient/src/drive/playtest.rs) describes.
 - `run.json`, how `start` started it, and `answer.json`, the playtester's answer, which
   `finish` reads.
 - Screenshots: the end's, and the debriefing a match that's over goes on to, which shows how
-  its objectives came out. The report shows the turns' screenshots of the start, once it's
+  its objectives came out. The report shows the surveys' screenshots of the start, once it's
   faded in, of each finding and of whatever the model picked.
 - `match.film`, the match as a film that `tgserver` can show.
 - `game.log`, and for a run that didn't pass, a save.
@@ -302,8 +294,8 @@ it. The run's folder has:
 
 - **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
   interfaces.
-- **Play in real time**, without pausing: the model leaves orders running and turns it can
-  come back to, and takes the ones that can't wait quickly.
+- **Play without pausing**: the model leaves orders running that it can come back to, and
+  deals quickly with what can't wait.
 - **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
   where finer control of the context and cost pays for it.
 - **K2**, once its own screens (designing companies, building) have names. Most of this comes

@@ -25,7 +25,7 @@ use super::Refused;
 use crate::{Orders, Screen};
 
 use super::interface::{self, Click, Lands};
-use super::{Driver, SETTLE_FRAMES, look, overhead, play, wake};
+use super::{Driver, SETTLE_FRAMES, look, overhead, play};
 
 /// A request, by what it's named in its `request`.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -75,7 +75,8 @@ pub(super) enum Request {
         #[serde(default)]
         pitch: Option<f32>,
     },
-    /// What the screen shows.
+    /// What the screen shows of the match, or once it's been left, of its
+    /// debriefing.
     Look {
         /// Leaves out what each of the player's things can be ordered to
         /// do, for an order only checking how things stand.
@@ -84,29 +85,15 @@ pub(super) enum Request {
     },
     /// The buttons on screen.
     Ui {},
-    /// Pauses the match, or plays it on. A pause asked for during a scripted
-    /// scene comes once it ends.
-    Pause { paused: bool },
+    /// Pauses the match with `state` true, or plays it on in real time with
+    /// false. A pause asked for during a scripted scene comes once it ends.
+    Pause { state: bool },
+    /// Sets how many times as fast as normal the match plays, as the speed
+    /// keys do, answering with the [`Speed`] it plays at: the nearest the
+    /// keys step to.
+    Speed { speed: f32 },
     /// Plays the match on at once, for game seconds.
     Advance { seconds: f32 },
-    /// Plays the match on, a slice of game time at a time, until something
-    /// needs the player, answering with a [`wake::PlayedOn`] saying why it
-    /// stopped: what the player would turn to, such as something said, one
-    /// of their things attacked, lost, come out or stopped, or an enemy's
-    /// coming into sight; or, given `until`, only what it names. It stops
-    /// once the match is over or `at_most` game seconds are gone in any
-    /// case. Paused, the match plays on only while this waits; in real
-    /// time, it watches it play.
-    PlayOn {
-        #[serde(default = "a_minute")]
-        at_most: f32,
-        /// What to wait for instead: `objective NAME
-        /// active|completed|failed`, `gone THING`, `exists THING`, `idle
-        /// THING`, `time SECONDS`, `money AMOUNT` or `end`, a thing by its
-        /// id or one of the player's by its template.
-        #[serde(default)]
-        until: Option<String>,
-    },
     /// How far the match has played and its hash, as a
     /// [`play::Recorded`]; given a file, also keeps the match so far there
     /// as a film.
@@ -268,6 +255,11 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
     }
     let playing =
         (world.get_resource::<State<Screen>>()).is_some_and(|s| *s.get() == Screen::Match);
+    if matches!(request, Request::Look { .. })
+        && let Some(debriefing) = look::Debriefing::of(world)
+    {
+        return Ok(data(&debriefing));
+    }
     if request.in_match() && !playing {
         return Err(Refused::NotInMatch);
     }
@@ -325,18 +317,14 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
         Request::Camera { at, zoom, pitch } => super::camera::aim(world, at, zoom, pitch)?,
         Request::Look { brief } => return Ok(data(&look::Look::of(world, !brief)?)),
         Request::Ui {} => return Ok(data(&interface::ui(world))),
-        Request::Pause { paused } => interface::game_pause(world, paused)?,
+        Request::Pause { state } => interface::game_pause(world, state)?,
+        Request::Speed { speed } => {
+            let speed = interface::game_speed(world, speed)?;
+            return Ok(data(&Speed { speed }));
+        }
         Request::Advance { seconds } => {
             let time = play::play_for(world, seconds)?;
             return Ok(data(&Played { time }));
-        }
-        Request::PlayOn { at_most, until } => {
-            let awaited = until.as_deref().map(wake::Awaited::parse).transpose()?;
-            let losing = std::mem::take(&mut world.resource_mut::<Driver>().losing);
-            let playing = wake::PlayingOn::begin(world, at_most, awaited, losing)?;
-            world.resource_mut::<Driver>().playing = Some(playing);
-            // Its answer comes once play stops.
-            return Ok(Value::Null);
         }
         Request::Record { file } => {
             return Ok(data(&play::recorded(world, file.as_deref())?));
@@ -403,6 +391,12 @@ fn minimap(world: &mut World, file: &str, style: overhead::Style) -> Result<Mini
     })
 }
 
+/// How many times as fast as normal the match plays.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct Speed {
+    speed: f32,
+}
+
 /// How far `advance` has played the match, in game seconds.
 #[derive(serde::Serialize, schemars::JsonSchema)]
 struct Played {
@@ -412,28 +406,23 @@ struct Played {
 /// A JSON schema of what a request, by name, answers with when it's
 /// done, which is `null` unless it says.
 pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
-    use super::server::schema;
+    use super::server::answered;
     match request {
-        "ui" => schema::<interface::Ui>(),
-        "advance" => schema::<Played>(),
-        "minimap" => schema::<Minimap>(),
-        "overhead" => schema::<overhead::Taking>(),
-        "play_on" => schema::<wake::PlayedOn>(),
-        "record" => schema::<play::Recorded>(),
-        "create" => schema::<play::Raised>(),
-        "objects" => schema::<Vec<play::Object>>(),
-        "stuck" => schema::<Vec<crate::watch::Stuck>>(),
-        _ => schema::<()>(),
+        "ui" => answered::<interface::Ui>(),
+        "advance" => answered::<Played>(),
+        "minimap" => answered::<Minimap>(),
+        "overhead" => answered::<overhead::Taking>(),
+        "speed" => answered::<Speed>(),
+        "record" => answered::<play::Recorded>(),
+        "create" => answered::<play::Raised>(),
+        "objects" => answered::<Vec<play::Object>>(),
+        "stuck" => answered::<Vec<crate::watch::Stuck>>(),
+        _ => answered::<()>(),
     }
 }
 
 fn overhead_across() -> f32 {
     overhead::ACROSS
-}
-
-/// Game seconds playing on takes unless told otherwise.
-pub(super) fn a_minute() -> f32 {
-    60.0
 }
 
 /// What an answer holds, as JSON.
