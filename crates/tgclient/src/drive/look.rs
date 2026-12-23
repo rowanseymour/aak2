@@ -151,8 +151,6 @@ pub(crate) struct Look {
     /// The special operations the side can call in now, as a command's
     /// `special` takes them, and why any it can't can't.
     pub(crate) special: Offered,
-    /// The panels a command can `open`, such as `messages`.
-    pub(crate) panels: Vec<String>,
     /// What the tooltip of what's under the pointer says: an action grid
     /// button's, or any other part's.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -260,7 +258,6 @@ impl Look {
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
             selected,
             special: Offered::of(crate::special_ops::readiness(world)),
-            panels: panels(&buttons),
             buttons,
             tip,
             aiming,
@@ -299,18 +296,6 @@ fn ordered(world: &mut World, mut things: Vec<Thing>, orders: bool) -> Vec<Thing
         }
     }
     things
-}
-
-/// The panels the buttons open, in order of their names, so that two
-/// looks compare.
-fn panels(buttons: &[UiButton]) -> Vec<String> {
-    let mut panels: Vec<String> = (buttons.iter())
-        .filter_map(|b| b.id.strip_prefix("panel."))
-        .filter(|p| *p != "close")
-        .map(String::from)
-        .collect();
-    panels.sort();
-    panels
 }
 
 /// The objectives the side played holds, in the order they show, each with

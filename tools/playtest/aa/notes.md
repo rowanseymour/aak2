@@ -10,8 +10,7 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
   Among them are `marker`s, what the minimap marks with nothing on the map to click, such as
   where an objective wants you: give one's id as a place to go.
 - What the screen says (messages, subtitles, objectives) comes in `heard`. Tutorials and
-  missions say what they want there, and often wait for you to do what they name, such as
-  open the message log (`open` `messages`).
+  missions say what they want there, and often wait for you to do what they name.
 - Each of yours says how it stands, such as what it's `doing` and the `hq` it's attached to.
   A share, such as `morale`, is from 0 to 1, and what doesn't apply is left out: a regiment is in
   supply unless it says `out_of_supply`.

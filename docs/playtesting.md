@@ -24,16 +24,16 @@ script that looks before it acts. Both play through the same few tools of the ga
 A person playing looks, gives a few orders, and watches what comes of them. The game's tools
 for a playtester are the parts of that, and the playtester makes the loop of them:
 
-1. `pause` the match.
-2. `survey` it: what the screen shows, and what it has said since the last survey.
-3. Think, and give a `command`: a list of orders, with whatever else is to be done. It plays the
+1. `survey` the match, pausing it: what the screen shows, and what it has said since the last
+   survey.
+2. Think, and give a `command`: a list of orders, with whatever else is to be done. It plays the
    match on before pressing anything.
-4. Wait a while, outside the game.
+3. Wait a while, outside the game.
 
 ```
-pause(state=true|false)
-survey() → what the screen shows, what was said
-command(orders=[...], special=..., open=..., why="...") → which orders were accepted, the match playing
+survey(pause=true) → what the screen shows, what was said, the match paused
+command(orders=[...], special=..., why="...") → which orders were accepted, the match playing
+press(button="panel.messages") → pressed, or why it can't be
 speed(speed=4) → the speed it plays at
 ```
 
@@ -48,19 +48,18 @@ miss it. Shorter waits see more. `speed` makes a long one, such as a march, take
 A command is given in what's to be done, never in what's pressed: buttons, clicks and keys are the
 game's business, and its orders press them. Orders go to the player's things, in the words
 each thing's `orders` in a [survey](#a-survey) list; beside them, a command can call in a special
-operation, open a panel, point the camera, skip a scene and ask what an order would cost. For
+operation, point the camera, skip a scene and ask what an order would cost. For
 example:
 
 ```json
 {"orders": [{"things": [3868, 5717], "do": "move", "at": [150, 128]},
             {"things": [1220], "do": "recruit", "what": "rus-truck-ammo"},
             {"things": [3868], "do": "formation", "what": "regiment-column"}],
- "special": {"op": "rus-supply-drop-tutorial", "at": 2146},
- "open": "messages"}
+ "special": {"op": "rus-supply-drop-tutorial", "at": 2146}}
 ```
 
-A panel left open is closed at the start of the next command, so the map always takes its
-clicks.
+A button a command has no words for, such as a panel's, takes a `press`, by an id the notes give.
+A panel left open covers the map, so a command's clicks are refused until it's closed.
 
 ### Orders
 
@@ -79,7 +78,6 @@ refusals. Some look between their steps, such as for the panel a press opens.
 | `do: research`, `what` | select the building, press `action.research`, press `action.research.<technology>` |
 | `do: formation`, `what` | select them, press `formation.picker` where the formations are behind it, press `formation.<formation>` |
 | `special`: `op`, `at` | press `special_op.<op>`, a left click on the target |
-| `open` | press `panel.<panel>` |
 | `explain`: orders or special operations | select what an order's for and open its menu, hover over its button, answering with its tooltip, such as what it costs |
 
 A target is a thing, a place, or a place beside a thing, since models place things by what's
@@ -96,8 +94,8 @@ on to see what comes of it. A buy that's short of money
 is refused, saying by how much. The next surveys show the rest: things setting off, a site laid,
 or a recruit out, with its id.
 
-Of the requests orders are made of, those scripts need too, such as `press` for getting through
-the menus, are tools of their own, which a playtester isn't offered.
+Of the requests orders are made of, only `press` is a tool of its own, which scripts also get
+through the menus with.
 
 ### What comes back
 
@@ -181,7 +179,6 @@ A playtester should know only what a player would, which a `survey` says. For ex
   given now can't. It also says how it stands, as the object display would with it selected,
   such as what it's doing and whether it's out of supply. An organization also says its formation.
 - **special**: the side's special operations it can call in now, and why the rest can't be.
-- **panels**: what a command can `open`.
 - **outcome**: how the match came out for each side, once it's over.
 
 - **heard**: what the screen has said since the last survey: the message log's lines, each with
@@ -216,7 +213,7 @@ own:
 ## 3. The model
 
 ```
-pause → survey → model → command → wait → pause → …
+survey, pausing → model → command → wait → survey, pausing → …
 ```
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,
@@ -229,7 +226,7 @@ pause → survey → model → command → wait → pause → …
   than the judge, to see how well each plays a map from its notes. The game knows nothing of
   runs: it only keeps the calls made where `--mcp-log` says, and its frame times where `--perf`
   does. A run's model, findings, notes and report are the script's and the skill's.
-- **Tools**: the playtester is served only the four tools it plays with, since each tool costs
+- **Tools**: the playtester is served only the few tools it plays with, since each tool costs
   schema to read and is one more to choose among. Orders are kinds of order in `command`, not tools of
   their own. Each command takes one `why`, for the run's log, and each order may take its own.
   Pure runs offer no cheats.

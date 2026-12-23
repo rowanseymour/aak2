@@ -226,7 +226,7 @@ def refusals(answer):
     if not isinstance(done, dict):
         return 0
     parts = [*(done.get("orders") or []), *(done.get("explained") or [])]
-    parts += [done[k] for k in ("special", "open", "camera", "skip_scene", "closed")
+    parts += [done[k] for k in ("special", "camera", "skip_scene")
               if isinstance(done.get(k), dict)]
     return sum("refused" in p for p in parts)
 
