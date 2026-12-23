@@ -186,7 +186,7 @@ text = '''`formation` is the formation the regiment has been told to take, by it
 [[topic.rule]]
 id = "organization-entrench-start"
 tags = ["code"]
-text = '''`time` (version 6 on): when the regiment last went into resting or guarding from another activity, which its entrenchment counts from ([stances](stances.toml#entrench-count-start)). A time later than the game time being loaded loads as 0, so a map's regiments count from the start of the match.'''
+text = '''`time` (version 6 on): when the regiment last went into an entrenchable activity from one that isn't, which its entrenchment counts from ([stances](stances.toml#entrench-count-start)). A time later than the game time being loaded loads as 0, so a map's regiments count from the start of the match.'''
 
 [[topic]]
 title = "Buildings that house denizens"

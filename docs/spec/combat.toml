@@ -76,7 +76,7 @@ A regiment's efficiency eases towards a target set by the properties the regimen
 - Each `MultiplyModifier` on `ATTACK_EFFICIENCY_ACTUAL` or `ATTACK_EFFICIENCY_DESIRED` gives 1 + its `amount`. These two don't add up the way other multipliers do: among the regiment's modifiers on one of them, the largest value is the one that counts.
 - If the regiment holds any `ATTACK_EFFICIENCY_ACTUAL` modifier, that value is the target, whatever `ATTACK_EFFICIENCY_DESIRED` says. Otherwise the `ATTACK_EFFICIENCY_DESIRED` value is. With neither, the target is 1.
 - A value between 0 and `ModifierAttributeClampMultiply` (0.05) is raised to 0.05, so the target is never below 0.05.
-- The formation the regiment is in at the moment gives the desired value: in AA's data the Assault formation (`regiment_aggressive`, also the layouts' combat formation) has none, so 1; Aggressive (`regiment_defensive`) 0.75; Column 0.5; and no formation (the layout's Broken Formation property, while routing or Exhausted) 0.5.
+- The formation the regiment is in at the moment gives the desired value: in AA's data the Assault formation (`regiment_aggressive`, also the layouts' combat formation) has none, so 1; Aggressive (`regiment_defensive`) 0.75; Column 0.5; and no formation (the layout's Broken Formation property, while routing) 0.5.
 - The actual value comes from what the regiment is doing: the data gives an `ATTACK_EFFICIENCY_ACTUAL` modifier to the properties of three states, `actor_state_reforming`, `actor_state_resting` and `actor_state_chasing`, each with `amount = 0`. That's a value of 1, not 0: while the regiment holds one of them its target is full strength, and its formation's penalty doesn't apply.
   - Reforming: after a rout ([morale](morale.toml#reforming)).
   - Resting: what a regiment shows whenever it has nothing else to do, standing idle with no order. Also while it keeps company with a thing it was moved onto (below).
@@ -86,7 +86,7 @@ A regiment's efficiency eases towards a target set by the properties the regimen
     - Onto a thing that never moves (a building), the move ends at the first look that finds the building within that reach: the regiment stops short of the spot clicked and stands idle, Resting the ordinary way. A building too big to come within reach of ends the move as a failed one instead ([movement](movement.toml#building-out-of-reach)).
     - A regiment in a group with Group Behavior on, timing its arrival, shows as moving instead.
   - Chasing: when the target of its attack order slips out of its control zone during the fight ([Chasing](#chasing)).
-- So in play the formation's penalty applies mainly while the regiment moves under an order: one standing idle in Column is back at full strength 50 seconds after it stops, and a chase holds full strength even though the regiment has no formation. A fight is in the combat formation (Assault), so 1 too. A routing or Exhausted regiment holds no actual-value state, so its Broken Formation's 0.5 counts.
+- So in play the formation's penalty applies mainly while the regiment moves under an order: one standing idle in Column is back at full strength 50 seconds after it stops, and a chase holds full strength even though the regiment has no formation. A fight is in the combat formation (Assault), so 1 too. A routing regiment holds no actual-value state, so its Broken Formation's 0.5 counts; an Exhausted one is resting, so it's at full strength.
 '''
 
 [[topic.rule]]
@@ -495,12 +495,7 @@ Candidates are ranked by tier, then score, then nearest centre:
 | 1 | anything else |
 
 - Tier 6 only exists while `KillTargetIsHighestPriority` (an SVar, true in AA) is set; without it the attack target falls to tier 5 if armed and tier 4 if not. So in AA tier 4 never comes up.
-- An enemy is aggressive when its regiment is, at the moment the unit picks (the same aggressiveness that decides what starts an engagement, below):
-  - always while it's attacking, engaged, bombarding, chasing, guarding, regrouping, reforming or razing ([joining-and-razing](#joining-and-razing));
-  - never while it's routing, joining, building or repairing;
-  - otherwise (moving, resting, and the rest) by its formation: aggressive or defensive formation yes, column no.
-
-  So a regiment walking somewhere in column is tier 3, the same regiment walking in an aggressive formation is tier 5, and one that was standing idle and is now firing back is engaged, so tier 5. An armed unit in no regiment counts as aggressive. A building never does, whether it stands alone or is one of a regiment's members: an armed building is tier 3 unless it's the attack target.
+- An enemy is aggressive when its regiment is, at the moment the unit picks ([formation-aggressiveness](#formation-aggressiveness)). So a regiment walking somewhere in column is tier 3, the same regiment walking in an aggressive formation is tier 5, one running (retreating) is tier 3 in any formation, and one that was standing idle and is now firing back is engaged, so tier 5. An armed unit in no regiment counts as aggressive. A building never does, whether it stands alone or is one of a regiment's members: an armed building is tier 3 unless it's the attack target.
 - Whether an enemy is armed doesn't depend on what its weapons do. It's armed when it has an available ability of its own ([available-abilities](#available-abilities)), whatever its effects, or any `[DefenderComponent]` weapon, whatever its `targets`. So AA's `search_light`, whose one weapon is a defender ability aimed at `+air` that does no damage, is armed, here and when a defending building ranks it ([weapon-target-pick](#weapon-target-pick)).
 - Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it ([engageable-enemies](#engageable-enemies)); a higher-tier candidate takes their attention first.
 '''
@@ -1325,6 +1320,55 @@ tags = ["code", "data"]
 text = '''Regiments never board a transport in play: transports only deliver.'''
 
 [[topic]]
+title = "What a regiment's activity decides"
+
+[[topic.rule]]
+id = "activity-settings"
+tags = ["code", "data"]
+text = '''
+What a regiment is doing, its activity, is one state at a time ([triggers](triggers.toml#mind-states-one-at-a-time)), and that state's `[ActorState]` block in the data sets what goes with it. Each setting works alike on whichever activity has it, none being tied to particular ones, so changing it in the data changes play:
+
+| Setting | What it decides | Left out |
+|---|---|---|
+| `formation_required` | the formation: `DESIRED` the one the player chose, `COMBAT` the layout's combat formation, `RETREAT` its retreat formation ([movement](movement.toml#formation-speed-modifiers)), `BROKEN` none | block refused |
+| `behavior_required` | whether the regiment is aggressive ([formation-aggressiveness](#formation-aggressiveness)) | `DESIRED` |
+| `entrenchable` | whether time spent in it counts towards entrenching ([stances](stances.toml#becoming-entrenched)) | false |
+| `morale_replenish` | whether it regains morale over time ([supply](supply.toml#morale-supply-bonus)) | block refused |
+| `resupply` | whether it resupplies ([supply](supply.toml#resupply-needs-activity)) | block refused |
+| `remove_from_group` | whether the regiment leaves its group on taking the activity up ([movement](movement.toml#leaving-group)) | false |
+
+- Left out is for a block using the `ActorStateMind` template, as every stock one does: the template gives three of them a value and only declares the others ([data](data.toml#text-into-template-number)).
+- Only what the regiment is doing now counts. An order that a fight has interrupted has no say until the fight is over and the regiment takes it up again.
+'''
+
+[[topic.rule]]
+id = "activity-on-the-way"
+tags = ["code"]
+text = '''
+An order that first has to take the regiment somewhere goes, on the way, by:
+- moving, for building, repairing or working on a construction, until the regiment has reached the thing; only then does it take up building or repairing. A guard order's walk to its post is moving too ([guarding-state](#guarding-state));
+- attacking, for an attack order (on a thing or the ground), so it's in its combat formation and aggressive all the way; but moving, so in the chosen formation with that one's aggressiveness, for a move order that became an attack ([move-onto-enemy](#move-onto-enemy));
+- bombarding, for a bombard order, from the moment it's taken up, the approach included ([bombarding-state](#bombarding-state));
+- retreating, for Run, until it arrives.
+'''
+
+[[topic.rule]]
+id = "exhausted-settings-unread"
+tags = ["code", "data"]
+text = '''`mind_exhausted` isn't an activity but holds alongside one, and only an activity's settings are ever read. So of its block only the name, `priority` and property count: its `formation_required`, `behavior_required`, `morale_replenish`, `resupply` and `remove_from_group` do nothing, whatever they're set to, and nor would they on any other state that isn't an activity. An Exhausted regiment goes by what it's doing: resting while it's left alone ([morale](morale.toml#exhausted-stops)), and engaged while it fights, when it regains no morale and doesn't leave its group.'''
+quirk = '''Both games' data gives `mind_exhausted` a full set of its own (no formation, aggressive, regaining morale, leaving its group), evidently meant to apply.'''
+
+[[topic.rule]]
+id = "formation-aggressiveness"
+tags = ["code", "data"]
+text = '''
+Whether a regiment is aggressive is its activity's `behavior_required`:
+- `AGGRESSIVE`: it is, whatever its formation. In the data: attacking, bombarding, chasing, engaged, guarding, regrouping, reforming and razing ([joining-and-razing](#joining-and-razing)).
+- `PASSIVE`: it isn't, whatever its formation: retreating, routing, joining, building and repairing.
+- `DESIRED`, or left out: it is if the formation the player chose has `aggressive` set, as Assault and Aggressive do and Column doesn't: resting, moving, exploring, rampaging, reattaching, packing and unpacking. It's the chosen formation that counts even if the regiment isn't standing in it, and a new choice counts at once.
+'''
+
+[[topic]]
 title = "Engagement"
 
 [[topic.rule]]
@@ -1337,7 +1381,7 @@ id = "engagement-triggers"
 tags = ["code", "data"]
 text = '''
 What starts one:
-- being hit by an enemy within its `operational_range` (34 for all ground regiments), unless it's retreating or routing; it answers fire whether or not it's aggressive, but only a hit from an attack, not a bombardment, a reaction or a trigger's ([kinds-of-use](#kinds-of-use));
+- being hit by an enemy within its `operational_range` (34 for all ground regiments), if the regiment is aggressive, or is neither on the move nor unpacking. So one that isn't aggressive answers fire while it stands (idle in Column, or building or repairing on the spot), but walks on under fire, whatever it's walking for: a move, a guard order, exploring, going to build or repair, Run or a rout. Only an attack's hit counts, not a bombardment's, a reaction's or a trigger's ([kinds-of-use](#kinds-of-use));
 - an enemy coming within its `control_range` (18), if the regiment is aggressive or that enemy is its attack target. The attack target counts whatever the regiment's formation, so on an attack order's approach, a move onto an enemy in column included, the target is engaged as soon as it comes into the control zone, before the regiment is within the order's own closing distance ([attack-thing](#attack-thing)), which engages it only if it hasn't come in by then (it was already inside the zone when the order was given and hasn't moved onto another tile since, say). An enemy counts as the attack target when the order names it, or names the regiment it's with; an order naming one unit of a regiment doesn't make that unit's coming near count (only an aggressive regiment engages it then, as any enemy);
 - a moving unit running into an enemy it can attack ([running-into](#running-into)), if aggressive.
 '''
@@ -1386,28 +1430,23 @@ text = '''Targets drop out when dead, no longer enemies or beyond `operational_r
 [[topic.rule]]
 id = "run-ends-engagement"
 tags = ["code", "data"]
-text = '''Run (retreat) ends every engagement and starts none until the regiment arrives. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in AA ([morale](morale.toml)).'''
+text = '''Run (retreat) ends every engagement and starts none until the regiment arrives: it isn't aggressive, whatever its formation, and being on the move it doesn't answer fire. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in AA ([morale](morale.toml)).'''
 
 [[topic.rule]]
 id = "move-out-of-fight"
 tags = ["code"]
 text = '''
 A Move, a Stop, an attack order (on a thing or on the ground), a bombard order or a guard order given while the regiment is engaged ends the engagement at once, even one naming the very enemy it was fighting; the regiment then carries out the new order. Nothing looks again at enemies already in its zone: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included.
-- That enemy draws it straight back in if it hits the regiment from within `operational_range`, whatever the regiment's formation.
-- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move, a Stop and a guard order's walk to its post keep the formation's aggressiveness (in column, only hits draw it back); an attack or bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness), [bombarding-state](#bombarding-state)), and the attack order's own target draws it in whatever its formation.
+- That enemy draws it straight back in if it hits the regiment from within `operational_range` and the regiment is aggressive or standing (one told to Stop, say). In Column, a regiment on a Move or walking to a guard post isn't drawn back by hits until it stops.
+- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move, a Stop and a guard order's walk to its post keep the chosen formation's aggressiveness; an attack on the ground, an attack order or a bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness)).
 - An attack on a thing also engages its target once it's within the order's reach ([attack-thing](#attack-thing)), so an attack on the enemy it was fighting, close by, engages it again as soon as the order is carried out.
-- Once a new fight is over the order goes on. Run is the order that leaves without being drawn back ([run-ends-engagement](#run-ends-engagement)).
+- Once a new fight is over the order goes on. Run leaves without being drawn back in any formation ([run-ends-engagement](#run-ends-engagement)).
 '''
 
 [[topic.rule]]
 id = "run-onto-thing"
 tags = ["code"]
-text = '''Run aimed at a thing is carried out as a move onto it ([Resting](#attack-efficiency), [move onto an enemy](#move-onto-enemy)): it follows a regiment or unit, stops short of a building, and onto an enemy it can attack it becomes an attack order.'''
-
-[[topic.rule]]
-id = "formation-aggressiveness"
-tags = ["code"]
-text = '''Aggressiveness comes from the formation: aggressive and defensive formations are aggressive, column isn't. An attack order makes the regiment aggressive and puts it in its combat formation for the whole move; a plain move keeps the player's formation and its aggressiveness, and so does a move order onto an enemy that has become an attack ([move onto an enemy](#move-onto-enemy)): its approach is shown as moving, not attacking.'''
+text = '''Run aimed at a thing is carried out as a move onto it ([Resting](#attack-efficiency), [move onto an enemy](#move-onto-enemy)): it follows a regiment or unit, stops short of a building, and onto an enemy it can attack it becomes an attack order, though its approach still goes by retreating, so it isn't aggressive on the way.'''
 
 [[topic]]
 title = "Engaged and under siege"
@@ -1449,12 +1488,12 @@ title = "Attack orders"
 [[topic.rule]]
 id = "attack-thing"
 tags = ["code"]
-text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [above](#formation-aggressiveness)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its position (the regiment's own, which trails its leader, [movement](movement.toml#regiment-position); not the average of its members') is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
+text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [activity-on-the-way](#activity-on-the-way)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its position (the regiment's own, which trails its leader, [movement](movement.toml#regiment-position); not the average of its members') is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
 
 [[topic.rule]]
 id = "move-onto-enemy"
 tags = ["code", "data"]
-text = '''A move order onto an enemy it can attack becomes an attack order, though its approach keeps the formation and aggressiveness of a plain move ([above](#formation-aggressiveness)). (A regiment that bombards instead of attacking makes it a bombard order, [Bombard orders](#bombard-orders); AA has none.)'''
+text = '''A move order onto an enemy it can attack becomes an attack order, though its approach keeps the formation and aggressiveness of a plain move ([activity-on-the-way](#activity-on-the-way)). (A regiment that bombards instead of attacking makes it a bombard order, [Bombard orders](#bombard-orders); AA has none.)'''
 
 [[topic.rule]]
 id = "attack-thing-it-cannot-hit"
@@ -1649,7 +1688,7 @@ text = '''In reach it stops and fires only its bombarding abilities ([choosing a
 [[topic.rule]]
 id = "bombarding-state"
 tags = ["code", "data"]
-text = '''While bombarding, the regiment reads "Bombarding" (`mind_bombard`; "moving" while the regiment itself moves towards the target). It takes up its combat formation and is aggressive, so it engages enemies that come within `control_range` and answers fire as under [Engagement](#engagement); when the fight ends it goes back to bombarding.'''
+text = '''While bombarding, the regiment reads "Bombarding" (`mind_bombard`), from when it takes up the order, its approach to the target included, not "Moving". It takes up its combat formation and is aggressive throughout, so it engages enemies that come within `control_range` and answers fire as under [Engagement](#engagement); when the fight ends it goes back to bombarding.'''
 
 [[topic.rule]]
 id = "bombard-same-point"

@@ -84,7 +84,7 @@ title = "Gaining morale"
 [[topic.rule]]
 id = "replenish"
 tags = ["code", "data"]
-text = '''Resting, guarding, reforming or exhausted, a regiment regains morale as [supply](supply.toml#what-supply-gives) describes: `MoraleReplenish` (2) a second, plus `MoraleSupplyBonus` (1) in supply, times (1 + its `MORALE_RECOVERY_RATE` bonuses). Nothing else regains it over time: not moving, fighting, running or routing.'''
+text = '''While its activity has `morale_replenish` ([combat](combat.toml#activity-settings); in the data resting, which an Exhausted regiment left alone is doing, guarding and reforming), a regiment regains morale as [supply](supply.toml#what-supply-gives) describes: `MoraleReplenish` (2) a second, plus `MoraleSupplyBonus` (1) in supply, times (1 + its `MORALE_RECOVERY_RATE` bonuses). No other activity regains it over time, so a regiment doesn't while moving, running, routing or fighting, Exhausted or not.'''
 
 [[topic.rule]]
 id = "slayer-gain"
@@ -94,7 +94,7 @@ text = '''A kill: when one of its units kills an enemy unit (unit against unit, 
 [[topic.rule]]
 id = "breaker-gain"
 tags = ["code", "data"]
-text = '''Breaking an enemy: when a regiment it is engaging routs or runs, each regiment engaging that one gains `MoraleBreakerBase` (3) × (the fleeing regiment's maximum morale ÷ its own), the factor kept within `MoraleBreakerFactorMin` (0.5) and `MoraleBreakerFactorMax` (2).'''
+text = '''Breaking an enemy: when a regiment routs, each regiment engaging it gains `MoraleBreakerBase` (3) × (the routing regiment's maximum morale ÷ its own), the factor kept within `MoraleBreakerFactorMin` (0.5) and `MoraleBreakerFactorMax` (2). Running gains them nothing.'''
 
 [[topic.rule]]
 id = "morale-gain-effect"
@@ -229,12 +229,12 @@ title = "Exhausted"
 [[topic.rule]]
 id = "exhausted-stops"
 tags = ["code", "data"]
-text = '''An Exhausted regiment's units stop where they are, without a formation (Broken Formation, above). It regains morale, and takes none of the orders listed under [The player's orders](#the-players-orders).'''
+text = '''An Exhausted regiment's units stop where they are. Left alone it's resting, and what goes with resting applies to it ([combat](combat.toml#exhausted-settings-unread)): it regains morale, resupplies and entrenches in time, is in the formation the player chose, not Broken Formation, and holds both states' properties, so its attack efficiency eases to full strength ([combat](combat.toml#attack-efficiency)). Its units are sent to their places only if that isn't the formation it last rested in, as when the player has chosen another since. It takes none of the orders listed under [The player's orders](#the-players-orders).'''
 
 [[topic.rule]]
 id = "exhausted-aggressive"
 tags = ["code", "data"]
-text = '''It is aggressive: an enemy coming within its `control_range`, or a hit, starts an engagement as for any regiment, and it fights in its combat formation at full strength. While its morale stays at 0 it fights on until the fight is over, then goes back to being Exhausted. If its morale rises above 0 during the fight (from kills, say) while still at or below its breakpoint, it routs.'''
+text = '''It fights as a resting regiment does: a hit starts an engagement, and so does an enemy coming within its `control_range` if the formation the player chose is an aggressive one ([combat](combat.toml#engagement-triggers)). It fights in its combat formation at full strength. While its morale stays at 0 it fights on until the fight is over, then goes back to being Exhausted. If its morale rises above 0 during the fight (from kills, say) while still at or below its breakpoint, it routs.'''
 
 [[topic.rule]]
 id = "exhausted-end"
@@ -252,7 +252,7 @@ text = '''While routing or Exhausted (or at 0 morale) a regiment loses these ord
 [[topic.rule]]
 id = "kept-orders"
 tags = ["code"]
-text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (the choice is kept and taken up once the regiment has a formation again), and in Kohan II attaching or detaching a hero.'''
+text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (an Exhausted regiment takes it up at once, its units going to their places; a routing one once it has a formation again), and in Kohan II attaching or detaching a hero.'''
 
 [[topic.rule]]
 id = "rout-order"
