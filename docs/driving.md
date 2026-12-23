@@ -83,7 +83,7 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Setting up a test**: with `--dev`, cheats such as `create` raise things.
   They get to a situation quickly but skip whatever a mission's triggers would have done
   on the way there, so use them to test a game rule, not a mission's flow. Started with
-  `--fog none`, a survey lists everything on the map, whoever's it is.
+  `--fog none`, a survey lists everything on the map that can be selected, whoever's it is.
 - **Seeing it**: `screenshot` saves what the window would show, even with no window open. With
   `--mcp-log`, each survey also saves plans of the whole map and of what's around the camera,
   north up under a grid in the metres orders take.

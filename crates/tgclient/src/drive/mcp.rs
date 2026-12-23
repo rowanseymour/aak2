@@ -314,10 +314,8 @@ mod tests {
         names.sort();
         assert_eq!(names, ["command", "pause", "speed", "survey"]);
         world.insert_resource(crate::Dev(true));
-        assert_eq!(
-            playtester.call("create", JsonObject::new()).is_error,
-            Some(true)
-        );
+        let template = JsonObject::from_iter([("template".into(), json!("squad"))]);
+        assert_eq!(playtester.call("create", template).is_error, Some(true));
     }
 
     #[test]
