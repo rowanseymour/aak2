@@ -26,15 +26,20 @@ for a playtester are the parts of that, and the playtester makes the loop of the
 
 1. `pause` the match.
 2. `survey` it: what the screen shows, and what it has said since the last survey.
-3. Think, and give a `command`: a list of orders, with whatever else is to be done.
-4. Play it on, with `pause` again, and wait a while, outside the game.
+3. Think, and give a `command`: a list of orders, with whatever else is to be done. It plays the
+   match on before pressing anything.
+4. Wait a while, outside the game.
 
 ```
 pause(state=true|false)
 survey() → what the screen shows, what was said
-command(orders=[...], special=..., open=..., why="...") → which orders were accepted
+command(orders=[...], special=..., open=..., why="...") → which orders were accepted, the match playing
 speed(speed=4) → the speed it plays at
 ```
+
+The pause is only for thinking. A person presses buttons while the match plays, and missions
+count on it: [one listening for a press](spec/triggers.toml) misses it when the press that starts the
+listening is made in the same pause.
 
 No call holds the match or waits for it, so nothing stops play for the playtester: an attack
 that comes during a wait is seen at the next survey, as a player looking elsewhere would
@@ -87,7 +92,7 @@ result is ok, with what it found, such as the ids it selected, or refused at the
 that couldn't be made, with its kind and why, such as a button that isn't there or is dimmed.
 That press is part of the test, so an order never falls back to a verb that skips the
 interface. An order is accepted once its last press or click is taken, and none plays the match
-on to see what comes of it, so orders can be given while it's paused. A buy that's short of money
+on to see what comes of it. A buy that's short of money
 is refused, saying by how much. The next surveys show the rest: things setting off, a site laid,
 or a recruit out, with its id.
 
@@ -214,7 +219,7 @@ own:
 ## 3. The model
 
 ```
-pause → survey → model → command → play on → wait → pause → …
+pause → survey → model → command → wait → pause → …
 ```
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,

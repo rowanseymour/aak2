@@ -227,11 +227,21 @@ mod tests {
     /// Calls `tool` from another thread while the game runs what's asked,
     /// for what it came to.
     fn call(world: &mut World, game: Arc<Game>, tool: &str, arguments: Value) -> Value {
+        call_on(world, Scripts(game), tool, arguments)
+    }
+
+    /// Calls `tool` of the ones `tools` serves, as [`call`] does.
+    fn call_on(
+        world: &mut World,
+        tools: impl Tools + 'static,
+        tool: &str,
+        arguments: Value,
+    ) -> Value {
         let Value::Object(arguments) = arguments else {
             panic!("arguments are an object")
         };
         let tool = tool.to_string();
-        let calling = std::thread::spawn(move || game.call(&tool, arguments));
+        let calling = std::thread::spawn(move || tools.call(&tool, arguments));
         while !calling.is_finished() {
             super::super::run(world);
             std::thread::yield_now();
@@ -341,6 +351,23 @@ mod tests {
             let called = call(&mut world, game.clone(), "survey", json!({}));
             assert_eq!(called["structuredContent"]["ok"]["paused"], state);
         }
+    }
+
+    /// [triggers#script-heard-by-press]: ../../../../docs/spec/triggers.toml
+    #[test]
+    fn only_a_playtesters_command_plays_a_paused_match_on() {
+        let (mut world, game) = playing();
+        seen(&mut world);
+        let paused = |world: &World| world.resource::<crate::Orders>().pausing();
+        call(&mut world, game.clone(), "pause", json!({"state": true}));
+        call(&mut world, game.clone(), "command", json!({}));
+        assert!(paused(&world));
+        let playtester = || playtest::Playtester(game.clone());
+        let bad = json!({"orders": "none"});
+        call_on(&mut world, playtester(), "command", bad);
+        assert!(paused(&world));
+        call_on(&mut world, playtester(), "command", json!({}));
+        assert!(!paused(&world));
     }
 
     #[test]

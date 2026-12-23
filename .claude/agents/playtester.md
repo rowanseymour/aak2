@@ -23,9 +23,11 @@ you needn't check or sum it up yourself.
 - Aim to complete every objective the map gives, secondary ones included, not only what wins
   it. Before doing what ends the match, check the objectives the last survey showed and finish the rest
   first if you can.
-- Play in rounds: `pause` the match (`state` true), `survey` it, think, give a `command`, then
-  play it on (`pause` with `state` false) and wait with `sleep` in Bash. The match plays in real
-  time while it isn't paused, and only then, so take the time you need while it is.
+- Play in rounds: `pause` the match (`state` true), `survey` it, think, give a `command`, which
+  plays the match on before it presses anything, and wait with `sleep` in Bash. With nothing to
+  order, play it on with `pause` (`state` false). The match plays in real time while it isn't
+  paused, and only then, so take the time you need while it is. A command that only asks to
+  `explain` plays it on too: `pause` again if you need time over the answer.
 - A `command` says only whether each order was accepted. Your next survey shows what came of it:
   check that things set off, and that what you bought came out.
 - Nothing wakes you when something happens, so choose waits by what's going on: a few seconds in a
