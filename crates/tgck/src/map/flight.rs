@@ -376,6 +376,44 @@ impl<T: Default> Block<T> {
     }
 }
 
+impl FlightStates {
+    /// None in use, each block in its newest version, holding what one
+    /// not yet used does.
+    pub fn unused() -> Self {
+        FlightStates {
+            sortie: 0,
+            fly: Block::unused(2),
+            guard: Block::unused(0),
+            recon: Block::unused(0),
+            escort: Block::unused(0),
+            attack: Block {
+                activity: 0,
+                version: 4,
+                state: Attack {
+                    target: 0,
+                    arrived: Some((false, 0.0)),
+                    aim: Some((0, false, [0.0; 3])),
+                    old: None,
+                    part: Some(0),
+                    side: Some(1),
+                },
+            },
+            home: Block {
+                activity: 0,
+                version: 1,
+                state: Home {
+                    home: 0,
+                    approach: Some(([0.0; 3], [0.0; 3], false)),
+                },
+            },
+            take_off: Block::unused(0),
+            landing: Block::unused(0),
+            waiting: Block::unused(0),
+            delivery: Some(Block::unused(0)),
+        }
+    }
+}
+
 impl AircraftMind {
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let version = cur.version("aircraft mind", 0..=3)?;

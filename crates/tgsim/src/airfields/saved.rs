@@ -605,23 +605,15 @@ impl World {
             None if self.drawn_small(s) => Some(self.lay_legs(s, u)),
             None => Some(self.lay_path(s, u, from, sortie.legs[0])),
         };
-        let circling = laid.as_ref().is_some_and(|p| p.circling.is_some());
-        let (bends, along, leg) = match &laid {
-            Some(path) => {
-                let (i, t) = path.current();
-                (&path.bends[i..], t, Some(path.plan))
-            }
-            None => (&[][..], 0.0, None),
-        };
-        let pieces: Vec<FlightPiece> = bends.iter().map(saved_piece).collect();
-        let path = FlightPath {
-            version: 1,
-            along,
-            height: leg.map_or(sortie.height, |p| p.height),
-            target_speed: leg.map_or(sortie.speed, |p| p.speed),
-            length: pieces.iter().map(|p| p.length).sum(),
-            speed: sortie.speed,
-            pieces,
+        let circling = laid.as_ref().is_some_and(Path::circles);
+        let path = match laid {
+            Some(path) => path.saved(sortie.speed),
+            None => FlightPath {
+                height: sortie.height,
+                target_speed: sortie.speed,
+                speed: sortie.speed,
+                ..FlightPath::empty()
+            },
         };
         (path, circling)
     }
@@ -799,10 +791,15 @@ impl Path {
     /// its pieces as they are, from how far along the first it was, to
     /// the end of the last as the leg's point, at the saved leg's height.
     /// One `circling` since then flies round its pieces again.
-    fn of_saved(saved: &FlightPath, circling: Option<f32>) -> Option<Path> {
+    pub(crate) fn of_saved(saved: &FlightPath, circling: Option<f32>) -> Option<Path> {
         let bends: Vec<Bend> = (saved.pieces.iter())
             .filter(|p| p.version >= 1)
-            .map(|p| Bend::new(p.points, p.end_way, [p.start_speed, p.end_speed]))
+            .map(|p| Bend {
+                curve: p.points,
+                way: p.end_way,
+                length: p.length,
+                speed: [p.start_speed, p.end_speed],
+            })
             .collect();
         let last = bends.last()?;
         let (end, way) = last.end();
@@ -821,7 +818,30 @@ impl Path {
             piece: 0,
             t: saved.along.clamp(0.0, 1.0),
             circling,
+            length: saved.length,
         })
+    }
+
+    /// What a save keeps of it, flown at `speed` now: what's left of it,
+    /// as it was laid ([saved-games#load-plane-path]).
+    ///
+    /// [saved-games#load-plane-path]: ../../../../docs/spec/saved-games.toml
+    pub(crate) fn saved(&self, speed: f32) -> FlightPath {
+        let (piece, along) = self.current();
+        FlightPath {
+            version: 1,
+            pieces: self.bends[piece..].iter().map(saved_piece).collect(),
+            along,
+            height: self.plan.height,
+            target_speed: self.plan.speed,
+            length: self.length,
+            speed,
+        }
+    }
+
+    /// Whether it's a circle, flown for want of a leg.
+    pub(crate) fn circles(&self) -> bool {
+        self.circling.is_some()
     }
 }
 

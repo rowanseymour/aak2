@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_4;
 use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
-use crate::airfields::{Attitude, Path};
+use crate::airfields::{Attitude, Level, Path};
 use crate::{Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading};
 
 /// How far around a blocked landing spot a clear one is looked for, in
@@ -18,58 +18,8 @@ const RING: u32 = 8;
 /// The slowest an aircraft flies.
 const CREEP: f32 = 0.1;
 
-/// How long a stretch an aircraft changes speed over: a longer one is
-/// cut into equal pieces about this long, and it's the first of them.
-const PIECE: f32 = 20.0;
-
 /// The longest an aircraft waits to let the next go, in seconds.
 const HOLD: f32 = 0.6;
-
-/// An aircraft's change of speed, which goes evenly with how far it's
-/// flown of a stretch rather than with time.
-#[derive(Debug, Clone, Copy)]
-struct Ramp {
-    from: f32,
-    to: f32,
-    /// How far it changes over, and how far of that it's flown.
-    over: f32,
-    gone: f32,
-}
-
-impl Ramp {
-    /// From `from` to `to` over a stretch `over` long, `gone` of it
-    /// flown; a stretch of no length is over once any of it's flown.
-    fn new(from: f32, to: f32, over: f32, gone: f32) -> Ramp {
-        Ramp {
-            from,
-            to,
-            over: over.max(f32::MIN_POSITIVE),
-            gone,
-        }
-    }
-
-    /// From `from` to `to` over the first piece of a stretch `length`
-    /// long.
-    fn over_stretch(from: f32, to: f32, length: f32) -> Ramp {
-        let pieces = match length > PIECE + CREEP {
-            true => libm::floorf(length / PIECE),
-            false => 1.0,
-        };
-        Ramp::new(from, to, length / pieces, 0.0)
-    }
-
-    fn speed(&self) -> f32 {
-        let done = (self.gone / self.over).min(1.0);
-        (self.from + (self.to - self.from) * done).max(CREEP)
-    }
-
-    /// How far it flies in a step of `seconds`, which is flown.
-    fn fly(&mut self, seconds: f32) -> f32 {
-        let step = self.speed() * seconds;
-        self.gone += step;
-        step
-    }
-}
 
 /// What a delivery's aircraft carries, as it drops it.
 #[derive(Clone)]
@@ -156,13 +106,15 @@ pub struct Delivery {
     entry: [f32; 2],
     /// The way its run goes, from where it came in over its target.
     line: [f32; 2],
-    /// How far along its run it's flown, and how far along the mark
-    /// it lets the next go at is, if it hasn't waited too long by then.
-    flown: f32,
+    /// How far along its run the mark it lets the next go at is, if it
+    /// hasn't waited too long by then.
     mark: f32,
-    ramp: Ramp,
-    /// Its way home once it's let everything go.
-    home: Option<Path>,
+    /// What it's flying: to its mark, or once it's let everything go,
+    /// home.
+    leg: Path,
+    homeward: bool,
+    /// The speed it's flying at.
+    speed: f32,
     /// How many members it's let go, dropped or not, and how many
     /// seconds ago the last, once one's gone.
     released: usize,
@@ -186,11 +138,12 @@ pub struct SavedRun {
     pub entry: [f32; 2],
     pub line: [f32; 2],
     pub release: [f32; 2],
-    /// The speed it's flying at, and its top speed.
-    pub speed: f32,
+    /// Its top speed.
     pub top: f32,
-    /// How far above the ground under its target it flies.
-    pub height: f32,
+    /// What it has still to fly of its flight as it was laid, and
+    /// whether it's circling.
+    pub path: tgmap::FlightPath,
+    pub circling: bool,
     /// The template of what it brings, if it hasn't lost it.
     pub cargo: Option<Id>,
     /// How many it has let go, and the thing id of the last.
@@ -233,10 +186,47 @@ impl Plunge {
 }
 
 impl Delivery {
+    /// How far along its run it's flown.
+    fn flown(&self) -> f32 {
+        let [x, y] = [0, 1].map(|i| self.position[i] - self.entry[i]);
+        x * self.line[0] + y * self.line[1]
+    }
+
     /// Where along its line it is, `past` short of where the tick has it.
     fn drop_point(&self, past: f32) -> [f32; 2] {
-        let along = (self.flown - past).max(0.0);
+        let along = (self.flown() - past).max(0.0);
         ahead(self.entry, self.line, along)
+    }
+
+    /// Where it is, its height included.
+    fn at(&self) -> [f32; 3] {
+        let [x, y] = self.position;
+        [x, y, self.level + self.height]
+    }
+
+    /// How it flies, at a top speed of `top`.
+    fn flying(&self, top: f32) -> Level {
+        level_flight(&self.airlift, self.level, top)
+    }
+
+    /// Lays the leg it flies next from where it is, its top speed `top`:
+    /// on along its line to its mark while it's `dropping`, changing to
+    /// `speed`, else home to where it came in, arriving pointed back the
+    /// way its run went.
+    fn lay_leg(&mut self, dropping: bool, speed: f32, top: f32, now: f32) {
+        let flying = self.flying(top);
+        self.leg = match dropping {
+            true => {
+                let on = (self.mark - self.flown()).max(0.0);
+                let to = ahead(self.position, self.line, on);
+                flying.straight(self.at(), self.line, self.speed, to, speed)
+            }
+            false => {
+                let back = self.line.map(|c| -c);
+                flying.to_point(self.at(), self.facing, self.speed, self.entry, back, now)
+            }
+        };
+        self.homeward = !dropping;
     }
 
     /// The template of what it's yet to begin dropping.
@@ -285,18 +275,28 @@ impl Delivery {
     }
 
     /// How far short of where the tick has it its next drop was due, at
-    /// its mark or once it had held the next as long as it will; `None`
-    /// for one not due.
-    fn due(&self, members: usize) -> Option<f32> {
-        let past_mark = Some(self.flown - self.mark).filter(|p| *p >= 0.0);
+    /// its mark, which it's `reached`, or once it had held the next as
+    /// long as it will; `None` for one not due.
+    fn due(&self, reached: bool) -> Option<f32> {
+        let past_mark = reached.then(|| (self.flown() - self.mark).max(0.0));
         // Steps don't add up to the hold exactly.
         let over = self.held.map(|h| h - HOLD).filter(|o| *o > -TICK / 100.0);
-        let past_hold = over.map(|o| o.max(0.0) * self.ramp.speed());
-        let past = match (past_mark, past_hold) {
+        let past_hold = over.map(|o| o.max(0.0) * self.speed);
+        match (past_mark, past_hold) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
-        };
-        past.filter(|_| self.released < members)
+        }
+    }
+}
+
+/// How an aircraft of `airlift` flies a delivery, over ground at
+/// `ground` at a top speed of `top`.
+fn level_flight(airlift: &Airlift, ground: f32, top: f32) -> Level {
+    Level {
+        ground,
+        height: airlift.height,
+        radius: airlift.turn_radius,
+        top,
     }
 }
 
@@ -596,6 +596,9 @@ impl World {
         let (d, id) = (self.deliveries.len(), self.take_ids(1));
         let mark = distance(entry, to) - lead - airlift.delay * pace * before;
         let level = self.pathing.height(to);
+        let flying = level_flight(&airlift, level, top);
+        let set_out = [entry[0], entry[1], level + airlift.height];
+        let release = ahead(entry, line, mark.max(0.0));
         self.deliveries.push(Delivery {
             id,
             template: airlift.transport.clone(),
@@ -612,11 +615,11 @@ impl World {
             left: None,
             entry,
             line,
-            flown: 0.0,
             mark,
             // Made at the edge already at full speed.
-            ramp: Ramp::new(top, top, mark, 0.0),
-            home: None,
+            leg: flying.straight(set_out, line, top, release, top),
+            homeward: false,
+            speed: top,
             released: 0,
             held: None,
             plane: None,
@@ -637,8 +640,8 @@ impl World {
 
     /// Sets the deliveries a saved game had under way flying again from
     /// where their planes were ([saved-games#load-plane-carries-on]):
-    /// each plane, a unit already, goes on along its run, dropping its
-    /// load from its saved release point, then heads back to where it
+    /// each plane, a unit already, goes on along its saved path, dropping
+    /// its load from its saved release point, then heads back to where it
     /// came in. A plane whose load nothing flies, or that came from a
     /// building rather than the map's edge, is left where it stood.
     ///
@@ -674,38 +677,68 @@ impl World {
             let at = [plane.at[0], plane.at[1]];
             let along = |p: [f32; 2]| (p[0] - entry[0]) * line[0] + (p[1] - entry[1]) * line[1];
             let (owner, top) = (plane.kingdom, self.plane_speed(plane.kingdom, &airlift));
-            let share = plane.aircraft.flight.as_ref().map_or(1.0, |f| f.speed);
-            let pace = (share * top).max(CREEP);
+            let flight = plane.aircraft.flight.as_ref();
+            // A circle is flown only for want of the leg it's on.
+            let path = flight.filter(|f| !f.circling);
+            let path = path.and_then(|f| Some((Path::of_saved(&f.path, None)?, f.path.speed)));
+            let pace = match &path {
+                Some((_, speed)) => *speed,
+                None => flight.map_or(1.0, |f| f.speed) * top,
+            }
+            .max(CREEP);
             let last = transport.last_delivered.filter(|_| transport.started);
-            let Some((load, released)) = self.resumed_load(last, &cargo, owner) else {
+            let all_out = transport.started && transport.delivered >= transport.to_deliver;
+            let resumed = match all_out {
+                true => Some(self.all_let_go(last, transport.delivered as usize)),
+                false => self.resumed_load(last, &cargo, owner),
+            };
+            let Some((load, released)) = resumed else {
                 log::warn!("plane {}: what it drops isn't here", plane.id);
                 continue;
             };
-            let flown = along(at);
+            let dropping = released < self.carrying(&load);
             let mark = along(run.state.release);
             let level = self.pathing.height(target);
             let id = self.take_ids(1);
             let hq = transport.hq.filter(|&hq| hq != 0);
+            let facing = match dropping {
+                true => line,
+                false => crate::normalised(plane.facing).unwrap_or(line),
+            };
+            let flying = level_flight(&airlift, level, top);
+            let leg = match path {
+                Some((path, _)) => path,
+                None if dropping => {
+                    let asked = states.map(|s| s.fly.state.speed * top);
+                    let speed = asked.filter(|&s| s > 0.0).unwrap_or(pace);
+                    let to = ahead(at, line, (mark - along(at)).max(0.0));
+                    flying.straight(plane.at, line, pace, to, speed)
+                }
+                None => {
+                    let back = line.map(|c| -c);
+                    flying.to_point(plane.at, facing, pace, entry, back, self.time)
+                }
+            };
             self.deliveries.push(Delivery {
                 id,
                 template: plane.template.clone(),
                 owner,
                 position: at,
                 previous: at,
-                facing: line,
+                facing,
                 height: plane.at[2] - level,
                 level,
-                attitude: Attitude::level(plane.at[2], line),
+                attitude: Attitude::level(plane.at[2], facing),
                 target,
                 hq,
                 load,
                 left: None,
                 entry,
                 line,
-                flown,
                 mark,
-                ramp: Ramp::new(pace, pace, (mark - flown).max(0.0), 0.0),
-                home: None,
+                leg,
+                homeward: !dropping,
+                speed: pace,
                 released,
                 held: None,
                 plane: Some(u),
@@ -739,24 +772,44 @@ impl World {
             }
             Load::Lost => (None, None),
         };
-        let members = match &delivery.load {
+        let members = self.carrying(&delivery.load);
+        SavedRun {
+            dropping: delivery.released < members,
+            members: members.max(delivery.released),
+            entry: delivery.entry,
+            line: delivery.line,
+            release: ahead(delivery.entry, delivery.line, delivery.mark),
+            top: self.plane_speed(delivery.owner, &delivery.airlift),
+            path: delivery.leg.saved(delivery.speed),
+            circling: delivery.leg.circles(),
+            cargo,
+            released: delivery.released,
+            last,
+        }
+    }
+
+    /// How many things `load` is in all, let go or not.
+    fn carrying(&self, load: &Load) -> usize {
+        match load {
             Load::Cargo(cargo) => cargo.members(),
             &Load::Organization(r) => self.organizations[r].units.len(),
             Load::Building(..) => 1,
             Load::Lost => 0,
-        };
-        SavedRun {
-            dropping: delivery.released < members,
-            members,
-            entry: delivery.entry,
-            line: delivery.line,
-            release: ahead(delivery.entry, delivery.line, delivery.mark),
-            speed: delivery.ramp.speed(),
-            top: self.plane_speed(delivery.owner, &delivery.airlift),
-            height: delivery.height,
-            cargo,
-            released: delivery.released,
-            last,
+        }
+    }
+
+    /// What a saved delivery's plane that had let go all `delivered` of
+    /// what it brought has to do with it, the last of them `last`, and
+    /// how many it's let go: none still to come, whichever have died.
+    fn all_let_go(&self, last: Option<u32>, delivered: usize) -> (Load, usize) {
+        let named = |id: u32| last == Some(id);
+        if let Some(unit) = self.units.iter().find(|u| named(u.id)) {
+            let r = unit.organization;
+            return (Load::Organization(r), self.organizations[r].units.len());
+        }
+        match self.buildings.iter().position(|b| named(b.id)) {
+            Some(b) => (Load::Building(b, None), 1),
+            None => (Load::Lost, delivered),
         }
     }
 
@@ -876,11 +929,7 @@ impl World {
     /// as it lets go.
     fn drop_fall(&self, d: usize, template: &Id, at: [f32; 2]) -> (f32, [f32; 2]) {
         let delivery = &self.deliveries[d];
-        let (height, pace, line) = (
-            delivery.airlift.height,
-            delivery.ramp.speed(),
-            delivery.line,
-        );
+        let (height, pace, line) = (delivery.airlift.height, delivery.speed, delivery.line);
         let own = self.rules.falls.get(template).map_or(0.0, |f| f.height);
         let from = (height - own).max(0.0);
         let on = self.carry(template, from, pace);
@@ -956,7 +1005,7 @@ impl World {
             delivery.load = Load::Lost;
         }
         // Its flight is level.
-        delivery.plunge = Some(Plunge::new(delivery.ramp.speed(), 0.0));
+        delivery.plunge = Some(Plunge::new(delivery.speed, 0.0));
         log::debug!("{} {} shot down", delivery.template, delivery.id);
     }
 
@@ -1024,70 +1073,46 @@ impl World {
         }
     }
 
+    /// Flies the delivery at `d` on along its leg: over where it drops
+    /// what it brings, letting each go as it's due, then home, the way
+    /// every plane's legs are laid ([airfields#leg-path]).
+    ///
+    /// [airfields#leg-path]: ../../../docs/spec/airfields.toml
     fn fly(&mut self, d: usize) {
+        let (now, seconds) = (self.time, self.step());
         let delivery = &self.deliveries[d];
-        let members = match &delivery.load {
-            Load::Cargo(cargo) => cargo.members(),
-            &Load::Organization(r) => self.organizations[r].units.len(),
-            Load::Building(..) => 1,
-            Load::Lost => 0,
-        };
-        let speed = self.plane_speed(delivery.owner, &delivery.airlift);
-        if delivery.released < members {
-            let seconds = self.step();
-            let delivery = &mut self.deliveries[d];
-            delivery.flown += delivery.ramp.fly(seconds);
-            delivery.held = delivery.held.map(|h| h + seconds);
-            delivery.previous = delivery.position;
-            delivery.position = delivery.drop_point(0.0);
-            if let Some(past) = delivery.due(members) {
-                let pace = delivery.ramp.speed();
-                self.release(d, past);
-                let delivery = &mut self.deliveries[d];
-                delivery.held = Some(past / pace);
-                delivery.ramp = match delivery.released < members {
-                    // Slowing to half speed by its next mark.
-                    // Its marks are set by its plain speed.
-                    true => {
-                        let mark = delivery.airlift.delay * delivery.airlift.speed;
-                        Ramp::new(pace, speed / 2.0, mark, past)
-                    }
-                    false => {
-                        let home = distance(delivery.position, delivery.entry);
-                        Ramp::over_stretch(pace, speed, home)
-                    }
-                };
+        let members = self.carrying(&delivery.load);
+        let top = self.plane_speed(delivery.owner, &delivery.airlift);
+        let dropping = delivery.released < members;
+        let delivery = &mut self.deliveries[d];
+        // A circle flown long enough is laid again.
+        if !dropping && (!delivery.homeward || delivery.leg.stale(now)) {
+            delivery.lay_leg(false, top, top, now);
+        }
+        let flown = delivery.leg.fly(seconds);
+        let [x, y, z] = flown.at;
+        delivery.previous = delivery.position;
+        delivery.position = [x, y];
+        delivery.height = z - delivery.level;
+        delivery.speed = flown.speed.max(CREEP);
+        if !dropping {
+            delivery.position = self.pathing.inside([x, y]);
+            if let Some(way) = crate::normalised([flown.way[0], flown.way[1]]) {
+                delivery.facing = way;
+            }
+            if flown.done {
+                delivery.left = Some(now);
             }
             return;
         }
-        // Home to where it came in, arriving pointed back the way it
-        // last flew, by the way every plane's legs are laid.
-        let (now, seconds) = (self.time, self.step());
-        let delivery = &mut self.deliveries[d];
-        let pace = delivery.ramp.speed();
-        let step = delivery.ramp.fly(seconds);
-        delivery.previous = delivery.position;
-        let (at, facing, height) = (delivery.position, delivery.facing, delivery.height);
-        let (entry, radius) = (delivery.entry, delivery.airlift.turn_radius);
-        // A circle flown long enough is laid again.
-        let mut home = match delivery.home.take().filter(|h| !h.stale(now)) {
-            Some(home) => home,
-            None => {
-                let back = [-facing[0], -facing[1]];
-                let turning = [radius, speed];
-                Path::to_point(at, facing, [height, pace], entry, back, turning, now)
-            }
-        };
-        let flown = home.fly_at(seconds, Some(step / seconds.max(f32::MIN_POSITIVE)));
-        let [x, y, z] = flown.at;
-        delivery.position = self.pathing.inside([x, y]);
-        delivery.height = z;
-        if let Some(way) = crate::normalised([flown.way[0], flown.way[1]]) {
-            delivery.facing = way;
-        }
-        delivery.home = Some(home);
-        if flown.done {
-            delivery.left = Some(now);
+        delivery.held = delivery.held.map(|h| h + seconds);
+        if let Some(past) = delivery.due(flown.done) {
+            self.release(d, past);
+            let delivery = &mut self.deliveries[d];
+            delivery.held = Some(past / delivery.speed);
+            // Slowing to half speed by its next mark.
+            let dropping = delivery.released < members;
+            delivery.lay_leg(dropping, top / 2.0, top, now);
         }
     }
 
@@ -1143,6 +1168,7 @@ impl World {
         let (line, target) = (delivery.line, delivery.target);
         let at = delivery.drop_point(past);
         delivery.released += 1;
+        // Its marks are set by its plain speed.
         delivery.mark += delivery.airlift.delay * delivery.airlift.speed;
         let (from, aimed) = self.drop_fall(d, &self.units[u].template, at);
         let shape = self.units[u].shape;
@@ -1332,16 +1358,9 @@ pub(crate) fn spot(at: [f32; 2], facing: [f32; 2], shape: Option<Shape>) -> Obst
     }
 }
 
-crate::hash::digest!(Ramp {
-    from,
-    to,
-    over,
-    gone
-});
-
 crate::hash::digest!(Delivery {
     id, template, owner, position, previous, facing, height, level, attitude, target, hq, load,
-    left, entry, line, flown, mark, ramp, home, released, held, plane, plunge, down, name,
+    left, entry, line, mark, leg, homeward, speed, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
     airlift,
@@ -1409,7 +1428,7 @@ mod tests {
         assert!(w.fly_in_named(1, &company, [5.0, 5.0], [60.0, 60.0], "x"));
         let top = w.deliveries[0].airlift.speed;
         w.tick();
-        let flown = w.deliveries[0].flown;
+        let flown = w.deliveries[0].flown();
         assert!(
             (flown - top * crate::TICK).abs() < 1e-4,
             "{flown} against {top}"
@@ -1435,7 +1454,7 @@ mod tests {
             w.apply(1, deliver([40.0, 20.0])).unwrap();
             run_until(&mut w, 60.0, |w| !w.deliveries.is_empty());
             run(&mut w, 1.0);
-            (w.deliveries[0].flown, w.deliveries[0].mark)
+            (w.deliveries[0].flown(), w.deliveries[0].mark)
         };
         let ((plain, plain_mark), (fast, fast_mark)) = (flown(false), flown(true));
         assert!(fast > plain, "{fast} against {plain}");
@@ -1465,7 +1484,7 @@ mod tests {
     fn a_plane_shot_down_falls_on_and_blasts_where_it_comes_down() {
         let mut w = airfield_with_plane();
         w.apply(1, deliver([40.0, 20.0])).unwrap();
-        while w.deliveries.is_empty() || w.deliveries[0].ramp.speed() < 6.0 {
+        while w.deliveries.is_empty() || w.deliveries[0].speed < 6.0 {
             w.tick();
         }
         let u = w.deliveries[0].plane.expect("a plane");
@@ -1485,7 +1504,7 @@ mod tests {
             w.organizations[near].units[0],
             w.organizations[far].units[0],
         );
-        let speed = w.deliveries[0].ramp.speed();
+        let speed = w.deliveries[0].speed;
         let kill = crate::combat::Hit::strike(crate::Target::Unit(u), 1000.0, 2, None);
         w.land(kill);
         assert!(!w.units[u].alive());
@@ -1532,7 +1551,7 @@ mod tests {
         // `combat#death-ability-and-remains`
         let mut w = airfield_with_plane();
         w.apply(1, deliver([40.0, 20.0])).unwrap();
-        while w.deliveries.is_empty() || w.deliveries[0].ramp.speed() < 6.0 {
+        while w.deliveries.is_empty() || w.deliveries[0].speed < 6.0 {
             w.tick();
         }
         let u = w.deliveries[0].plane.expect("a plane");
@@ -1865,8 +1884,8 @@ mod tests {
     /// project's saves write it.
     fn saved_plane(w: &World, d: usize) -> tgmap::Aloft {
         use tgck::map::{
-            Aircraft, AircraftMind, Block, DropRun, Flight, FlightPath, FlightStates, MindBase,
-            Transport, Updatable,
+            Aircraft, AircraftMind, Block, DropRun, Flight, FlightStates, MindBase, Transport,
+            Updatable,
         };
         let run = w.saved_run(d);
         let delivery = &w.deliveries[d];
@@ -1883,11 +1902,11 @@ mod tests {
                 version: 3,
                 flight: Some(Flight {
                     low: false,
-                    speed: run.speed / run.top,
+                    speed: run.path.target_speed / run.top,
                     height: 1.0,
                     unused: [0.0; 3],
-                    path: FlightPath::empty(),
-                    circling: false,
+                    path: run.path,
+                    circling: run.circling,
                     old: None,
                     sorties: [0; 3],
                     old2: None,
@@ -1938,7 +1957,7 @@ mod tests {
                 destination: delivery.target,
                 started: run.released > 0,
                 assigned: true,
-                to_deliver: 3,
+                to_deliver: run.members as u32,
                 delivered: run.released as u32,
                 old: None,
                 last_delivered: Some(run.last.unwrap_or(0)),
@@ -1968,6 +1987,74 @@ mod tests {
         w.deliveries.clear();
         w.resume_deliveries(&[saved]);
         w
+    }
+
+    #[test]
+    fn a_saved_delivery_flies_the_rest_of_its_path_as_it_was_laid() {
+        // `saved-games#load-plane-path`: on its run in, letting go, and
+        // turning home.
+        for (released, seconds) in [(0, 3.0), (1, 0.1), (3, 0.1), (3, 4.0)] {
+            let mut w = airfield_with_plane();
+            assert!(w.fly_in_named(1, &Id::from("company"), [5.0, 5.0], [60.0, 60.0], ""));
+            run_until(&mut w, 60.0, |w| w.deliveries[0].released >= released);
+            run(&mut w, seconds);
+            let mut loaded = w.clone();
+            let saved = saved_plane(&w, 0);
+            loaded.deliveries.clear();
+            loaded.resume_deliveries(std::slice::from_ref(&saved));
+            let again = saved_plane(&loaded, 0);
+            assert_eq!(again.aircraft, saved.aircraft, "{released} {seconds}");
+            for _ in 0..8 {
+                w.tick();
+                loaded.tick();
+                let (a, b) = (&w.deliveries[0], &loaded.deliveries[0]);
+                assert!(near(a.position, b.position), "{released} {seconds}");
+                assert!((a.speed - b.speed).abs() < 1e-3, "{released} {seconds}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_delivery_saved_heading_home_drops_none_again_whichever_have_died() {
+        for dead in 0..3 {
+            let mut w = airfield_with_plane();
+            let entry = [5.0, 5.0];
+            assert!(w.fly_in_named(1, &Id::from("company"), entry, [60.0, 60.0], ""));
+            run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
+            run(&mut w, 1.0);
+            let saved = saved_plane(&w, 0);
+            // A lost man's place loads waiting to be filled, under
+            // another id.
+            let r = w.deliveries[0].organization().unwrap();
+            let u = w.organizations[r].units[dead];
+            (w.units[u].awaited, w.units[u].id) = (true, 9999);
+            w.deliveries.clear();
+            w.resume_deliveries(&[saved]);
+            assert!(w.deliveries[0].homeward, "{dead}");
+            // Nor once it's saved and loaded again.
+            let run_home = w.saved_run(0);
+            assert_eq!((run_home.members, run_home.released), (3, 3), "{dead}");
+            run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+            assert!(w.units[u].awaited, "{dead}");
+            assert!(distance(w.deliveries[0].position, entry) < 0.5);
+        }
+    }
+
+    #[test]
+    fn a_long_run_in_is_laid_in_pieces() {
+        // `airfields#long-pieces`
+        let mut w = airfield();
+        let company = Id::from("company");
+        assert!(w.fly_in_named(1, &company, [5.0, 5.0], [60.0, 60.0], ""));
+        let run = w.saved_run(0);
+        let length = distance(run.entry, run.release);
+        assert_eq!(run.path.pieces.len(), (length / 20.0) as usize);
+        assert!((run.path.length - length).abs() < 1e-2);
+        // Those it's flown are gone, its length still the whole.
+        crate::testing::run(&mut w, 4.0);
+        let later = w.saved_run(0).path;
+        assert_eq!(later.pieces, run.path.pieces[1..]);
+        assert_eq!(later.length, run.path.length);
     }
 
     #[test]
@@ -2103,10 +2190,10 @@ mod tests {
         let mut w = airfield();
         let entry = [75.0, 60.0];
         assert!(w.fly_in_named(1, &Id::from("company"), entry, [45.0, 60.0], ""));
-        run_until(&mut w, 60.0, |w| w.deliveries[0].home.is_some());
+        run_until(&mut w, 60.0, |w| w.deliveries[0].homeward);
         let [x, y] = w.deliveries[0].position;
         // It turns tighter for having slowed to let the last go.
-        let r = 18.0 * w.deliveries[0].ramp.from / 7.0;
+        let r = 18.0 * w.deliveries[0].speed / 7.0;
         assert!(r < 18.0);
         let (mut passed, mut lowest, mut highest) = (f32::INFINITY, y, y);
         while w.deliveries[0].left.is_none() {
@@ -2132,10 +2219,11 @@ mod tests {
         let plane = &w.deliveries[0];
         let level = plane.level + plane.height;
         assert_eq!(plane.attitude.altitude, [level; 2]);
-        assert_eq!(plane.attitude.nose(), [-1.0, 0.0, 0.0]);
+        let [nx, ny, nz] = plane.attitude.nose();
+        assert!(nx < -0.9999 && ny.abs() < 1e-4 && nz == 0.0);
         // Round its turn home its nose points along each tick's move,
         // level, swinging through the way out to the way back.
-        run_until(&mut w, 60.0, |w| w.deliveries[0].home.is_some());
+        run_until(&mut w, 60.0, |w| w.deliveries[0].homeward);
         let mut lowest = 0.0f32;
         while w.deliveries[0].left.is_none() {
             w.tick();
@@ -2149,22 +2237,6 @@ mod tests {
         }
         assert!(lowest < -0.99);
         assert!(w.deliveries[0].attitude.nose()[0] > 0.99);
-    }
-
-    #[test]
-    fn aircraft_change_speed_over_the_first_piece_of_a_stretch() {
-        // A stretch of 65 is three pieces.
-        let mut ramp = super::Ramp::over_stretch(0.0, 7.0, 65.0);
-        assert_eq!(ramp.speed(), super::CREEP);
-        ramp.gone = 65.0 / 6.0;
-        assert!((ramp.speed() - 3.5).abs() < 1e-4);
-        ramp.gone = 30.0;
-        assert_eq!(ramp.speed(), 7.0);
-        // One with nowhere to go starts as it is.
-        let mut ramp = super::Ramp::over_stretch(0.0, 7.0, -3.0);
-        assert_eq!(ramp.speed(), super::CREEP);
-        ramp.fly(crate::TICK);
-        assert_eq!(ramp.speed(), 7.0);
     }
 
     #[test]
