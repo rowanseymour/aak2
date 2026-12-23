@@ -260,6 +260,9 @@ pub struct Rules {
     /// Each state's priority, which of a thing's states shows as what
     /// it's doing; 0 for one not listed.
     pub state_priorities: HashMap<Id, i32>,
+    /// What each state has a regiment in it do. One not listed allows
+    /// nothing and leaves it as aggressive as its formation.
+    pub conducts: HashMap<Id, tgdata::Conduct>,
     /// The organization templates each building template recruits, which are
     /// those that can attach to it as an HQ.
     pub recruit_lists: HashMap<Id, Vec<Id>>,
@@ -339,6 +342,36 @@ pub struct Rules {
     /// The percentage of the map's cities a team wins by holding; 0 for
     /// no such win.
     pub city_victory_ratio: u32,
+}
+
+/// How AA and K2 both have their regiments' states, for worlds made
+/// without the data.
+fn stock_conducts() -> HashMap<Id, tgdata::Conduct> {
+    let states = [
+        // Whether each entrenches, regains morale, leaves its group and is
+        // aggressive.
+        ("mind_attacking", false, false, false, Some(true)),
+        ("mind_bombard", false, false, false, Some(true)),
+        ("mind_building", false, false, false, Some(false)),
+        ("mind_chasing", false, false, false, Some(true)),
+        ("mind_engaged", false, false, false, Some(true)),
+        ("mind_guarding", true, true, false, Some(true)),
+        ("mind_reforming", false, true, false, Some(true)),
+        ("mind_repairing", false, false, false, Some(false)),
+        ("mind_resting", true, true, false, None),
+        ("mind_retreating", false, false, false, Some(false)),
+        ("mind_routing", false, false, true, Some(false)),
+    ];
+    let conducts = states.map(|(id, entrenchable, morale, leaves, aggressive)| {
+        let conduct = tgdata::Conduct {
+            entrenchable,
+            morale_replenish: morale,
+            remove_from_group: leaves,
+            aggressive,
+        };
+        (Id::from(id), conduct)
+    });
+    conducts.into()
 }
 
 impl Default for Rules {
@@ -441,6 +474,7 @@ impl Default for Rules {
             resupplying: HashMap::new(),
             busy_states: HashSet::new(),
             state_priorities: HashMap::new(),
+            conducts: stock_conducts(),
             recruit_lists: HashMap::new(),
             heroes: Vec::new(),
             faction_groups: HashMap::new(),

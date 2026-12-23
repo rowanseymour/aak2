@@ -23,6 +23,48 @@ fn first_where(
     out
 }
 
+/// What the data has a regiment do, or lets it, while it's in a state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Conduct {
+    /// `entrenchable`: whether being in it for long enough entrenches it.
+    pub entrenchable: bool,
+    /// `morale_replenish`: whether it regains morale.
+    pub morale_replenish: bool,
+    /// `remove_from_group`: whether it leaves its group.
+    pub remove_from_group: bool,
+    /// `behavior_required`: whether it's aggressive, or `None` for as its
+    /// formation is.
+    pub aggressive: Option<bool>,
+}
+
+impl From<&defs::ActorState> for Conduct {
+    fn from(state: &defs::ActorState) -> Self {
+        let behavior = &state.behavior_required;
+        Conduct {
+            entrenchable: state.entrenchable.unwrap_or(false),
+            morale_replenish: state.morale_replenish.unwrap_or(false),
+            remove_from_group: state.remove_from_group.unwrap_or(false),
+            aggressive: match () {
+                _ if crate::is(behavior, "aggressive") => Some(true),
+                _ if crate::is(behavior, "passive") => Some(false),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// What `of` makes of each of `states`, by id, as the first to define
+/// each has it.
+fn by_id<T>(states: &[defs::ActorState], of: impl Fn(&defs::ActorState) -> T) -> HashMap<Id, T> {
+    let mut out = HashMap::new();
+    for state in states {
+        if let Some(id) = &state.ids {
+            out.entry(id.clone()).or_insert_with(|| of(state));
+        }
+    }
+    out
+}
+
 fn busy(states: &[defs::ActorState]) -> HashSet<Id> {
     first_where(states, |s| crate::is(&s.kind, "busy"))
 }
@@ -32,13 +74,7 @@ fn formationless(states: &[defs::ActorState]) -> HashSet<Id> {
 }
 
 fn priorities(states: &[defs::ActorState]) -> HashMap<Id, i32> {
-    let mut out = HashMap::new();
-    for state in states {
-        if let Some(id) = &state.ids {
-            out.entry(id.clone()).or_insert(state.priority.unwrap_or(0));
-        }
-    }
-    out
+    by_id(states, |s| s.priority.unwrap_or(0))
 }
 
 impl GameData {
@@ -46,6 +82,19 @@ impl GameData {
     /// doing, as the first to define each has it; 0 where it sets none.
     pub fn state_priorities(&self) -> HashMap<Id, i32> {
         priorities(&self.actor_states())
+    }
+
+    /// What each state has a regiment in it do.
+    pub fn conducts(&self) -> HashMap<Id, Conduct> {
+        by_id(&self.actor_states(), |s| Conduct::from(s))
+    }
+
+    /// What each state is called.
+    pub fn state_names(&self) -> HashMap<Id, String> {
+        let strings = self.strings();
+        by_id(&self.actor_states(), |s| {
+            crate::strings::said(&strings, s.name.as_deref())
+        })
     }
 
     /// The states whose type is `busy`, which changes what a building in
@@ -102,6 +151,36 @@ mod tests {
         let got = priorities(&states);
         assert_eq!(got[&Id::from("structure_normal")], 0);
         assert_eq!(got[&Id::from("UNDER_SIEGE")], 12);
+    }
+
+    #[test]
+    fn conduct_is_what_a_states_first_definition_sets() {
+        let states: Vec<defs::ActorState> = crate::tests::read_all(
+            "[ActorState]\n{\n\tIDS = mind_guarding\n\tentrenchable = true\n\
+             \tmorale_replenish = true\n\tbehavior_required = AGGRESSIVE\n}\n\
+             [ActorState]\n{\n\tIDS = mind_routing\n\tremove_from_group = true\n\
+             \tbehavior_required = passive\n}\n\
+             [ActorState]\n{\n\tIDS = mind_resting\n\tbehavior_required = DESIRED\n}\n\
+             [ActorState]\n{\n\tIDS = mind_moving\n}\n\
+             [ActorState]\n{\n\tIDS = mind_moving\n\tentrenchable = true\n}\n",
+            "ActorState",
+        );
+        let got = by_id(&states, |s| Conduct::from(s));
+        let guarding = Conduct {
+            entrenchable: true,
+            morale_replenish: true,
+            remove_from_group: false,
+            aggressive: Some(true),
+        };
+        let routing = Conduct {
+            remove_from_group: true,
+            aggressive: Some(false),
+            ..Conduct::default()
+        };
+        assert_eq!(got[&Id::from("mind_guarding")], guarding);
+        assert_eq!(got[&Id::from("mind_routing")], routing);
+        assert_eq!(got[&Id::from("mind_resting")], Conduct::default());
+        assert_eq!(got[&Id::from("mind_moving")], Conduct::default());
     }
 
     #[test]

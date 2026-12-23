@@ -852,13 +852,8 @@ mod tests {
         sim.organizations[0].in_supply = false;
         sim.buildings[0].fighter.targetable = true;
         world.insert_resource(Sim(sim));
-        let strings = [("actor_states_mind_resting_name", "Resting")];
         world.insert_resource(crate::object_display::Looks {
-            strings: std::sync::Arc::new(
-                (strings.into_iter())
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-                    .collect(),
-            ),
+            state_names: [("mind_resting".into(), "Resting".to_string())].into(),
             ..Default::default()
         });
         let all = things(&world);

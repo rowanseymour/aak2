@@ -775,10 +775,11 @@ impl World {
             .fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n])
     }
 
-    /// Each tick, for each group: takes out what's routing, exhausted,
-    /// gone or no longer its owner's; sees to a fight it's in; and once a
-    /// second otherwise looks for a fight, finishes an order that's done,
-    /// takes up the next it has queued, and times its regiments.
+    /// Each tick, for each group: takes out what's doing something the
+    /// data has it leave to do, gone or no longer its owner's; sees to a
+    /// fight it's in; and once a second otherwise looks for a fight,
+    /// finishes an order that's done, takes up the next it has queued, and
+    /// times its regiments.
     pub(crate) fn keep_groups(&mut self) {
         let now = self.time;
         let leaving: Vec<usize> = (0..self.organizations.len())
@@ -786,10 +787,9 @@ impl World {
                 let o = &self.organizations[r];
                 let owner = o.group.and_then(|id| self.find_group(id)).map(|g| g.owner);
                 o.group.is_some()
-                    && (o.routing()
-                        || o.mind == crate::morale::Mind::Exhausted
-                        || self.destroyed(r)
-                        || owner != Some(o.owner))
+                    && (self.destroyed(r)
+                        || owner != Some(o.owner)
+                        || self.conduct(self.carrying_out(r)).remove_from_group)
             })
             .collect();
         for r in leaving {
@@ -1455,6 +1455,27 @@ mod tests {
         w.apply(7, attack(None)).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(near(w.group(id).facing, [0.0, -1.0]));
+    }
+
+    #[test]
+    fn what_takes_a_regiment_out_of_its_group_is_what_the_data_says_does() {
+        for leaves in [true, false] {
+            let mut w = before(2, Vec::new());
+            w.apply(
+                1,
+                both(|organization| Command::Attack {
+                    organization,
+                    to: [30.0, 30.0],
+                }),
+            )
+            .unwrap();
+            let conduct = w.rules.conducts.get_mut(&"mind_reforming".into()).unwrap();
+            conduct.remove_from_group = leaves;
+            w.organizations[0].mind = crate::Mind::Reforming { until: 100.0 };
+            w.keep_groups();
+            assert_eq!(w.organizations[0].group.is_none(), leaves);
+            assert!(w.organizations[1].group.is_some());
+        }
     }
 
     /// Player 1's regiments 0 and 1 at 20,10 and 40,10, side by side, and

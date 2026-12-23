@@ -595,6 +595,8 @@ pub struct Looks {
     /// resource's id, drawn in place of their glyphs.
     pub(crate) icons: HashMap<Id, String>,
     pub(crate) strings: Arc<tgdata::Strings>,
+    /// What each actor state is called, by its id.
+    pub(crate) state_names: HashMap<Id, String>,
     /// The map's own text, for the names it gives things and sides.
     pub(crate) map: Arc<tgdata::Strings>,
     /// How each property that has an icon shows, by id: the shared ones,
@@ -707,10 +709,7 @@ impl Looks {
 
     /// The game's name for an actor state, e.g. `mind_resting`.
     fn state(&self, ids: &str) -> String {
-        self.strings
-            .get(&format!("actor_states_{ids}_name"))
-            .cloned()
-            .unwrap_or_default()
+        (self.state_names.get(&Id::from(ids)).cloned()).unwrap_or_default()
     }
 }
 
@@ -800,6 +799,7 @@ pub fn setup(
         glyphs,
         icons: crate::ui::resource_icons(game),
         strings: game.strings(),
+        state_names: game.state_names(),
         map: loaded.map.strings.clone(),
         properties,
         formations,

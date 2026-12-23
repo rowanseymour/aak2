@@ -6,9 +6,10 @@ use tgdata::Id;
 
 use crate::World;
 use crate::morale::Mind;
+use crate::states::{GUARDING, MOVING, RESTING};
 
 impl World {
-    /// Looks at whether each organization is still resting or guarding, and
+    /// Looks at whether each organization is still doing what entrenches, and
     /// once a second, on its own beat, digs in one that has been for long
     /// enough.
     pub(crate) fn keep_entrenchment(&mut self) {
@@ -19,7 +20,7 @@ impl World {
             if self.organizations[r].travelling && !trying && !self.underway(r) {
                 self.organizations[r].travelling = false;
             }
-            let calm = self.settled_in(r);
+            let calm = self.entrenchable(r);
             let (now, beat) = (self.time, self.on_beat(r));
             let organization = &mut self.organizations[r];
             if !calm {
@@ -44,14 +45,27 @@ impl World {
         self.organizations[r].entrenched.is_some()
     }
 
-    /// Whether the organization at `r` is, as a whole, resting or guarding:
-    /// steady, out of any fight, on no order but to stand or guard, and
-    /// not on its way anywhere. Its members walking to their places on
-    /// their own doesn't count against it.
-    fn settled_in(&self, r: usize) -> bool {
+    /// Whether what the organization at `r` is doing as a whole is
+    /// something the data has regiments entrench doing. Its members walking
+    /// to their places on their own doesn't count against its resting or
+    /// guarding, but its being on its way anywhere does.
+    fn entrenchable(&self, r: usize) -> bool {
+        if self.destroyed(r) {
+            return false;
+        }
         let o = &self.organizations[r];
-        let guarding = o.mind == Mind::Steady && o.guarding() && !self.destroyed(r);
-        !o.travelling && o.task.resume.is_none() && (self.at_rest(r) || guarding)
+        let there = !o.travelling && o.task.resume.is_none();
+        // Exhausted, it's resting unless it's fighting.
+        let spent = o.mind == Mind::Exhausted && o.engaged.is_empty();
+        let doing = match () {
+            _ if there && o.mind == Mind::Steady && o.guarding() => GUARDING,
+            _ if there && o.task.mending.is_none() && (self.at_rest(r) || spent) => RESTING,
+            _ => match self.carrying_out(r) {
+                RESTING | GUARDING => MOVING,
+                doing => doing,
+            },
+        };
+        self.conduct(doing).entrenchable
     }
 
     /// Seconds the organization at `r` has to rest or guard to entrench:
@@ -390,5 +404,30 @@ mod tests {
         w.units[0].speed_max = 2.0;
         run(&mut w, 40.0);
         assert!(!w.entrenched(0));
+    }
+
+    #[test]
+    fn what_entrenches_is_what_the_data_says_does() {
+        let mut w = trench();
+        w.rules.conducts.remove(&Id::from("mind_resting"));
+        run(&mut w, 31.0);
+        assert!(!w.entrenched(0));
+        let mut w = trench();
+        let conduct = tgdata::Conduct {
+            entrenchable: true,
+            ..Default::default()
+        };
+        w.rules.conducts.insert("mind_reforming".into(), conduct);
+        w.organizations[0].mind = crate::Mind::Reforming { until: 100.0 };
+        run(&mut w, 31.0);
+        assert!(w.entrenched(0));
+    }
+
+    #[test]
+    fn an_exhausted_regiment_left_alone_entrenches_as_a_resting_one() {
+        let mut w = trench();
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        run(&mut w, 31.0);
+        assert!(w.entrenched(0));
     }
 }

@@ -413,6 +413,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         resupplying: game.resupplying(),
         busy_states: game.busy_states(),
         state_priorities: game.state_priorities(),
+        conducts: game.conducts(),
         recruit_lists,
         raisable,
         airlifts,
