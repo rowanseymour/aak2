@@ -13,16 +13,13 @@ not from what the playtester says it did.
 
 ## Playing
 
-Pick the playtester's model: the one named, else by the map's notes,
-`tools/playtest/<game>/<map>/notes.md`. With no notes yet, the run is finding out how the map
-is played, so take `opus`. Once the map has notes from earlier runs, a faster model can follow
-them, so take `haiku`.
+Pick the playtester's model: the one named, else `sonnet`.
 
 1. Start the game, giving the interface named, ours (`modern`) unless another was, and the
    playtester's and your own full model ids:
 
    ```sh
-   python3 tools/playtest/playtest.py start MAP --hud modern --model claude-haiku-5-5 --judge claude-opus-5-5
+   python3 tools/playtest/playtest.py start MAP --hud modern --model claude-sonnet-5-6 --judge claude-opus-5-5
    ```
 
    It answers with the run's folder and the notes to give the playtester.
