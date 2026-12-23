@@ -3,6 +3,9 @@
 What a player knows going in. The rules behind each point are in `docs/spec`, which
 `tools/spec.py find WORDS` searches.
 
+A point in a map's notes marked *Guide* is from a player's guide to the original, and no run has
+borne it out. Go by the screen where they differ, and note what you saw.
+
 ## The screen
 
 - A `survey` lists what's yours (`mine`), others' things in sight (`seen`), and buildings the fog
