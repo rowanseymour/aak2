@@ -263,7 +263,18 @@ text = '''An ability, and each effect in it, can carry `targets`: target types a
 [[topic.rule]]
 id = "targets-syntax"
 tags = ["code"]
-text = '''The list is names separated by commas, spaces or both. `+name` or a bare name means the target must have that type; `-name` or `!name` means it mustn't. Case doesn't matter. A name that isn't a `TargetType` is a data error. An empty list matches anything.'''
+text = '''The list is names separated by commas, spaces or both. `+name` or a bare name means the target must have that type; `-name` or `!name` means it mustn't. Case doesn't matter. A name that isn't a `TargetType` is a data error. An empty list matches anything, apart from what an ability always asks ([ability-default-targets](#ability-default-targets)).'''
+
+[[topic.rule]]
+id = "ability-default-targets"
+tags = ["code", "game", "data"]
+text = '''
+An ability's own `targets`, an empty list included, always ask for more than they say (an effect's don't):
+- Unless they require `invulnerable`, they exclude it. So a thing marked [`invulnerable`](#actor-organization-types) is left alone by every weapon, bombardment, blast and special operation: none can be aimed at it as a thing, and one that lands on or beside it passes it over, doing it no damage. In AA only Radar Scan asks for `+invulnerable`, and it does no damage.
+- Unless they require `actor` or `organization`, they require `body`.
+
+So the campaigns' oil refinery (`oil_refinery`) stays at full health under any shelling; with the flag taken off, the same shells destroy it.
+'''
 
 [[topic.rule]]
 id = "targets-match"
@@ -343,7 +354,7 @@ From what it is:
 - `body` if it has health.
 - `capturable` if it has health and could be captured by damage now ([buildings](buildings.toml#capture-by-damage)): its `captureable` is true, it isn't under construction, no property of its has made it not capturable, and it isn't a city centre or a member of a city that still stands. A building that is part of a settlement is capturable when the settlement's own building is. Units count the same way, and their `captureable` is false unless their data says otherwise.
 - `under_construction` from when a building is placed to be built until its construction finishes. Nothing else sets it: a finished building being repaired isn't, and AA has no upgrading of buildings.
-- `invulnerable` when its template's `[Flags]` have `invulnerable = true`. It defaults to true for plain things (`template_thing.tgi`: markers, flares, resources) and false for actors (`template_actor.tgi`); the actors that set it are scenery (`template_doodad_aa.tgi`), ambient animals (`AAAmbientUnit`), the mine poles and minefields, some campaign buildings (airfields, oil tanks, the oil refinery, the ammo bunker), the Secret Agent and the Code Breaker's building. It doesn't stop damage; what else it changes is in the rules that ask for it (picking targets below, [fog](fog.toml)).
+- `invulnerable` when its template's `[Flags]` have `invulnerable = true`. It defaults to true for plain things (`template_thing.tgi`: markers, flares, resources) and false for actors (`template_actor.tgi`); the actors that set it are scenery (`template_doodad_aa.tgi`), ambient animals (`AAAmbientUnit`), the mine poles and minefields, some campaign buildings (airfields, oil tanks, the oil refinery, the ammo bunker), the Secret Agent and the Code Breaker's building. No ability reaches such a thing unless it asks to ([ability-default-targets](#ability-default-targets)). What isn't an ability's doing still counts: damage a property does its holder every second (the Secret Agent's), and a trigger that destroys it ([triggers](triggers.toml#object-destroyed)).
 - `constructable` if its template has a `[ConstructionComponent]`: every building (`template_building.tgi` has one) and the big ships (`AAUnitSeaMajor`). The engineers' repair abilities use it (`AARepairAllAction`, `AARepairAction`, `AAConstructAction` in `template_abilitydefinition_aa.tgi`).
 - `cannot_build` if the user can't build things of its kind: the thing's template isn't among the user's `[BuildActor]` entries (a user with no `[BuilderComponent]` has none). So `AAConstructAction` (`+constructable -cannot_build +under_construction +friend`) lets an engineer help build only the kinds of bunker it can build itself, while repairing (`AARepairAction`) works on any friendly finished building.
 - `upgrading` is never set, so `+upgrading` matches nothing.
@@ -490,7 +501,7 @@ Candidates are ranked by tier, then score, then nearest centre:
 
   So a regiment walking somewhere in column is tier 3, the same regiment walking in an aggressive formation is tier 5, and one that was standing idle and is now firing back is engaged, so tier 5. An armed unit in no regiment counts as aggressive. A building never does, whether it stands alone or is one of a regiment's members: an armed building is tier 3 unless it's the attack target.
 - Whether an enemy is armed doesn't depend on what its weapons do. It's armed when it has an available ability of its own ([available-abilities](#available-abilities)), whatever its effects, or any `[DefenderComponent]` weapon, whatever its `targets`. So AA's `search_light`, whose one weapon is a defender ability aimed at `+air` that does no damage, is armed, here and when a defending building ranks it ([weapon-target-pick](#weapon-target-pick)).
-- Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it; a higher-tier candidate takes their attention first.
+- Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it ([engageable-enemies](#engageable-enemies)); a higher-tier candidate takes their attention first.
 '''
 
 [[topic.rule]]
@@ -1334,7 +1345,9 @@ What starts one:
 id = "engageable-enemies"
 tags = ["code"]
 text = '''
-What can be engaged: an enemy that is alive and that at least one of the regiment's units has an ability for, in the sense Picking targets (above) gives: `targets` matching, not inside `min_range`, within a turret's arc. What kind of thing it is plays no part: unarmed things, and things no unit would pick as a fresh target (tier 1), are engaged like any other. An enemy that none of its units can attack starts nothing, even when it comes within `control_range` of an aggressive regiment.
+What can be engaged: an enemy that is alive and that at least one of the regiment's units has an ability for, in the sense Picking targets (above) gives: `targets` matching, not inside `min_range`, within a turret's arc. Unarmed things are engaged like any other. An enemy that none of its units can attack (anything `invulnerable`, [ability-default-targets](#ability-default-targets)) starts nothing, even when it comes within `control_range` of an aggressive regiment.
+- A city centre is never engaged, nor is a building that belongs to a city whose centre stands ([buildings](buildings.toml)), not even on an attack order naming it: the order is taken and the regiment closes in, but its units never fire on it. It can still be hurt by blasts meant for others, by bombardments, and by what isn't in a regiment (aircraft sent to attack it).
+- An unarmed thing with health that can be neither captured nor destroyed is engaged only when an attack order names it.
 - So a regiment never stands engaged with something none of its units can attack: the regiment hands it to its units (Picking targets), and those with an ability for it attack it.
 '''
 
@@ -1466,7 +1479,7 @@ text = '''No distance makes it give up, and neither does losing sight of the tar
 id = "city-siege"
 tags = ["code", "data"]
 text = '''
-In AA, attacking something in an enemy city is an ordinary attack: no siege ever starts, since sieges are made against [settlements](settlements.toml) and AA's data has none. A city's blocks, its centre, and units standing in it are attacked as above.
+In AA, attacking something in an enemy city is an ordinary attack: no siege ever starts, since sieges are made against [settlements](settlements.toml) and AA's data has none. Units standing in it are attacked as above; regiments never fire on its centre and its buildings ([engageable-enemies](#engageable-enemies)).
 
 Kohan II's sieges: an attack on something that belongs to an enemy settlement (one of its buildings, or anything standing in the settlement's zone), when the regiment can attack that settlement and the target is within its `operational_range`, becomes a siege of it.
 - While the regiment is farther than `SiegeMinimumDistanceForBehavior` (40) plus the settlement zone's radius from the settlement's centre, it simply moves toward the centre.

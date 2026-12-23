@@ -270,12 +270,12 @@ title = "Holding a city"
 
 [[topic.rule]]
 id = "city-centre-zone"
-tags = ["code", "guess"]
-text = '''A city centre's zone is a zone as [objects](objects.toml) describes (Zones): whole tiles around the centre, a thing being in it by the tile under its centre, not by any edge. Its radius is probably the `CityComponent`'s `zone_radius` (42 for stock city centres).'''
+tags = ["code", "game", "data"]
+text = '''A city centre's zone is a zone as [objects](objects.toml) describes (Zones): whole tiles around the centre, a thing being in it by the tile under its centre, not by any edge. Its radius is the `[CityComponent]`'s `zone_radius`: 42 for stock city centres, 30 for Berlin's and Moscow's. Any building with one above 0 is a city centre and is held and taken by all the rules here, town or not: the campaigns' oil refinery, ammo bunker and `chaparral_airfield` (20), island airfields (26) and Pearl Harbor oil tanks (10). So an enemy oil refinery changes hands once its owner has nothing of weight left within 20 of it, its infantry and armed bunkers included, and an enemy has.'''
 
 [[topic.rule]]
 id = "occupants"
-tags = ["code", "guess"]
+tags = ["code", "data"]
 text = '''
 A city centre keeps track of the things in its zone that count towards holding it, its occupants. A thing counts when all of these hold:
 - it isn't the centre itself, and is alive;
@@ -395,7 +395,16 @@ text = '''When an attack by another player (an attack's hit, not a bombardment's
 [[topic.rule]]
 id = "not-captured-at-no-health"
 tags = ["code"]
-text = '''Any other hit that brings a capturable building to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1 and it keeps its owner, so nobody is credited with a kill or a capture. It isn't disabled ([combat](combat.toml#destructible): every capturable building in AA is destructible): it goes on producing, supplying and queueing, and another such hit leaves it at 1 again. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
+text = '''Any other hit that brings a building that can be captured by damage ([captureable](#captureable)) to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1 and it keeps its owner, so nobody is credited with a kill or a capture. It isn't disabled ([combat](combat.toml#destructible): every capturable building in AA is destructible): it goes on producing, supplying and queueing, and another such hit leaves it at 1 again. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
+
+[[topic.rule]]
+id = "city-centre-at-no-health"
+tags = ["code", "game", "data"]
+text = '''
+A city centre brought to no health is neither captured nor left at 1, whatever hit it and whoever's it was: it dies if it's destructible and is disabled if it isn't ([combat](combat.toml#destructible)). In AA no hit ever destroys one:
+- Town centres are `destructible = false`, so they're disabled.
+- The campaigns' other centres (the oil refinery and the rest of those in [city-centre-zone](#city-centre-zone)) are destructible but `invulnerable`, so no hit takes any health off them ([combat](combat.toml#ability-default-targets)). Only a trigger can destroy one ([triggers](triggers.toml#object-destroyed)).
+'''
 
 [[topic.rule]]
 id = "capture-events"

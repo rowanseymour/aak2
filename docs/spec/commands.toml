@@ -525,7 +525,7 @@ text = '''It's one line per click, however many regiments are selected, and no o
 [[topic.rule]]
 id = "attack-target-test"
 tags = ["code"]
-text = '''Attack has a second test once the first passes: at least one selected regiment must be able to attack the thing (it's alive, can be targeted, is an enemy of that regiment, and some unit has a weapon that can be used on it). If none can, the click posts `kill_error_invalid_target` ("Invalid target: %s", the thing's name), located at the thing, and gives no order. A neutral's regiment or building ends up here, since it isn't an enemy.'''
+text = '''Attack has a second test once the first passes: at least one selected regiment must be able to attack the thing (it's alive, can be targeted, is an enemy of that regiment, and some unit has a weapon that can be used on it, which none has on an `invulnerable` thing such as the campaigns' oil refinery, [combat](combat.toml#ability-default-targets)). If none can, the click posts `kill_error_invalid_target` ("Invalid target: %s", the thing's name), located at the thing, and gives no order. A neutral's regiment or building ends up here, since it isn't an enemy.'''
 
 [[topic.rule]]
 id = "repair-targets"
@@ -557,7 +557,7 @@ text = '''The click ends the command whether it was accepted or refused: the cur
 [[topic.rule]]
 id = "right-click-command"
 tags = ["code", "data"]
-text = '''A plain right click with regiments selected never arms Attack: it gives the first command, in the order `kill`, `bombard`, `guard`, `repair`, `move`, that the selection has, that allows right-click use on what was clicked (`can_hot_command_actor` for a thing, `can_hot_command_location` for a place) and whose demands the target meets. Stock data allows `move` on both and `repair` on things. So a right click on one of the player's own or an ally's regiments or buildings is a Move to it (or a Repair, for a selection that can repair and a damaged building, [right-click-repair](#right-click-repair)), with no buzzer and no line; a right click on an enemy is also a Move, which the regiment turns into an attack (see `combat.toml`, Attack orders).'''
+text = '''A plain right click with regiments selected never arms Attack: it gives the first command, in the order `kill`, `bombard`, `guard`, `repair`, `move`, that the selection has, that allows right-click use on what was clicked (`can_hot_command_actor` for a thing, `can_hot_command_location` for a place) and whose demands the target meets. Stock data allows `move` on both and `repair` on things. So a right click on one of the player's own or an ally's regiments or buildings is a Move to it (or a Repair, for a selection that can repair and a damaged building, [right-click-repair](#right-click-repair)), with no buzzer and no line; a right click on an enemy is also a Move, which the regiment turns into an attack if it can attack it ([combat](combat.toml#move-onto-enemy)).'''
 
 [[topic.rule]]
 id = "right-click-repair"
