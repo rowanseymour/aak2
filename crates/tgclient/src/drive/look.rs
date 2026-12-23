@@ -512,6 +512,11 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
         if building.gone() && look != Shows::Remembered {
             continue;
         }
+        // What can't stay selected, such as a supply drop's smoke, is only
+        // there to look at (selection#targetable-only).
+        if !building.fighter.targetable {
+            continue;
+        }
         let health = building.health / sim.building_max_health(b).max(f32::EPSILON);
         let thing = |section, health, owner: u32| Thing {
             section,
@@ -743,6 +748,21 @@ mod tests {
             seen,
             [("mine", 1, 1, [10.0, 10.0]), ("seen", 3, 2, [10.0, 20.0])]
         );
+    }
+
+    #[test]
+    fn what_cant_be_selected_isnt_surveyed() {
+        const HQ: u32 = 51;
+        let mut world = playing();
+        world.insert_resource(Sim(crate::orders::testing::with_hq(1)));
+        for (targetable, section) in [(true, "mine"), (true, "seen"), (false, "")] {
+            let building = &mut world.resource_mut::<Sim>().0.buildings[0];
+            building.fighter.targetable = targetable;
+            building.owner = if section == "seen" { 2 } else { 1 };
+            let listed = things(&world).into_iter().find(|t| t.id == HQ);
+            assert_eq!(listed.map_or("", |t| t.section), section);
+            assert_eq!(knows(&world, HQ), targetable);
+        }
     }
 
     #[test]
