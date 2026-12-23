@@ -12,7 +12,7 @@ The tools offer only what a player has, so a run proves a map can be
 played fairly. The orders are the game's own; this only starts the match,
 waits, ends it and says how. With dev, the game also takes its cheats, for setting a scenario up,
 such as create. The match stays paused, and plays on only while `wait` or
-`until` plays it on, unless realtime has it play in real time throughout. A match that ends with the player not winning leaves a
+`until` plays it on. A match that ends with the player not winning leaves a
 screenshot, a save and the game's log, which stderr names.
 """
 
@@ -215,10 +215,9 @@ def main_checkout():
     return Path(common).parent
 
 
-def build(game="aa", features=()):
+def build(game="aa"):
     """Builds a game's program from this checkout, answering with where it is."""
-    flags = ["--features", ",".join(features)] if features else []
-    if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game, *flags],
+    if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
                       cwd=ROOT, stdout=sys.stderr).returncode:
         raise Failed(f"couldn't build {game}")
     return ROOT / "target/release" / game
@@ -240,15 +239,14 @@ class Match:
     that goes with a match won."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
-                 hud="modern", realtime=False, limit=None, poll=0.1, dev=False,
-                 headless=True, features=(), args=(), program=None, options=None,
-                 port=None, scratch=None):
+                 hud="modern", limit=None, poll=0.1, dev=False, args=(),
+                 program=None, options=None, port=None, scratch=None):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
             raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
         if map is not None and load is not None:
             raise Failed("takes a map or a save to load, not both")
-        self.realtime, self.limit, self.poll, self.dev = realtime, limit, poll, dev
+        self.limit, self.poll, self.dev = limit, poll, dev
         self.ended = None
         # What's been said since the last look.
         self.heard = []
@@ -256,7 +254,7 @@ class Match:
         # when, by id, for telling it's stuck from look alone.
         self.stood = {}
         # It runs from the checkout's root.
-        program = Path(program).resolve() if program else build(game, features)
+        program = Path(program).resolve() if program else build(game)
         self.own_scratch = scratch is None
         self.scratch = Path(scratch) if scratch else Path(tempfile.mkdtemp(prefix="play-"))
         # A save keeps its own map and chances.
@@ -269,8 +267,7 @@ class Match:
         menus = not match
         if dev:
             match.append("--dev")
-        if headless:
-            match.append("--headless")
+        match.append("--headless")
         settings = {"hud": hud, **(options or {})}
         (self.scratch / "options.toml").write_text(
             "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items()))
@@ -294,10 +291,9 @@ class Match:
 
     def begun(self):
         """Waits for the match to begin, as after pressing through the
-        menus to one, and pauses it unless it plays in real time."""
+        menus to one, and pauses it."""
         until_in_match(self.mcp, self.game)
-        if not self.realtime:
-            self.mcp.ask("pause", state=True)
+        self.mcp.ask("pause", state=True)
 
     def leave(self):
         """Leaves the game running for another client to play, which only a

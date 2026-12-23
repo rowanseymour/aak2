@@ -6,14 +6,13 @@ time, so every run plays the same battle. It plays in a window in real
 time and prints how fast frames came and how long ticks took, from the
 file the game's --perf kept.
 
-    tools/bench.py DATA [SECONDS] [--tracy]
+    tools/bench.py DATA [--tracy]
 
-It plays to the match's end, or only SECONDS of game time if given. With
---tracy, it plays a build for Tracy while Tracy's tracy-capture records
-it into target/bench.tracy, then lists the slowest frames and what took
-most of each, from tools/slowest_frames.py. Both Tracy tools come with
-the profiler, which has to be the version the game's tracy-client pairs
-with.
+With --tracy, it plays a build for Tracy while Tracy's tracy-capture
+records it into target/bench.tracy, then lists the slowest frames and
+what took most of each, from tools/slowest_frames.py. Both Tracy tools
+come with the profiler, which has to be the version the game's
+tracy-client pairs with.
 """
 
 import argparse
@@ -25,8 +24,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-import play
+ROOT = Path(__file__).resolve().parent.parent
 
 # The bench map, by the name the game finds it by among this project's
 # data, `data/aa/Maps/Bench`, where its description says how it's made.
@@ -35,11 +35,10 @@ MAP = "bench"
 # How many of the slowest parts of a tick the summary lists.
 SLOWEST = 10
 
-# Real seconds between asking whether the match is over, which is as long
-# as it might play on past its end.
-POLL = 1
+# Real seconds between checks for the match having begun.
+POLL = 0.1
 
-TRACE = play.ROOT / "target/bench.tracy"
+TRACE = ROOT / "target/bench.tracy"
 
 
 def took(values):
@@ -57,11 +56,11 @@ def rates(frames_ms):
             f"1% low {1000 * len(slowest) / sum(slowest):.1f}")
 
 
-def summary(lines, last):
+def summary(lines):
     """Says how long the frames in a --perf file's lines took, and the
-    ticks up to a step, for each copy of the match."""
+    ticks, for each copy of the match."""
     rows = [json.loads(line) for line in lines if line.strip()]
-    ticks = [r for r in rows if "copy" in r and r["steps"] <= last]
+    ticks = [r for r in rows if "copy" in r]
     out = []
     begun = [r["frame"] for r in ticks if "frame" in r]
     if begun:
@@ -94,60 +93,63 @@ def summary(lines, last):
     return "\n".join(out)
 
 
+def begun(game, perf):
+    """Waits for the match to be playing, which is once the game has written
+    something to its perf file; False if the game ended first."""
+    while game.poll() is None:
+        if perf.exists() and perf.stat().st_size:
+            return True
+        time.sleep(POLL)
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("data")
-    parser.add_argument("seconds", type=float, nargs="?")
     parser.add_argument("--tracy", action="store_true", help="record it with Tracy")
     args = parser.parse_args()
-    scratch = tempfile.mkdtemp(prefix="bench-")
-    perf = os.path.join(scratch, "perf.jsonl")
-    capture, log = None, os.path.join(scratch, "capture.log")
     if args.tracy:
         if not shutil.which("tracy-capture"):
             sys.exit("bench.py: --tracy needs Tracy's tracy-capture")
         TRACE.parent.mkdir(exist_ok=True)
         TRACE.unlink(missing_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="bench-"))
+    perf, log = scratch / "perf.jsonl", scratch / "capture.log"
+    game = capture = None
     try:
-        match = play.Match(MAP, data=os.path.abspath(args.data), seed=1, realtime=True,
-                           headless=False, features=["tracy"] if args.tracy else [],
-                           args=["--perf", perf])
-        if args.tracy:
+        # A quieter --log would drop the spans Tracy records too.
+        game = subprocess.Popen(
+            [ROOT / "run.sh", "aa", MAP, f"--data={os.path.abspath(args.data)}",
+             *(["--tracy"] if args.tracy else []), "--seed", "1", "--perf", perf,
+             "--quit-at-end", "--options", scratch / "options.toml"],
+            cwd=ROOT)
+        if args.tracy and begun(game, perf):
             # Connecting before the game is listening fails its handshake.
             # The game keeps what it records until this connects, and this
             # finishes writing once the game has gone.
             with open(log, "w") as out:
                 capture = subprocess.Popen(["tracy-capture", "-o", TRACE, "-f"],
                                            stdout=out, stderr=subprocess.STDOUT)
-        try:
-            # The match plays on past its end, which isn't timed.
-            while "outcome" not in (seen := match.look()):
-                if args.seconds is not None and seen["time"] >= args.seconds:
-                    break
-                time.sleep(POLL)
-            last = match.record()["steps"]
-        except (play.Failed, play.Ended):
-            match.close()
-            raise
-        match.close(leave=False)
+        if status := game.wait():
+            sys.exit(f"bench.py: the game ended with status {status}")
+        if not perf.stat().st_size:
+            sys.exit("bench.py: the game was quit before the match began")
         if capture:
             capture.wait()
             capture = None
             if not TRACE.exists():
-                with open(log) as f:
-                    sys.exit(f"bench.py: tracy-capture kept no trace:\n{f.read()}")
-        with open(perf) as f:
-            lines = f.readlines()
-    except (play.Failed, play.Ended) as e:
-        sys.exit(f"bench.py: {e}")
+                sys.exit(f"bench.py: tracy-capture kept no trace:\n{log.read_text()}")
+        lines = perf.read_text().splitlines()
     finally:
-        if capture:
-            capture.kill()
+        for left in (game, capture):
+            if left and left.poll() is None:
+                left.kill()
+                left.wait()
         shutil.rmtree(scratch, ignore_errors=True)
-    print(summary(lines, last))
+    print(summary(lines))
     if args.tracy:
         sys.stdout.flush()
-        subprocess.run([sys.executable, "-I", play.ROOT / "tools/slowest_frames.py", TRACE])
+        subprocess.run([sys.executable, "-I", ROOT / "tools/slowest_frames.py", TRACE])
 
 
 if __name__ == "__main__":

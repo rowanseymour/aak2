@@ -59,6 +59,7 @@ options:
                             out the same way again, rather than a new one
   --perf <file>             keep how long each frame and tick takes in a file
                             as the match plays, for finding what's slow
+  --quit-at-end             quit once the match is over, asking nothing
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
   --dev                     let the hotkeys for developing the game run, and
@@ -137,6 +138,7 @@ pub(crate) struct Options {
     pub(crate) log: Option<String>,
     /// Where to keep how long frames and ticks take.
     pub(crate) perf: Option<std::path::PathBuf>,
+    pub(crate) quit_at_end: bool,
     /// Where the match to play in is hosted, and the players to ask its
     /// host for.
     pub(crate) join: Option<(SocketAddr, Vec<u32>)>,
@@ -179,6 +181,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     };
     let log = take_option(args, "--log")?;
     let perf = take_option(args, "--perf")?.map(std::path::PathBuf::from);
+    let quit_at_end = take_flag(args, "--quit-at-end");
     let name = match take_option(args, "--name")? {
         Some(typed) => Some(tghost::name(&typed)?),
         None => None,
@@ -229,6 +232,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         seed,
         log,
         perf,
+        quit_at_end,
         join,
         name,
         random,

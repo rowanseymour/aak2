@@ -257,7 +257,7 @@ def written_up(dir, run, ended, answer):
     kept = [(screenshot(dir, faded[0]) if faded else None, "The start"),
             ("ended.png", "The end"), ("debriefing.png", "The debriefing")]
     perf = dir / "perf.jsonl"
-    ran = bench.summary(perf.read_text().splitlines(), float("inf")) if perf.exists() else ""
+    ran = bench.summary(perf.read_text().splitlines()) if perf.exists() else ""
     return {**{k: run[k] for k in ("map", "game", "hud", "seed", "model", "judge")},
             **ended, "surveys": len(surveys),
             "failed_requests": sum(refusals(c["answer"]) for c in called),

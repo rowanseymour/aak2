@@ -45,6 +45,15 @@ impl Plugin for Perf {
         .add_systems(
             OnExit(Screen::Match),
             flush.run_if(resource_exists::<Recording>),
+        )
+        // As the game exits too, rather than trusting what tears the app
+        // down to drop the file.
+        .add_systems(
+            Last,
+            flush
+                .after(keep)
+                .run_if(resource_exists::<Recording>)
+                .run_if(on_message::<AppExit>),
         );
     }
 }
@@ -97,7 +106,7 @@ fn keep(
     }
 }
 
-/// Writes out what's been kept, between matches.
+/// Writes out what's been kept.
 fn flush(mut commands: Commands, mut recording: ResMut<Recording>) {
     if let Err(e) = recording.file.flush() {
         error!("couldn't keep the perf file: {e}");
@@ -141,6 +150,25 @@ mod tests {
             "{kept}"
         );
         assert!(lines[1].contains(r#""parts":{"#), "{kept}");
+    }
+
+    #[test]
+    fn the_last_ticks_are_written_out_as_the_game_exits() {
+        let path = std::env::temp_dir().join(format!("perf-exit-{}.jsonl", std::process::id()));
+        let mut app = App::new();
+        app.add_plugins((StatesPlugin, Perf))
+            .insert_state(Screen::Match)
+            .insert_resource(Sim(crate::orders::testing::with_hq(1)))
+            .insert_resource(Recording::create(&path).unwrap())
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, |mut sim: ResMut<Sim>| sim.0.tick());
+        app.update();
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        // Read with the app still holding the file.
+        let kept = std::fs::read_to_string(&path).unwrap();
+        _ = std::fs::remove_file(&path);
+        assert_eq!(kept.lines().count(), 2, "{kept}");
     }
 
     #[test]

@@ -71,6 +71,27 @@ impl Plugin for OutcomePlugin {
     }
 }
 
+/// Quits the game once a match is over, as `--quit-at-end` asks, for a
+/// script that waits for it to exit.
+pub(crate) struct QuitAtEnd;
+
+impl Plugin for QuitAtEnd {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            quit_once_over
+                .run_if(resource_exists::<Sim>)
+                .run_if(in_state(Screen::Match)),
+        );
+    }
+}
+
+fn quit_once_over(sim: Res<Sim>, mut exit: MessageWriter<AppExit>) {
+    if sim.0.over {
+        exit.write(AppExit::Success);
+    }
+}
+
 /// Puts the outcome of the player's side up once it's decided. A winner
 /// may play on; either may end the mission.
 fn tell(
@@ -220,6 +241,17 @@ mod tests {
             Screen::MainMenu,
             "left, with no match loaded"
         );
+    }
+
+    #[test]
+    fn asked_to_the_game_quits_once_the_match_is_over() {
+        let mut app = app();
+        app.add_plugins(QuitAtEnd);
+        app.update();
+        assert_eq!(app.should_exit(), None);
+        app.world_mut().resource_mut::<Sim>().0.over = true;
+        app.update();
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
     #[test]

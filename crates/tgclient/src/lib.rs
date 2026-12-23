@@ -487,6 +487,7 @@ pub fn run(program: Program) -> ExitCode {
         seed,
         log,
         perf,
+        quit_at_end,
         join: joining,
         name,
         random,
@@ -705,6 +706,9 @@ pub fn run(program: Program) -> ExitCode {
     }
     if let Some(perf) = perf {
         app.insert_resource(perf);
+    }
+    if quit_at_end {
+        app.add_plugins(outcome::QuitAtEnd);
     }
     let strings = game.strings();
     let subtitles_given = (settings.iter())
