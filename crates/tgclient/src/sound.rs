@@ -221,7 +221,7 @@ impl Spot {
     pub(crate) fn aimed(sim: &tgsim::World, ground: &tgmap::Ground, aimed: ShotAt) -> Spot {
         match aimed {
             ShotAt::Thing(t) => Spot::of(sim, ground, t),
-            ShotAt::Regiment(_, at) | ShotAt::Ground(at) => Spot::Ground(at),
+            ShotAt::Ground(at) => Spot::Ground(at),
         }
     }
 

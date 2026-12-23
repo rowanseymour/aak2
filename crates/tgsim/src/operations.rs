@@ -4,7 +4,8 @@
 use tgdata::{Id, Operation};
 
 use crate::delivery::Cargo;
-use crate::{Piece, Refused, World};
+use crate::targets::{Thing, User};
+use crate::{Piece, Refused, Target, World};
 
 impl World {
     /// Carries out the special operation `operation` for `player`, aimed
@@ -118,19 +119,43 @@ impl World {
     pub fn operation_catches(&self, player: u32, i: usize, on: Option<Piece>) -> Option<Piece> {
         let op = self.special_op(player, i)?;
         let operation = self.rules.operations.get(&op.id)?;
+        if let Operation::Drop(_) | Operation::Summon(_) = operation {
+            return self.summon_catches(player, &op.id, on?);
+        }
         on.filter(|&on| match operation {
             Operation::Enchant(e) => match on {
                 Piece::Organization(r) => !self.destroyed(r) && self.enchantable(player, e, on),
                 Piece::Building(_) => self.enchantable(player, e, on),
             },
             Operation::Strike(s) => self.strikes_piece(player, &s.targets, on),
-            Operation::Drop(_) | Operation::Summon(_) => {
-                let everything = tgdata::Targets::default();
-                let targets = self.rules.operation_targets.get(&op.id);
-                self.strikes_piece(player, targets.unwrap_or(&everything), on)
-            }
-            Operation::Reveal { .. } => false,
+            Operation::Reveal { .. } | Operation::Drop(_) | Operation::Summon(_) => false,
         })
+    }
+
+    /// What of `on` `player`'s summoning `operation` can be given on: a
+    /// thing its targets match. A regiment is matched as itself, not by its
+    /// units, but for an unpacked HQ's, which counts as its building
+    /// ([special-ops#null-targets-accept-all]).
+    ///
+    /// [special-ops#null-targets-accept-all]: ../../../docs/spec/special-ops.toml
+    fn summon_catches(&self, player: u32, operation: &Id, on: Piece) -> Option<Piece> {
+        let targets = self.rules.operation_targets.get(operation)?;
+        let on = match on {
+            Piece::Organization(r) => {
+                (self.organizations[r].unpacked_into).map_or(on, Piece::Building)
+            }
+            Piece::Building(_) => on,
+        };
+        let able = |t: Target| self.fighter(t).is_some_and(|f| f.targetable);
+        let (thing, there) = match on {
+            Piece::Organization(r) if self.lone(r) => {
+                let u = self.survivors(r).next()?;
+                (Thing::Unit(u), able(Target::Unit(u)))
+            }
+            Piece::Organization(r) => (Thing::Organization(r), !self.destroyed(r)),
+            Piece::Building(b) => (Thing::Building(b), able(Target::Building(b))),
+        };
+        (there && self.reaches(User::side(player), targets, thing)).then_some(on)
     }
 
     /// Where a click gives `player`'s faction's `i`th operation, if

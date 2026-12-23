@@ -1904,30 +1904,41 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_clicked_on_a_regiment_goes_to_it() {
+    fn a_drop_clicked_on_a_regiment_goes_to_the_ground_but_on_a_building_to_it() {
         let (mut w, drop) = dropping();
-        w.lead(
-            1,
-            0.0,
-            None,
-            vec![crate::SpecialOp::new(drop.clone(), 0.0, 0.0)],
-        );
-        let at = [5.0, 5.0];
-        // With no targets of its own, it takes any regiment, an enemy's too.
-        for r in 0..w.organizations.len() {
-            let on = Some(Piece::Organization(r));
-            assert_eq!(w.operation_catches(1, 0, on), on);
-            assert_eq!(w.operation_aim(1, 0, on, at), Some(w.leader_position(r)));
-        }
-        // One whose targets rule a regiment out lets the click through.
-        let buildings = tgdata::Targets {
-            required: vec![Id::from("BUILDING")],
-            excluded: Vec::new(),
+        let op = crate::SpecialOp::new(drop.clone(), 0.0, 0.0);
+        w.lead(1, 0.0, None, vec![op]);
+        // As one with no targets of its own is read.
+        let anything = tgdata::Targets {
+            required: vec![Id::from("body")],
+            excluded: vec![Id::from("invulnerable")],
         };
-        w.rules.operation_targets.insert(drop, buildings);
+        w.rules.operation_targets.insert(drop, anything);
+        let at = [5.0, 5.0];
+        for r in 0..w.organizations.len() {
+            w.organizations[r].template = Id::from("regiment");
+            assert!(!w.lone(r));
+            let on = Some(Piece::Organization(r));
+            assert_eq!(w.operation_catches(1, 0, on), None);
+            assert_eq!(w.operation_aim(1, 0, on, at), Some(at));
+        }
+        let building = Some(Piece::Building(0));
+        let there = Some(w.buildings[0].position);
+        assert_eq!(w.operation_catches(1, 0, building), building);
+        assert_eq!(w.operation_aim(1, 0, building, at), there);
+        // An unpacked HQ's regiment counts as its building.
+        w.organizations[0].unpacked_into = Some(0);
         let on = Some(Piece::Organization(0));
-        assert_eq!(w.operation_catches(1, 0, on), None);
-        assert_eq!(w.operation_aim(1, 0, on, at), Some(at));
+        assert_eq!(w.operation_catches(1, 0, on), building);
+        assert_eq!(w.operation_aim(1, 0, on, at), there);
+        // A unit in no regiment is a thing with health itself.
+        w.organizations[1].units.truncate(1);
+        let u = w.organizations[1].units[0];
+        w.organizations[1].template = w.units[u].template.clone();
+        let lone = Some(Piece::Organization(1));
+        assert_eq!(w.operation_catches(1, 0, lone), lone);
+        w.buildings[0].fighter.flags.push(Id::from("invulnerable"));
+        assert_eq!(w.operation_catches(1, 0, building), None);
     }
 
     #[test]
