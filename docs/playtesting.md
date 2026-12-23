@@ -240,7 +240,9 @@ pause → survey → model → command → wait → pause → …
   as [AA's](../tools/playtest/aa/notes.md): how the game is played, such as supply, what HQs do
   and how to take a city. A map's own, in a folder of its own such as
   `tools/playtest/aa/tutorial01/`, are what earlier runs of it noted, which `finish` adds
-  from the playtester's answer.
+  from the playtester's answer. A map no run has played may start with points marked *Guide*,
+  summed up from [a player's guide to the original](https://www.cheatbook.de/wfiles/axisandalliesb.htm),
+  which judging a run unmarks, corrects or cuts.
 - **Time**: the match plays in real time, and the model pauses it to think. Pausing is a crutch,
   and the aim is to drop it, as a person does without.
 - **Context**: each reply is whole rather than what's changed, so none depends on one the
