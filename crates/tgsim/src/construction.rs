@@ -120,6 +120,16 @@ impl World {
             .min_by(|&a, &b| d(a).total_cmp(&d(b)))
     }
 
+    /// Whether the unit at `u`'s target `t` is still there for it: to fire
+    /// on, or, for a disabled building its organization is mending, to work
+    /// on.
+    pub(crate) fn still_there(&self, u: usize, t: Target) -> bool {
+        let task = &self.organizations[self.units[u].organization].task;
+        self.fighter(t).is_some()
+            || matches!(t, Target::Building(b) if self.buildings[b].state == State::Disabled
+                && task.mending == Some(Piece::Building(b)))
+    }
+
     /// Whether the unit at `u` has any repairs, whatever they work on.
     fn repairer(&self, u: usize) -> bool {
         (self.units[u].fighter.as_ref()).is_some_and(|f| !f.repairs.is_empty())
@@ -521,13 +531,16 @@ impl World {
         unit.busy = self.time + repair.lasts;
         self.play_once(u, repair.animation.as_deref());
         let amount = (repair.amount + self.boost(u).heal).max(0.0);
-        self.heal(t, amount, s);
+        self.heal(t, amount, Some(s));
         true
     }
 
-    /// Has `by` add `amount` health to `t`, up to its most, finishing a
-    /// site that reaches it.
-    fn heal(&mut self, t: Target, amount: f32, by: Target) {
+    /// Has `by`, or `t`'s own properties, add `amount` health to `t`, up to
+    /// its most, finishing a site that reaches it and bringing a disabled
+    /// building with enough back into use ([combat#disabled-recovery]).
+    ///
+    /// [combat#disabled-recovery]: ../../../docs/spec/combat.toml
+    pub(crate) fn heal(&mut self, t: Target, amount: f32, by: Option<Target>) {
         // Only what lives and is short of its most gains anything to show.
         let gained = |living: bool, was: f32, now: f32| (living && was < now).then_some(now - was);
         match t {
@@ -537,7 +550,7 @@ impl World {
                 let was = unit.health;
                 unit.health = (was + amount).min(most);
                 if let Some(gain) = gained(unit.alive(), was, unit.health) {
-                    self.note_heal(t, gain, Some(by));
+                    self.note_heal(t, gain, by);
                 }
             }
             Target::Building(b) => {
@@ -545,8 +558,12 @@ impl World {
                 let building = &mut self.buildings[b];
                 let was = building.health;
                 building.health = (was + amount).min(most);
-                if let Some(gain) = gained(building.standing(), was, building.health) {
-                    self.note_heal(t, gain, Some(by));
+                let enough = self.rules.restore_health * most;
+                if building.state == State::Disabled && building.health >= enough - FULL {
+                    building.state = State::Standing;
+                }
+                if let Some(gain) = gained(!building.gone(), was, building.health) {
+                    self.note_heal(t, gain, by);
                 }
                 let building = &mut self.buildings[b];
                 let full = building.health >= most - FULL;
@@ -1202,6 +1219,45 @@ pub(crate) mod tests {
         assert_eq!(w.buildings[0].health, 100.0);
         assert!(heals.len() > 1, "{heals:?}");
         assert!((heals.iter().sum::<f32>() - 20.0).abs() < 1e-3, "{heals:?}");
+    }
+
+    #[test]
+    fn a_disabled_building_comes_back_into_use_once_repaired_enough() {
+        let mut w = damaged_house(0.0);
+        w.rules.restore_health = 0.51;
+        w.buildings[0].state = State::Disabled;
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 60.0, |w| w.buildings[0].standing());
+        // At the first repair that takes it to its share.
+        let most = w.dealt().iter().map(|d| d.amount).fold(0.0, f32::max);
+        let health = w.buildings[0].health;
+        assert!((51.0..51.0 + most).contains(&health), "{health}");
+    }
+
+    #[test]
+    fn a_disabled_building_heals_itself_back_into_use_while_not_under_siege() {
+        // `combat#disabled-recovery`'s village.
+        let mut village = building(9, 1, [10.0, 25.0]);
+        village.fighter.health = 500.0;
+        village.health = 0.0;
+        let mut w = with_buildings(engineers(), &[village]);
+        w.rules.restore_health = 0.51;
+        w.rules.regrowths.insert(Id::from("house"), 5.0);
+        assert_eq!(w.buildings[0].state, State::Disabled);
+        w.buildings[0].besieged = Some(w.time + 10.0);
+        run(&mut w, 9.0);
+        assert_eq!(w.buildings[0].health, 0.0);
+        w.buildings[0].besieged = None;
+        run_until(&mut w, 60.0, |w| w.buildings[0].health >= 250.0);
+        assert_eq!(w.buildings[0].state, State::Disabled);
+        run(&mut w, 1.0);
+        assert_eq!(w.buildings[0].health, 255.0);
+        assert!(w.buildings[0].standing());
+        run(&mut w, 60.0);
+        assert_eq!(w.buildings[0].health, 500.0);
+        // Its owner's told however it was healed.
+        let told = |n: &&Notice| matches!(n, Notice::Mended { .. });
+        assert_eq!(w.notices.iter().filter(told).count(), 1);
     }
 
     #[test]

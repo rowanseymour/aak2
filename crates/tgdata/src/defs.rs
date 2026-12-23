@@ -1924,6 +1924,8 @@ pub struct SVars {
     pub engagement_show_reverse_rzod: Option<bool>,
     /// The share of its health a building taken over by force is left with.
     pub capture_health_factor: Option<f32>,
+    /// The share of its health a disabled building comes back into use at.
+    pub body_restore_disabled_health_ratio: Option<f32>,
     /// The least an added amount that lowers a figure takes it to.
     pub modifier_attribute_clamp_add: Option<f32>,
     /// The longest a unit waits, having picked a target while not

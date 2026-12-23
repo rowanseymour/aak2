@@ -622,6 +622,7 @@ impl World {
     pub(crate) fn push_buildings(&mut self, buildings: &[tgmap::Building], numbered: bool) {
         for b in buildings {
             let health = b.fighter.health * b.health;
+            let stored = |state: &str| b.states.iter().any(|s| s.as_str() == state);
             let hangar = self.hangar(&b.template, true);
             let supply = self.rules.supplies.get(&b.template);
             let stocks = supply.map_or(0.0, |s| s.stockpile_max);
@@ -652,7 +653,7 @@ impl World {
                 shot: None,
                 shot_at: None,
                 applied: Vec::new(),
-                state: match health > 0.0 {
+                state: match health > 0.0 && !stored(crate::states::DISABLED) {
                     true => State::Standing,
                     false => State::Disabled,
                 },
@@ -677,11 +678,7 @@ impl World {
                 created: self.time,
                 constructing: false,
                 stored: b.states.clone(),
-                walkers: crate::Walkers::saved(
-                    b.states
-                        .iter()
-                        .any(|s| s.as_str() == crate::states::UNLOADING),
-                ),
+                walkers: crate::Walkers::saved(stored(crate::states::UNLOADING)),
                 airbase: crate::Airbase {
                     hangar,
                     ..Default::default()
@@ -850,6 +847,23 @@ mod tests {
         assert_eq!(add(&mut w, 0, "truck"), None);
         w.destroy(1);
         assert_eq!(add(&mut w, 1, "truck"), Some(3));
+    }
+
+    #[test]
+    fn a_building_stored_disabled_stays_so_whatever_its_health() {
+        let house = |id, health, states: &[&str]| tgmap::Building {
+            health,
+            states: states.iter().map(|&s| Id::from(s)).collect(),
+            ..crate::testing::building(id, 1, [20.0 * id as f32, 20.0])
+        };
+        let w = crate::testing::siege(&[
+            house(1, 0.2, &["disabled"]),
+            house(2, 0.2, &[]),
+            house(3, 0.0, &[]),
+        ]);
+        let states: Vec<_> = w.buildings.iter().map(|b| b.state).collect();
+        let (out, standing) = (State::Disabled, State::Standing);
+        assert_eq!(states, [out, standing, out]);
     }
 
     #[test]

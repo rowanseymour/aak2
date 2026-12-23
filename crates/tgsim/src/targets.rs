@@ -345,10 +345,7 @@ impl World {
             }
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                building.health > 0.0
-                    && building.fighter.capturable
-                    && !building.constructing
-                    && !self.of_city(Target::Building(b))
+                building.health > 0.0 && self.takeable(b)
             }
         }
     }

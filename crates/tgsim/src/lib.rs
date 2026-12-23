@@ -2109,6 +2109,7 @@ impl World {
         timed!(self.close_in());
         timed!(self.occupy());
         timed!(self.decay());
+        timed!(self.regrow());
         timed!(self.keep_enchantments());
         timed!(self.lift_sieges());
         timed!(self.supply());
