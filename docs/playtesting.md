@@ -24,15 +24,14 @@ script that looks before it acts. Both play through the same few tools of the ga
 A person playing looks, gives a few orders, and watches what comes of them. The game's tools
 for a playtester are the parts of that, and the playtester makes the loop of them:
 
-1. `pause` the match.
-2. `survey` it: what the screen shows, and what it has said since the last survey.
-3. Think, and give a `command`: a list of orders, with whatever else is to be done. It plays the
+1. `survey` the match, pausing it: what the screen shows, and what it has said since the last
+   survey.
+2. Think, and give a `command`: a list of orders, with whatever else is to be done. It plays the
    match on before pressing anything.
-4. Wait a while, outside the game.
+3. Wait a while, outside the game.
 
 ```
-pause(state=true|false)
-survey() → what the screen shows, what was said
+survey(pause=true) → what the screen shows, what was said, the match paused
 command(orders=[...], special=..., open=..., why="...") → which orders were accepted, the match playing
 speed(speed=4) → the speed it plays at
 ```
@@ -216,7 +215,7 @@ own:
 ## 3. The model
 
 ```
-pause → survey → model → command → wait → pause → …
+survey, pausing → model → command → wait → survey, pausing → …
 ```
 
 - **Where it runs**: in a Claude Code session, so a map can be played from any session here,
@@ -229,7 +228,7 @@ pause → survey → model → command → wait → pause → …
   than the judge, to see how well each plays a map from its notes. The game knows nothing of
   runs: it only keeps the calls made where `--mcp-log` says, and its frame times where `--perf`
   does. A run's model, findings, notes and report are the script's and the skill's.
-- **Tools**: the playtester is served only the four tools it plays with, since each tool costs
+- **Tools**: the playtester is served only the few tools it plays with, since each tool costs
   schema to read and is one more to choose among. Orders are kinds of order in `command`, not tools of
   their own. Each command takes one `why`, for the run's log, and each order may take its own.
   Pure runs offer no cheats.

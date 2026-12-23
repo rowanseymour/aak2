@@ -44,11 +44,11 @@ match, which plays on in real time between requests unless it's paused.
 - `command` gives orders, such as `move` or `recruit`, each made of the presses and clicks a
   player would make, a click on the map naming what it lands on rather than where on the
   screen it is. It answers with which were accepted; a later survey shows what came of them.
-- `pause` and `speed` do what the keys do.
+- `speed` does what the speed keys do.
 
-Those four are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
+Those three are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
 `http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `press` for getting
-through the menus.
+through the menus, or `pause`.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
 requests are cheats, and what comes back, [the command module](../crates/tgclient/src/drive/command.rs)
 what a command takes, and [the MCP module](../crates/tgclient/src/drive/mcp.rs) what a result
@@ -75,8 +75,9 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 - **Time**: the match plays in real time, and `speed` makes waits shorter. With `--dev`,
   `advance` plays game time at once instead and says the game time it got to.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
-  after one and before the next. Pause it first, and the match moves only when the pause ends or
-  `advance` plays it on. Orders can be given while it's paused. A scripted scene can't be paused: the pause comes once it ends.
+  after one and before the next. Pause it first, by `pause` or as part of a `survey`, and the match
+  moves only when the pause ends or `advance` plays it on. A `command` ends the pause unless it's
+  asked not to `resume`. A scripted scene can't be paused: the pause comes once it ends.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.

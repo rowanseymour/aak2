@@ -312,7 +312,7 @@ mod tests {
         let tools = playtester.tools();
         let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         names.sort();
-        assert_eq!(names, ["command", "pause", "speed", "survey"]);
+        assert_eq!(names, ["command", "speed", "survey"]);
         world.insert_resource(crate::Dev(true));
         let template = JsonObject::from_iter([("template".into(), json!("squad"))]);
         assert_eq!(playtester.call("create", template).is_error, Some(true));
@@ -352,20 +352,47 @@ mod tests {
         }
     }
 
-    /// [triggers#script-heard-by-press]: ../../../../docs/spec/triggers.toml
     #[test]
-    fn only_a_playtesters_command_plays_a_paused_match_on() {
+    fn a_survey_pauses_the_match_only_when_asked() {
+        let (mut world, game) = playing();
+        seen(&mut world);
+        for asked in [json!({}), json!({"pause": false})] {
+            let called = call(&mut world, game.clone(), "survey", asked);
+            assert_eq!(called["structuredContent"]["ok"]["paused"], false);
+        }
+        // One that doesn't ask leaves a paused match paused.
+        for asked in [json!({"pause": true}), json!({})] {
+            let called = call(&mut world, game.clone(), "survey", asked);
+            let ok = &called["structuredContent"]["ok"];
+            assert_eq!(ok["paused"], true, "{called}");
+            assert!(ok.get("pause").is_none(), "{called}");
+        }
+        let called = call(&mut world, game, "survey", json!({"paused": true}));
+        let refused = &called["structuredContent"]["refused"];
+        assert_eq!(refused["error"], "bad_request", "{called}");
+    }
+
+    #[test]
+    fn a_command_plays_a_paused_match_on_unless_asked_not_to() {
         let (mut world, game) = playing();
         seen(&mut world);
         let paused = |world: &World| world.resource::<crate::Orders>().pausing();
         call(&mut world, game.clone(), "pause", json!({"state": true}));
-        call(&mut world, game.clone(), "command", json!({}));
+        call(
+            &mut world,
+            game.clone(),
+            "command",
+            json!({"resume": false}),
+        );
         assert!(paused(&world));
-        let playtester = || playtest::Playtester(game.clone());
-        let bad = json!({"orders": "none"});
-        call_on(&mut world, playtester(), "command", bad);
-        assert!(paused(&world));
-        call_on(&mut world, playtester(), "command", json!({}));
+        call(
+            &mut world,
+            game.clone(),
+            "command",
+            json!({"orders": "none"}),
+        );
+        assert!(paused(&world), "a command that can't be read does nothing");
+        call(&mut world, game, "command", json!({}));
         assert!(!paused(&world));
     }
 

@@ -1,7 +1,7 @@
 ---
 name: playtester
 description: Plays one map of AA or K2 through to its end as a person would, with the game's own tools, and answers with its findings and notes as JSON. The /playtest skill starts the game first and starts it, naming the run's folder and its notes.
-tools: mcp__game__command, mcp__game__survey, mcp__game__pause, mcp__game__speed, Read, Bash
+tools: mcp__game__command, mcp__game__survey, mcp__game__speed, Read, Bash
 mcpServers:
   - game:
       type: http
@@ -23,11 +23,12 @@ you needn't check or sum it up yourself.
 - Aim to complete every objective the map gives, secondary ones included, not only what wins
   it. Before doing what ends the match, check the objectives the last survey showed and finish the rest
   first if you can.
-- Play in rounds: `pause` the match (`state` true), `survey` it, think, give a `command`, which
-  plays the match on before it presses anything, and wait with `sleep` in Bash. With nothing to
-  order, play it on with `pause` (`state` false). The match plays in real time while it isn't
-  paused, and only then, so take the time you need while it is. A command that only asks to
-  `explain` plays it on too: `pause` again if you need time over the answer.
+- Play in rounds: `survey` the match with `pause` true, think, give a `command`, which plays the
+  match on before it presses anything, and wait with `sleep` in Bash. With nothing to order, an
+  empty `command` plays it on. The match plays in real time while it isn't paused, and only then,
+  so take the time you need while it is. Give a command that only asks to `explain` `resume`
+  false, to think over the answer, but never one that gives orders: a mission may not notice
+  what's pressed while it's paused.
 - A `command` says only whether each order was accepted. Your next survey shows what came of it:
   check that things set off, and that what you bought came out.
 - Nothing wakes you when something happens, so choose waits by what's going on: a few seconds in a
@@ -62,12 +63,12 @@ you needn't check or sum it up yourself.
 - Don't count your own mistakes, or a refusal the screen explains.
 - A shot is a survey whose screenshot is worth showing a person, such as a fight, a base you
   built or something that looks wrong, with a caption. The best may go in the README, so when
-  something looks good, point the `camera` at it, play on, and `survey` before you pause: a
-  paused match has "Paused" across its screenshot.
+  something looks good, point the `camera` at it with a `command` and `survey` while the match
+  plays: one already paused has "Paused" across its screenshot.
 - A note is what would help the next playtester of this map play it, such as what a mission
   wants and where. What's wrong with the game is a finding, not a note.
 - If you're truly stuck, say why, and stop.
-- Leave the match paused when you stop.
+- Leave the match paused when you stop, by a last `survey`.
 
 When the match ends or you stop, answer with this JSON alone, every list possibly empty:
 

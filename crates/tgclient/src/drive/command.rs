@@ -5,9 +5,13 @@
 //! refusals. They're asked from the MCP side, as a client would ask them,
 //! and some look between their steps, such as for the menu a press opens.
 //!
-//! An order is done once its last press or click is taken. None plays the
-//! match on to see what comes of it, so they can be given while it's paused,
-//! and a later look shows how they went.
+//! An order is done once its last press or click is taken. None waits to see
+//! what comes of it: a later look shows how they went. A command plays a
+//! paused match on before pressing anything, unless asked not to, as a
+//! mission's triggers only follow presses made while it plays
+//! ([triggers#script-heard-by-press]).
+//!
+//! [triggers#script-heard-by-press]: ../../../../docs/spec/triggers.toml
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -105,6 +109,13 @@ pub(super) enum Order {
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Command {
+    /// Plays a paused match on before anything's pressed, and leaves it
+    /// playing. With false, a paused match stays paused: orders are taken
+    /// and paid for, but your things only act on them once it plays on, and
+    /// a mission sees only what's selected then: to select what one asks
+    /// for, make that the last order and play on.
+    #[serde(default = "resumes")]
+    pub(super) resume: bool,
     #[serde(default)]
     pub(super) orders: Vec<Given>,
     /// A special operation to call in.
@@ -127,6 +138,10 @@ pub(super) struct Command {
     /// What the command is meant to do, for a log.
     #[serde(default)]
     pub(super) why: Option<String>,
+}
+
+fn resumes() -> bool {
+    true
 }
 
 /// What some of the player's things are to do, in the words their
@@ -320,7 +335,12 @@ impl Player<'_> {
             Err(refused) => json!({"refused": refused}),
         };
         let mut out = serde_json::Map::new();
-        if let Err(refused) = self.close_panel() {
+        if command.resume
+            && let Err(refused) = self.ask("pause", json!({"state": false}))
+        {
+            out.insert("resume".into(), json!({"refused": refused}));
+        }
+        if let Err(refused) = self.close_panel(command.resume) {
             out.insert("closed".into(), json!({"refused": refused}));
         }
         if let Some(view) = &command.camera {
@@ -365,9 +385,14 @@ impl Player<'_> {
         self.ask("camera", fields)
     }
 
-    /// Closes the panel that's up, if one is.
-    fn close_panel(&self) -> Result<(), Value> {
+    /// Closes the panel that's up, if one is. One that paused the match
+    /// itself would play it on, so unless that's to `resume`, a pause is
+    /// asked for first, which outlasts the panel.
+    fn close_panel(&self, resume: bool) -> Result<(), Value> {
         if self.buttons()?.iter().any(|b| b == CLOSE) {
+            if !resume && self.look()?["paused"] == true {
+                self.ask("pause", json!({"state": true}))?;
+            }
             self.press(CLOSE, Mouse::Left)?;
         }
         Ok(())
@@ -803,6 +828,28 @@ mod tests {
         assert_eq!(taken["orders"][0]["do"], "select");
         assert_eq!(taken["orders"][0]["refused"]["error"], "unknown");
         assert_eq!(taken["open"], json!({"ok": null}));
+    }
+
+    #[test]
+    fn a_match_kept_paused_stays_so_when_a_panel_that_paused_it_is_closed() {
+        for (paused, resume, pauses) in [
+            (true, false, vec![json!(true)]),
+            (false, false, vec![]),
+            (true, true, vec![json!(false)]),
+        ] {
+            let fake = Fake::new(json!({"time": 0.0, "paused": paused, "selected": [],
+                "buttons": [{"id": "panel.close"}], "things": []}));
+            let command = Command::read(json!({"resume": resume})).unwrap();
+            Player { game: &fake }.take(&command);
+            let asked = fake.asked.borrow();
+            let at = |request: &str| asked.iter().position(|r| r["request"] == request);
+            let states: Vec<Value> = (asked.iter())
+                .filter(|r| r["request"] == "pause")
+                .map(|r| r["state"].clone())
+                .collect();
+            assert_eq!(states, pauses);
+            assert!(at("pause") < at("press"), "{asked:?}");
+        }
     }
 
     #[test]
