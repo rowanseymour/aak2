@@ -6,7 +6,7 @@ mcpServers:
   - game:
       type: http
       url: http://127.0.0.1:4518/playtest
-model: haiku
+model: sonnet
 ---
 
 # Playtester
