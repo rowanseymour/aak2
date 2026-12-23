@@ -4,16 +4,15 @@ arguments, until its mission ends.
 
     with Match("tutorial01") as match:
         match.move([4097], [140, 96])
-        match.wait(30)
+        match.pause(state=False)
+        time.sleep(30)
         match.look()["things"]
 
 The game folder comes from data, else AA_INSTALL (or K2_INSTALL for K2).
 The tools offer only what a player has, so a run proves a map can be
 played fairly. The orders are the game's own; this only starts the match,
-waits, ends it and says how. With dev, the game also takes its cheats, for setting a scenario up,
-such as create. The match stays paused, and plays on only while `wait` or
-`until` plays it on. A match that ends with the player not winning leaves a
-screenshot, a save and the game's log, which stderr names.
+paused, ends it and says how. A match that ends with the player not winning
+leaves a screenshot, a save and the game's log, which stderr names.
 """
 
 import json
@@ -35,10 +34,6 @@ ROOT = Path(__file__).resolve().parent.parent
 ANSWER_WAIT = 600
 # The MCP protocol version asked for.
 PROTOCOL = "2025-06-18"
-# Game seconds `until` allows for what it waits on unless told otherwise.
-WAIT_LIMIT = 60
-# Game seconds it plays between looks.
-SLICE = 0.5
 # Game seconds something of the player's that's moving stays in one place
 # before it's taken as stuck: long, since look can't tell a regiment held up
 # from one standing to fight.
@@ -239,7 +234,7 @@ class Match:
     that goes with a match won."""
 
     def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
-                 hud="modern", limit=None, poll=0.1, dev=False, args=(),
+                 hud="modern", limit=None, poll=0.1, args=(),
                  program=None, options=None, port=None, scratch=None):
         data = data or os.environ.get(f"{game.upper()}_INSTALL")
         if not data:
@@ -265,8 +260,6 @@ class Match:
         else:
             match = []
         menus = not match
-        if dev:
-            match.append("--dev")
         match.append("--headless")
         settings = {"hud": hud, **(options or {})}
         (self.scratch / "options.toml").write_text(
@@ -377,32 +370,11 @@ class Match:
         """Hurries on the scripted scene playing."""
         self._did(self.ask("command", skip_scene=True)["skip_scene"])
 
-    def create(self, template, at=None, kingdom=None):
-        fields = {"at": list(at) if at is not None else None, "kingdom": kingdom}
-        return self.ask("create", template=template,
-                        **{k: v for k, v in fields.items() if v is not None})
-
     def record(self, file=None):
         """How many steps the match has played and its hash, which runs
         that have played out the same way share; given a file, also keeps
         the match so far there as a film for tgserver."""
         return self.mcp.ask("record", **({"file": str(file)} if file else {}))
-
-    def wait(self, seconds):
-        """Plays on for seconds of game time, answering with the game time."""
-        return self.ask("advance", seconds=float(seconds))["time"]
-
-    def until(self, met, what, seconds=WAIT_LIMIT):
-        """Plays on until `met` holds of a look, answering with that look,
-        or fails, saying `what` was waited for, once seconds have gone."""
-        seen = self.look()
-        limit = seen["time"] + seconds
-        while not met(seen):
-            if seen["time"] >= limit:
-                raise Failed(f"not {what} within {seconds:g} game seconds")
-            self.wait(SLICE)
-            seen = self.look()
-        return seen
 
     def check(self):
         """Raises Ended once the mission is over, its time is up or a unit
