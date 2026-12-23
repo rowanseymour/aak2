@@ -393,8 +393,8 @@ impl GameData {
         })
     }
 
-    /// What each ability can be given on, by id: everything that isn't
-    /// invulnerable for one whose `targets` is `NULL` or missing.
+    /// What each ability can be given on, by id: anything with health
+    /// that isn't invulnerable for one whose `targets` is `NULL` or missing.
     pub fn ability_targets(&self) -> HashMap<Id, Targets> {
         let definitions = self.definitions();
         (definitions.abilities.iter())

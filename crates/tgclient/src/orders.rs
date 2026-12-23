@@ -1038,6 +1038,7 @@ pub(crate) mod testing {
             id: i * 2 + 1,
             template: "squad".into(),
             owner: owners[i as usize],
+            position: None,
             facing: [0.0, 1.0],
             members: vec![Member {
                 id: i * 2 + 2,
@@ -1114,6 +1115,7 @@ pub(crate) mod testing {
             id: 50,
             template: "hq".into(),
             owner: 1,
+            position: None,
             facing: [0.0, 1.0],
             members: Vec::new(),
             formations: Vec::new(),

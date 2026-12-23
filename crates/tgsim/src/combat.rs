@@ -8,12 +8,12 @@ use tgdata::{
 };
 use tgmap::Obstacle;
 
-use crate::abilities::{AtRegiment, Rating};
+use crate::abilities::Rating;
 use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, Target, TurretAim,
-    Use, UseOn, World, ahead, bounding_radius, distance, heading, targets::User, wrap,
+    Use, World, ahead, bounding_radius, distance, heading, targets::User, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -383,9 +383,6 @@ pub(crate) enum Aimed {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShotAt {
     Thing(Target),
-    /// A regiment aimed at as a whole, by index into
-    /// [`World::organizations`], at its position as the shot went off.
-    Regiment(usize, [f32; 2]),
     /// A spot on the ground.
     Ground([f32; 2]),
 }
@@ -682,10 +679,7 @@ impl World {
     /// The part of [`World::act`] that decides and fires.
     fn act_now(&mut self, u: usize, fired: &mut Fired) {
         let r = self.units[u].organization;
-        if self.held_back(u, r)
-            || self.carry_on_use(u, fired)
-            || self.at_ordered_regiment(u, r, fired)
-        {
+        if self.held_back(u, r) || self.carry_on_use(u, fired) {
             return;
         }
         // Still on a target it's fighting, a new one doesn't hold it up.
@@ -740,51 +734,13 @@ impl World {
         let Some(using) = self.units[u].using else {
             return false;
         };
-        let follows = match using.target {
-            UseOn::Thing(t) => self.fighter(t).is_some().then(|| self.position(t)),
-            UseOn::Regiment(e) => {
-                (self.survivors(e).next().is_some()).then(|| self.organizations[e].banner.at)
-            }
-        };
+        let follows = (self.fighter(using.target).is_some()).then(|| self.position(using.target));
         if follows.is_some_and(|at| !self.turn_to_use(u, using.weapon, at)) {
             return true;
         }
         self.units[u].using = None;
         self.go_off(u, using, fired);
         true
-    }
-
-    /// Has the unit at `u` act on the regiment its organization at `r` is
-    /// ordered to attack as a whole, if any. Returns whether that's all it
-    /// does this tick.
-    fn at_ordered_regiment(&mut self, u: usize, r: usize, fired: &mut Fired) -> bool {
-        let Some(e) = self.ordered_regiment(r) else {
-            return false;
-        };
-        let mut rng = self.rng;
-        let decided = self.decide_regiment(u, e, &mut rng);
-        self.rng = rng;
-        match decided {
-            AtRegiment::Fire(pick) => {
-                let unit = &mut self.units[u];
-                (unit.decided, unit.met) = (self.time, None);
-                self.attack_regiment(u, e, pick, fired);
-                true
-            }
-            // Its way to the regiment isn't a walk that keeps it from
-            // fighting, and the enemy it's drawn off to is its target
-            // now even if it couldn't go after one that hit it.
-            AtRegiment::DrawnOff(a) => {
-                self.units[u].halt();
-                self.units[u].target = Some(a);
-                self.organizations[r].take_order(Order::Move);
-                false
-            }
-            AtRegiment::Over => {
-                self.call_off_lone_attack(u);
-                true
-            }
-        }
     }
 
     /// What the unit at `u`, of the organization at `r`, does with nothing
@@ -850,7 +806,7 @@ impl World {
         }
         let using = Use {
             weapon: pick.weapon,
-            target: UseOn::Thing(t),
+            target: t,
             at: self.position(t),
         };
         self.units[u].afresh = self.afresh_after_use(u, pick.weapon, t);
@@ -866,37 +822,6 @@ impl World {
         }
     }
 
-    /// Has the unit at `u`, standing alone, act on `pick` against the
-    /// regiment `e` it was ordered to attack as a whole: close in on the
-    /// regiment's position, wait for its weapon, or start a use on the
-    /// regiment, seen through as any use is.
-    fn attack_regiment(
-        &mut self,
-        u: usize,
-        e: usize,
-        pick: crate::abilities::Pick,
-        fired: &mut Fired,
-    ) {
-        let at = self.organizations[e].banner.at;
-        if pick.rating == Rating::MoveIntoRange {
-            return self.close_on_spot(u, at, pick.range);
-        }
-        if self.units[u].moving() {
-            self.units[u].halt();
-        }
-        if pick.rating == Rating::Wait {
-            let most = WAIT_SECONDS;
-            self.units[u].busy = self.time + self.recharged_in(u, pick.weapon, most);
-            return;
-        }
-        let using = Use {
-            weapon: pick.weapon,
-            target: UseOn::Regiment(e),
-            at,
-        };
-        self.start_use(u, using, fired);
-    }
-
     /// Has the unit at `u` make the shot of `using` once it's turned, if
     /// [`World::shot_at`] finds it can go off. One that can't leaves the
     /// ability charged, but the use plays out all the same.
@@ -904,16 +829,8 @@ impl World {
         let (s, w) = (Target::Unit(u), using.weapon);
         let range = self.ranges(u)[w];
         let weapon = &self.weapons(s)[w];
-        let aimed = match using.target {
-            UseOn::Thing(t) => self.shot_at(s, weapon, range, t, using.at),
-            UseOn::Regiment(e) => self.shot_at_regiment(u, weapon, range, e, using.at),
-        };
-        let on = |aimed: Aimed| match using.target {
-            UseOn::Thing(t) => ShotAt::Thing(t),
-            UseOn::Regiment(e) => ShotAt::Regiment(e, self.aimed_point(aimed)),
-        };
-        match aimed {
-            Some(aimed) => self.fire(u, w, aimed, on(aimed), fired),
+        match self.shot_at(s, weapon, range, using.target, using.at) {
+            Some(aimed) => self.fire(u, w, aimed, ShotAt::Thing(using.target), fired),
             None => {
                 let weapon = weapon.clone();
                 self.play_out(u, &weapon);
@@ -970,36 +887,6 @@ impl World {
             && self.in_arc_at(s, weapon, at)
     }
 
-    /// Where the unit at `u`'s shot with `weapon`, reaching `range`, at
-    /// the regiment `e` aimed at as a whole goes off, tested afresh as it
-    /// does: at the regiment's position, while some of it's left to fire
-    /// on there; once its last unit's died, at `from`, where it stood as
-    /// the use started, for a weapon that can be fired at the ground, as
-    /// for any target that's left the map, a regiment having no body to
-    /// leave behind. `None` for a shot that can't go off.
-    pub(crate) fn shot_at_regiment(
-        &self,
-        u: usize,
-        weapon: &Weapon,
-        range: f32,
-        e: usize,
-        from: [f32; 2],
-    ) -> Option<Aimed> {
-        let s = Target::Unit(u);
-        let standing = self.survivors(e).next().is_some();
-        let at = match standing {
-            true => self.organizations[e].banner.at,
-            false => from,
-        };
-        let gap = self.gap_to_spot(s, at);
-        let beyond = gap.is_some_and(|g| g > range);
-        let fires = match standing {
-            true => self.bears_on_regiment(u, weapon, e),
-            false => self.could_aim_at_spot(s, weapon, at, gap),
-        };
-        (fires && !beyond).then_some(Aimed::Ground(at))
-    }
-
     /// Has the unit at `u` play out a use of `weapon` whose shot didn't go
     /// off: it goes through the motions, but fires nothing.
     pub(crate) fn play_out(&mut self, u: usize, weapon: &Weapon) {
@@ -1049,14 +936,7 @@ impl World {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
         self.units[u].shot_at = Some(on);
-        let before = fired.launched.len();
         self.fire_as(u, w, aimed, bombard, fired);
-        // Its projectile lands on the regiment, if any of it's left then.
-        if let ShotAt::Regiment(e, _) = on {
-            for p in &mut fired.launched[before..] {
-                p.regiment = Some(e);
-            }
-        }
     }
 
     /// As [`World::fire`], the shot bombardment or not as `bombard` says,
@@ -1185,13 +1065,7 @@ impl World {
                     hits,
                 ),
             };
-            let target = match (p.target, p.regiment) {
-                (Some(t), _) => ShotAt::Thing(t),
-                (None, Some(e)) if self.survivors(e).next().is_some() => {
-                    ShotAt::Regiment(e, self.organizations[e].banner.at)
-                }
-                _ => ShotAt::Ground(p.at),
-            };
+            let target = p.target.map_or(ShotAt::Ground(p.at), ShotAt::Thing);
             self.landings.push(Landing {
                 time: now,
                 lands: p.lands,
@@ -1500,7 +1374,6 @@ impl World {
             shot: weapon.clone(),
             damage: self.main_damage(s, weapon),
             target: aimed.thing(),
-            regiment: None,
             set_off,
             at: self.impact(s, weapon, led),
             lands: self.time + seconds,

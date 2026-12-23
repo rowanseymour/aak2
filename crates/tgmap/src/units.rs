@@ -293,6 +293,11 @@ pub(crate) fn health(thing: &Thing) -> f32 {
         .map_or(1.0, |b| b.health)
 }
 
+/// The experience a placed organization has earned.
+fn experience(thing: &Thing) -> f32 {
+    thing.actor().and_then(|a| a.experience()).unwrap_or(0.0)
+}
+
 /// Whether the map saved a placed object's defender awake.
 pub(crate) fn awake(thing: &Thing) -> bool {
     (thing.actor().and_then(|a| a.defender())).is_some_and(|d| d.id >= 0)
@@ -319,6 +324,9 @@ pub struct Organization {
     pub template: Id,
     /// The owning [`Player::id`].
     pub owner: u32,
+    /// Where a map stands it, for one a building stands in: with no
+    /// members of its own to go by, and not always where its building is.
+    pub position: Option<[f32; 2]>,
     /// The way it faces, a unit vector.
     pub facing: [f32; 2],
     pub members: Vec<Member>,
@@ -625,7 +633,7 @@ pub(crate) fn organizations(
             organization.hq = attached.get(&t.head.id).copied();
             organization.leader = stored_leader(stored, &held);
             organization.morale = stored.morale;
-            organization.experience = t.experience().unwrap_or(0.0);
+            organization.experience = experience(t);
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
@@ -1156,8 +1164,10 @@ pub(crate) fn emptied(t: &Thing, owner: u32, ranges: Ranges) -> Organization {
         id: t.head.id,
         template: Id::from(t.head.template.as_str()),
         owner,
+        position: Some(ground_position(t)),
         facing: unit_facing(t),
         members: Vec::new(),
+        experience: experience(t),
         ..one_place(ranges)
     }
 }
@@ -1169,6 +1179,7 @@ fn one_place(ranges: Ranges) -> Organization {
         template: Id::from(""),
         owner: 0,
         hq: None,
+        position: None,
         facing: UNTURNED,
         members: Vec::new(),
         formations: vec![Formation {

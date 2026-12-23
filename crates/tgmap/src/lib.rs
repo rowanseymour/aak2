@@ -2657,6 +2657,7 @@ mod tests {
         // It packs into its place in the organization, which keeps its id.
         let o = b.organization.as_ref().unwrap();
         assert_eq!((o.id, o.template.as_str(), o.owner), (10, "hq_unpacked", 2));
+        assert_eq!(o.position, Some([10.0, 0.0]));
         assert!(o.members.is_empty());
         assert!(b.obstacle.is_some());
         assert!(

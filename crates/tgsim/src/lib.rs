@@ -176,8 +176,6 @@ pub struct Projectile {
     pub damage: f32,
     /// What it was fired at; none for a spot on the ground.
     pub target: Option<Target>,
-    /// The regiment it was fired at as a whole, if it was.
-    pub regiment: Option<usize>,
     /// Where it set off from.
     pub set_off: [f32; 2],
     /// Where it lands.
@@ -219,9 +217,8 @@ pub struct Landing {
     pub weapon: Option<usize>,
     /// The weapon that fired it.
     pub shot: Weapon,
-    /// What it landed on: the thing it was fired at; a regiment it was
-    /// fired at as a whole while some of it's left; else the spot it
-    /// landed on.
+    /// What it landed on: the thing it was fired at, else the spot
+    /// it landed on.
     pub target: ShotAt,
     pub at: [f32; 2],
     /// The things its shot was applied to.
@@ -907,20 +904,10 @@ struct Leg {
 struct Use {
     /// By index into its fighter's weapons.
     weapon: usize,
-    target: UseOn,
+    target: Target,
     /// Where the target stood as the use started, where the shot goes
     /// should the target leave the map meanwhile.
     at: [f32; 2],
-}
-
-/// What a [`Use`] is aimed at.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum UseOn {
-    Thing(Target),
-    /// A regiment a unit standing alone was ordered to attack as a whole,
-    /// by index into [`World::organizations`]: a thing with no health or
-    /// shape, aimed at where its position is.
-    Regiment(usize),
 }
 
 /// A thing a unit's move at it failed to reach
@@ -2395,7 +2382,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, damage, target, regiment, set_off, at, lands, fired, bombard, saved_as } skip {
+digest!(Projectile { from, by, weapon, damage, target, set_off, at, lands, fired, bombard, saved_as } skip {
     // Its firer's template's.
     shot,
 });
@@ -2426,18 +2413,7 @@ crate::hash::digest_enum!(Piece { Organization(r), Building(b) });
 
 crate::hash::digest_enum!(crate::targets::Thing { Organization(r), Unit(u), Building(b), Prop(p) });
 
-impl Digest for UseOn {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            // Tagged past a thing's own tags, so a use on a thing hashes
-            // as it always has.
-            UseOn::Thing(t) => t.digest(h),
-            UseOn::Regiment(r) => (2u8, r).digest(h),
-        }
-    }
-}
-
-crate::hash::digest_enum!(ShotAt { Thing(t), Regiment(r, at), Ground(at) });
+crate::hash::digest_enum!(ShotAt { Thing(t), Ground(at) });
 
 crate::hash::digest_enum!(Target { Unit(u), Building(b) });
 

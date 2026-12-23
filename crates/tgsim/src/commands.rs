@@ -581,22 +581,8 @@ impl World {
 
     /// Whether some weapon of a member of the organization at `r` is for
     /// `enemy`: the `unit` of it, else any of its members, or the
-    /// building; for a unit standing alone that doesn't shell instead, a
-    /// whole regiment itself. Arcs and ranges don't count.
+    /// building. Arcs and ranges don't count.
     pub(crate) fn may_target(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
-        if let (Piece::Organization(e), None) = (enemy, unit)
-            && self.lone(r)
-            && !self.lone(e)
-            && !self.shells_instead(r)
-        {
-            let regiment = crate::targets::Thing::Organization(e);
-            return self.survivors(r).any(|u| {
-                let s = Target::Unit(u);
-                let user = self.user(s);
-                self.wielded(u)
-                    .any(|w| self.reaches(user, &w.targets, regiment))
-            });
-        }
         let targets: Vec<Target> = match unit {
             Some(u) => vec![Target::Unit(u)],
             None => self.targets_of(enemy).collect(),

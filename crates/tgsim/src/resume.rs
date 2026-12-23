@@ -235,11 +235,9 @@ impl World {
             };
             let named_by = |w: &crate::Weapon| w.id.as_ref() == shot.id.as_ref();
             let weapon = from.and_then(|s| self.weapons(s).iter().position(named_by));
-            // Aimed at a thing, or at a regiment as a whole.
-            let (target, regiment) = match thing(p.target) {
-                Some(Ok(t)) => (Some(t), None),
-                Some(Err(r)) => (None, Some(r)),
-                None => (None, None),
+            let target = match thing(p.target) {
+                Some(Ok(t)) => Some(t),
+                _ => None,
             };
             self.flying.push(Projectile {
                 from,
@@ -250,7 +248,6 @@ impl World {
                 // ([saved-games#load-shell-fields]).
                 damage: p.damage.unwrap_or(0.0),
                 target,
-                regiment,
                 set_off: [p.start[0], p.start[1]],
                 at: [p.end[0], p.end[1]],
                 lands: self.time + p.time_left,

@@ -245,12 +245,6 @@ impl World {
         }
     }
 
-    /// Whether the regiment `e` as a whole is what `targets` asks for, as
-    /// `s` sees it.
-    pub fn matches_regiment(&self, s: Target, targets: &Targets, e: usize) -> bool {
-        self.reaches(self.user(s), targets, Thing::Organization(e))
-    }
-
     /// The property of the slot the unit at `u` fills in its regiment,
     /// such as `captain`.
     pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {
@@ -318,16 +312,15 @@ impl World {
         (self.has_body(thing) && f.destructible && !invulnerable) || self.capturable_now(thing)
     }
 
-    /// Whether `t` has health, whatever it stands at: a living unit or a
-    /// building still on the map, disabled or not
-    /// ([combat#actor-organization-types]).
+    /// Whether `t` is a thing with health, whatever's left of it: a disabled
+    /// building with none still is ([combat#actor-organization-types]).
     ///
     /// [combat#actor-organization-types]: ../../../docs/spec/combat.toml
     pub(crate) fn has_body(&self, t: Thing) -> bool {
         match t {
             Thing::Organization(_) | Thing::Prop(_) => false,
             Thing::Unit(u) => self.units[u].fighter.is_some() && self.units[u].alive(),
-            Thing::Building(b) => !self.buildings[b].gone(),
+            Thing::Building(b) => self.buildings[b].max_health() > 0.0,
         }
     }
 
@@ -410,6 +403,15 @@ mod tests {
         assert!(!is(&w, Thing::Organization(0), "body"));
         w.units[2].die(0.0);
         assert!(!is(&w, Thing::Unit(2), "body"));
+    }
+
+    #[test]
+    fn a_building_disabled_at_no_health_still_has_a_body() {
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        (w.buildings[0].health, w.buildings[0].state) = (0.0, crate::State::Disabled);
+        assert!(w.has_body(Thing::Building(0)));
+        w.buildings[0].fighter.health = 0.0;
+        assert!(!w.has_body(Thing::Building(0)));
     }
 
     #[test]

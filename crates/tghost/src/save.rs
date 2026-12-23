@@ -1101,11 +1101,8 @@ impl Saving<'_> {
             let here = [lerp(p.set_off[0], p.at[0]), lerp(p.set_off[1], p.at[1])];
             // A saved one's shooter or target that isn't in the save stays
             // named as it was.
-            let target = match (p.target, p.regiment) {
-                (Some(t), _) => id_of(t),
-                (None, Some(r)) => world.organizations[r].id,
-                (None, None) => was.as_ref().map_or(0, |w| w.target),
-            };
+            let target = (p.target.map(id_of)).or(was.as_ref().map(|w| w.target));
+            let target = target.unwrap_or(0);
             let shooter = p.from.map(id_of).or(was.as_ref().map(|w| w.shooter));
             // A point as saved, its height included, while it's where it was.
             let kept_at = |at: [f32; 2], saved: Option<[f32; 3]>| match saved {

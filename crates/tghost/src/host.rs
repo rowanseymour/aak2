@@ -1827,6 +1827,7 @@ pub(crate) mod tests {
             id: i * 2 + 1,
             template: "squad".into(),
             owner: i + 1,
+            position: None,
             facing: [0.0, 1.0],
             members: vec![Member {
                 id: i * 2 + 2,
