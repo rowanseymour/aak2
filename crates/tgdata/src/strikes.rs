@@ -116,7 +116,7 @@ pub(crate) fn strike(
     let affliction = (a.effect.iter())
         .find_map(|e| Affliction::of(e.enchantment_property.as_ref()?, properties));
     Some(Strike {
-        targets: Targets::of(a.targets.as_deref()),
+        targets: Targets::of_ability(a.targets.as_deref()),
         area: a.area,
         full_within: a.attenuation_range_min.unwrap_or(1.0),
         edge_damage: a.attenuation_factor_max.unwrap_or(1.0),
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!((s.area, s.full_within, s.edge_damage), (16.0, 4.0, 0.25));
         assert_eq!(s.max_targets, 36);
         assert_eq!((s.delay, s.sight), (3.0, Some(eye)));
-        assert_eq!(s.targets, Targets::parse("+ACTOR -AIR"));
+        assert_eq!(s.targets, Targets::parse("+ACTOR -AIR -INVULNERABLE"));
         // Without a projectile it lands at once; without damage it's none.
         let mut now = bomb.clone();
         now.projectile_ids = None;

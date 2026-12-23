@@ -534,7 +534,7 @@ impl World {
             return None;
         }
         let ranges = self.ranges(u);
-        let near = |t: Target| self.within_operational(r, t);
+        let near = |t: Target| self.within_operational(r, t) && !self.of_city(t);
         // What it's found no way to is left out, its own target and the
         // one it was handed included ([combat#unreachable-left-out]).
         //
@@ -570,7 +570,7 @@ impl World {
             (self.organizations[r].candidates.as_ref()).filter(|_| !self.position_moving(r));
         let candidates: Vec<Target> = match listed {
             Some((_, list)) => (list.iter().copied())
-                .filter(|&t| self.fighter(t).is_some())
+                .filter(|&t| self.fighter(t).is_some() && !self.of_city(t))
                 .collect(),
             None => self.targets().filter(|&t| near(t)).collect(),
         };

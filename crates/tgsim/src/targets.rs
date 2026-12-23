@@ -327,6 +327,15 @@ impl World {
         }
     }
 
+    /// Whether `t` is a city's centre or one of a standing city's
+    /// buildings, which regiments never fight.
+    pub(crate) fn of_city(&self, t: Target) -> bool {
+        match t {
+            Target::Unit(_) => false,
+            Target::Building(b) => self.buildings[b].zone.is_some() || self.city_of(b).is_some(),
+        }
+    }
+
     /// Whether `t` could be captured by damage now: one that can be, with
     /// health, finished, and neither a city's centre nor one of a standing
     /// city's buildings.
@@ -339,11 +348,10 @@ impl World {
             }
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                let city = building.zone.is_some() || self.city_of(b).is_some();
                 building.health > 0.0
                     && building.fighter.capturable
                     && !building.constructing
-                    && !city
+                    && !self.of_city(Target::Building(b))
             }
         }
     }

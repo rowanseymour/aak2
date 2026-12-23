@@ -381,6 +381,20 @@ impl Targets {
         Targets::parse(text.unwrap_or(""))
     }
 
+    /// What an ability's own list names, as [`Targets::of`]: unless it asks
+    /// for `invulnerable` things, it excludes them
+    /// ([combat#ability-default-targets]).
+    ///
+    /// [combat#ability-default-targets]: ../../../docs/spec/combat.toml
+    pub(crate) fn of_ability(text: Option<&str>) -> Targets {
+        let mut targets = Targets::of(text);
+        let invulnerable = Id::from("invulnerable");
+        if !targets.required.contains(&invulnerable) && !targets.excluded.contains(&invulnerable) {
+            targets.excluded.push(invulnerable);
+        }
+        targets
+    }
+
     pub(crate) fn parse(text: &str) -> Targets {
         let mut out = Targets::default();
         for word in text.split(|c: char| c == ',' || c.is_whitespace()) {
@@ -825,7 +839,7 @@ pub(crate) fn fighter(
                 range,
                 recharge: d.recharge_time.max(lasts),
                 amount,
-                targets: Targets::of(d.targets.as_deref()),
+                targets: Targets::of_ability(d.targets.as_deref()),
                 animation: (a.animation1.clone()).filter(|ids| named(ids).is_some()),
                 sounds: cues(&d.when_do),
                 lasts,
@@ -887,7 +901,7 @@ fn weapon(
         edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
         volley_area: d.volley_area,
         target_location: d.has(|f| f.target_location),
-        targets: Targets::of(d.targets.as_deref()),
+        targets: Targets::of_ability(d.targets.as_deref()),
         hits,
         centred_on_user: d.has(|f| f.center_on_source),
         animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
@@ -1032,6 +1046,20 @@ mod tests {
         assert_eq!(t.required, ids(&["enemy", "vehicle", "é"]));
         assert_eq!(t.excluded, ids(&["air", "mine"]));
         assert_eq!(Targets::parse(""), Targets::default());
+    }
+
+    #[test]
+    fn abilities_leave_invulnerable_things_alone_unless_they_ask_for_them() {
+        let ids = |names: &[&str]| names.iter().map(|&n| Id::from(n)).collect::<Vec<_>>();
+        let of = |text| Targets::of_ability(text);
+        assert_eq!(of(None).excluded, ids(&["invulnerable"]));
+        assert_eq!(of(Some("NULL")).excluded, ids(&["invulnerable"]));
+        assert_eq!(
+            of(Some("+enemy, -air")).excluded,
+            ids(&["air", "invulnerable"])
+        );
+        let scan = of(Some("+ACTOR, +SELF, +INVULNERABLE"));
+        assert_eq!(scan, Targets::parse("+ACTOR, +SELF, +INVULNERABLE"));
     }
 
     #[test]
@@ -1309,7 +1337,7 @@ mod tests {
             (Id::from("a"), gunner("!flying", "null")),
             (Id::from("c"), gunner("enemy", "flying")),
         ]);
-        let defined = ["enemy", "air"].map(Id::from);
+        let defined = ["enemy", "air", "invulnerable"].map(Id::from);
         let found: Vec<(&str, &str)> = undefined_types(&fighters, &defined)
             .into_iter()
             .map(|(name, by)| (name.as_str(), by.as_str()))
@@ -1391,7 +1419,10 @@ mod tests {
         assert_eq!(repair.animation.as_deref(), Some("build1"));
         let ids = |l: &[&str]| l.iter().map(|&t| Id::from(t)).collect::<Vec<_>>();
         assert_eq!(repair.targets.required, ids(&["constructable", "friend"]));
-        assert_eq!(repair.targets.excluded, ids(&["under_construction"]));
+        assert_eq!(
+            repair.targets.excluded,
+            ids(&["under_construction", "invulnerable"])
+        );
     }
 
     #[test]

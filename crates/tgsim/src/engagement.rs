@@ -748,7 +748,9 @@ impl World {
             (None, Piece::Organization(e)) => self.organizations[e].banner.at,
             (None, Piece::Building(b)) => self.buildings[b].position,
         };
-        if in_control && within(self.organizations[r].banner.at, there, reach) {
+        // It closes in on a city's building, but never fights it.
+        let fights = !matches!(enemy, Piece::Building(b) if self.of_city(Target::Building(b)));
+        if fights && in_control && within(self.organizations[r].banner.at, there, reach) {
             self.join(r, enemy);
             self.hold(r, enemy);
             self.hand_out_target(r, true);
@@ -779,9 +781,18 @@ impl World {
     }
 
     /// Whether the organization at `r` can engage `enemy`: something of it
-    /// is still there that one of its members has a weapon for.
+    /// is still there that one of its members has a weapon for. It never
+    /// engages a city's buildings, and what can be neither destroyed nor
+    /// captured only as its attack order's target
+    /// ([combat#engageable-enemies]).
+    ///
+    /// [combat#engageable-enemies]: ../../../docs/spec/combat.toml
     pub(crate) fn can_engage(&self, r: usize, enemy: Piece) -> bool {
+        if self.piece_tier(r, enemy) == 1 {
+            return false;
+        }
         match enemy {
+            Piece::Building(b) if self.of_city(Target::Building(b)) => false,
             Piece::Organization(e) => self.survivors(e).any(|u| self.fires_on(r, Target::Unit(u))),
             Piece::Building(b) => self.fires_on(r, Target::Building(b)),
         }
@@ -1708,6 +1719,41 @@ mod tests {
         w.buildings[0].state = State::Destroyed(w.time);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].order, Order::Move);
+    }
+
+    #[test]
+    fn organizations_close_in_on_a_citys_buildings_but_never_fire_on_them() {
+        // Destructible, as the campaigns' oil refinery is.
+        let mut centre = building(20, 2, [10.0, 30.0]);
+        centre.zone = Some(20.0);
+        centre.members = vec![21];
+        let house = building(21, 2, [18.0, 30.0]);
+        for b in 0..2 {
+            let mut w = siege(&[centre.clone(), house.clone()]);
+            w.organizations[0].formations[0].aggressive = true;
+            let attack = Command::Pursue {
+                organization: 0,
+                enemy: Piece::Building(b),
+                unit: None,
+            };
+            w.apply(1, attack).unwrap();
+            assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(b)));
+            let from = w.units[0].position;
+            run(&mut w, 20.0);
+            assert!(distance(w.units[0].position, from) > 5.0);
+            assert!(w.organizations[0].engaged.is_empty());
+            assert!(w.buildings.iter().all(|b| b.health == 100.0));
+        }
+    }
+
+    #[test]
+    fn organizations_engage_what_cant_be_taken_only_as_ordered() {
+        let mut block = building(20, 2, [10.0, 30.0]);
+        block.fighter.destructible = false;
+        let mut w = siege(&[block]);
+        assert!(!w.can_engage(0, Piece::Building(0)));
+        w.organizations[0].order = Order::Pursue(Piece::Building(0));
+        assert!(w.can_engage(0, Piece::Building(0)));
     }
 
     #[test]
