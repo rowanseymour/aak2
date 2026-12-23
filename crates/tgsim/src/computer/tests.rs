@@ -2916,6 +2916,25 @@ fn it_sends_its_engineer_to_repair_a_damaged_building() {
 }
 
 #[test]
+fn its_engineer_builds_again_once_what_it_was_repairing_is_taken() {
+    let mut w = damaged_house(0.5);
+    let house = w.buildings.len() - 1;
+    let piece = crate::Piece::Building(house);
+    let repair = Command::Repair {
+        organization: 0,
+        piece,
+    };
+    w.apply(1, repair).unwrap();
+    // It still has another there to build beside.
+    w.add_buildings(&[testing::building(10, 1, [25.0, 25.0])]);
+    let orders = |w: &World| planner(vec![likes_bunkers()]).thought(w, 1);
+    assert!(!builds(&orders(&w)), "it's busy");
+    w.buildings[house].owner = 2;
+    assert_eq!(w.organizations[0].task.mending, Some(piece));
+    assert!(builds(&orders(&w)));
+}
+
+#[test]
 fn it_repairs_nothing_at_full_health() {
     let orders = planner(vec![repairs_houses()]).thought(&damaged_house(1.0), 1);
     assert_eq!(repairs(&orders), Vec::<&Command>::new());
