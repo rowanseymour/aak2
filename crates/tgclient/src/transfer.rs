@@ -18,6 +18,7 @@ const LONGEST: usize = 10;
 
 /// What the box says, and what its buttons step the amount by.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct Words {
     title: String,
     step: u32,

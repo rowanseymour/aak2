@@ -655,6 +655,15 @@ pub(crate) fn offered_to(world: &mut World, selection: Selection) -> Vec<Offered
         .unwrap_or_default()
 }
 
+/// `entry`, with the order that only opens the Build menu given as the menu
+/// it opens.
+fn opens(entry: Entry) -> Entry {
+    match entry {
+        Entry::Order(i) if ORDERS[i].1 == Some(Give::Build) => Entry::Open(Menu::Build),
+        entry => entry,
+    }
+}
+
 /// [`offered_to`], as a system.
 fn offers(
     In(selection): In<Selection>,
@@ -693,6 +702,7 @@ fn offers(
                 continue;
             };
             let why = whys[slot].clone();
+            let entry = opens(entry);
             let delivered = match entry {
                 Entry::Recruit(i) => menu.get(i).is_some_and(|r| r.menu == Menu::Location),
                 _ => false,

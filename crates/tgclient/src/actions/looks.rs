@@ -20,6 +20,7 @@ use super::{
 
 /// How a button shows.
 #[derive(Clone)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct Look {
     pub(crate) name: String,
     /// What it does, and why it can't be pressed when it can't.
@@ -45,6 +46,7 @@ pub(crate) struct Recruit {
 
 /// What the game says of a recruit it refuses.
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct RecruitWords {
     /// For one the side can't afford, given its name and cost.
     pub(crate) affording: String,
@@ -110,6 +112,7 @@ pub(crate) struct TeamCommand {
 
 /// The icons and names of the buttons, loaded with the match.
 #[derive(Resource)]
+#[cfg_attr(test, derive(Default))]
 pub struct Looks {
     /// Per [`ORDERS`], its place and look.
     pub(crate) orders: Vec<(Option<Place>, Look)>,
@@ -176,6 +179,20 @@ pub struct Looks {
     /// The file each icon was read from, as its pixels are gone once it's
     /// first drawn.
     sources: HashMap<AssetId<Image>, String>,
+}
+
+#[cfg(test)]
+impl Looks {
+    /// Those of a game whose data gives its orders' buttons slots alone.
+    pub(crate) fn bare() -> Looks {
+        let place = |slot| Some(Place { slot, high: false });
+        Looks {
+            orders: (0..ORDERS.len())
+                .map(|i| (place(i % super::SLOTS), Look::default()))
+                .collect(),
+            ..Default::default()
+        }
+    }
 }
 
 impl Looks {

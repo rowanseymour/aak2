@@ -583,6 +583,7 @@ impl Recruiter {
 
 /// What the display is drawn with, loaded with the match.
 #[derive(Resource)]
+#[cfg_attr(test, derive(Default))]
 pub struct Looks {
     /// Templates' and technologies' names, by id.
     pub(crate) names: HashMap<Id, String>,
@@ -2186,6 +2187,75 @@ fn hq_state(sim: &World, b: usize) -> Option<Id> {
 /// of its states.
 fn building_state(sim: &World, b: usize) -> Option<Id> {
     sim.weightiest(&sim.building_states(b)).cloned()
+}
+
+/// What the display says at a glance of a thing of the player's.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub(crate) struct Glance {
+    /// What it's doing, in the words of the display's status line.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) doing: String,
+    /// As a share of its most, from 0 to 1, for what has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) morale: Option<f32>,
+    /// Whether it needs supply and is going without.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) out_of_supply: bool,
+    /// How much of its supply stockpile is left, from 0 to 1, for a
+    /// building that passes supply on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) stockpile: Option<f32>,
+    /// The id of the HQ it's attached to: its building's, while unpacked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hq: Option<u32>,
+    /// What it's recruiting or researching, first the one under way, as
+    /// orders name them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) queue: Vec<String>,
+}
+
+impl Glance {
+    pub(crate) fn organization(sim: &World, looks: Option<&Looks>, r: usize) -> Glance {
+        let organization = &sim.organizations[r];
+        // An unpacked HQ goes by its building's id, as it's clicked by.
+        let hq = organization.hq.map(|hq| {
+            let building = (0..sim.buildings.len())
+                .find(|&b| !sim.buildings[b].gone() && sim.hq_of(b) == Some(hq));
+            building.map_or(hq, |b| sim.buildings[b].id)
+        });
+        Glance {
+            doing: worded(looks, organization_state(sim, r)),
+            morale: (organization.morale_max > 0.0).then(|| share(sim, Fill::Morale(r))),
+            out_of_supply: sim.lacks_supply(r),
+            stockpile: None,
+            hq,
+            queue: (sim.recruiting_unit(r))
+                .map_or(Vec::new(), |u| waiting(sim, Recruiter::Unit(u))),
+        }
+    }
+
+    pub(crate) fn building(sim: &World, looks: Option<&Looks>, b: usize) -> Glance {
+        Glance {
+            doing: worded(looks, hq_state(sim, b).or_else(|| building_state(sim, b))),
+            morale: None,
+            out_of_supply: sim.out_of_supply(b),
+            stockpile: shows_stockpile(sim, b).then(|| share(sim, Fill::Stockpile(b))),
+            hq: None,
+            queue: waiting(sim, Recruiter::Building(b)),
+        }
+    }
+}
+
+/// The display's words for an actor state.
+fn worded(looks: Option<&Looks>, state: Option<Id>) -> String {
+    (looks.zip(state)).map_or(String::new(), |(looks, id)| looks.state(id.as_str()))
+}
+
+/// What's in `of`'s queue, as orders name it.
+fn waiting(sim: &World, of: Recruiter) -> Vec<String> {
+    (of.queue(sim).iter())
+        .map(|c| ui::slug(c.template().as_str()))
+        .collect()
 }
 
 /// How full a bar filled as `fill` says is, from 0 to 1.
