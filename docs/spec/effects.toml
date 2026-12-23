@@ -224,7 +224,7 @@ text = '''
 - `TARGET_HIT_POSITION`: a point on the target's outside, on the side facing the attacker (below).
 - `SOURCE_ABILITY_POSITION`: the attacker's firing point, where its projectiles start (below). No stock command uses it.
 - `MAP_CENTER`: the middle of the map, on the ground.
-- When an ability's target is a spot on the ground (a bombardment of a place, a shot at the ground), there's no target thing: `TARGET_GROUND` effects play at the spot, while `TARGET_THING` and `TARGET_HIT_POSITION` ones aren't made at all. A regiment aimed at as a whole ([combat](combat.toml#lone-unit-targets)) is a target thing with no model: `TARGET_THING` and `TARGET_GROUND` effects play on the ground at the regiment's position, and `TARGET_HIT_POSITION` ones aren't made. That holds as much for a projectile's landing as for an instant shot: a projectile aimed at a regiment that still stands as it lands has the regiment as its target; one whose regiment is gone by then lands on the ground ([combat](combat.toml#projectile-damage-on-landing)).
+- When an ability's target is a spot on the ground (a bombardment of a place, a shot at the ground), there's no target thing: `TARGET_GROUND` effects play at the spot, while `TARGET_THING` and `TARGET_HIT_POSITION` ones aren't made at all. A regiment given an operation as a whole (the Resupply operations, [special operations](special-ops.toml#individual-targets)) is a target thing with no model: `TARGET_THING` and `TARGET_GROUND` effects play on the ground at the regiment's position, and `TARGET_HIT_POSITION` ones aren't made.
 '''
 
 [[topic.rule]]

@@ -143,7 +143,7 @@ title = "Supply Drop crates"
 [[topic.rule]]
 id = "supply-drop-operation"
 tags = ["code", "data"]
-text = '''The Supply Drop special operation (`<nation>_supply_drop`: 400 faction experience, 600 seconds to recharge) is aimed at a point on the ground, or at any thing a click can pick, a regiment of either side or a building included ([special operations](special-ops.toml#null-targets-accept-all)). The nation's transport aircraft flies in and releases one crate (`<nation>_provisions`), which comes down by parachute and lands at the point (for a regiment, the regiment's position), or at the nearest clear spot to it. A regiment's leader usually stands on its position, so a drop on a regiment lands just beside it.'''
+text = '''The Supply Drop special operation (`<nation>_supply_drop`: 400 faction experience, 600 seconds to recharge) is aimed at a point on the ground or at a building; clicked on a regiment, it goes to the ground under the click ([special operations](special-ops.toml#null-targets-accept-all)). The nation's transport aircraft flies in and releases one crate (`<nation>_provisions`), which comes down by parachute and lands at the point, or at the nearest clear spot to it.'''
 
 [[topic.rule]]
 id = "supply-drop-aim"

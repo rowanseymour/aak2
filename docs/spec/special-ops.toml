@@ -209,7 +209,7 @@ The click:
 [[topic.rule]]
 id = "null-targets-accept-all"
 tags = ["code", "data"]
-text = '''An operation whose `targets` is `NULL` (empty text) accepts every thing: its own side's, an ally's or an enemy's, a regiment or a building alike. These are the summons and economy operations given by aiming (Supply Drop, Economic Aid, Military Gear Up, Lend Lease, Assembly Line, Rapid Deployment, Reorganization, Maskirovka, Panzer Hohle), so a click on any targetable thing gives them on that thing, and a click on the ground gives them at the clicked point. Supply Drop clicked on the player's own infantry regiment, as Tutorial 1 asks, goes to that regiment.'''
+text = '''An operation whose `targets` is `NULL` (empty text) accepts any building, or unit in no regiment, whoever's it is, unless it's `invulnerable`; it doesn't accept a regiment ([combat](combat.toml#ability-default-targets)), except that an unpacked Division HQ regiment counts as its HQ building, so a click on it gives the operation on that building. These are the summons and economy operations given by aiming (Supply Drop, Economic Aid, Military Gear Up, Lend Lease, Assembly Line, Rapid Deployment, Reorganization, Maskirovka, Panzer Hohle). A click on a building gives them on that building, and a click on the ground, or on any other regiment's unit, gives them at the clicked point of the ground. So Supply Drop clicked on the player's own infantry regiment, as Tutorial 1 asks, goes to the ground clicked, not to the regiment's position.'''
 
 [[topic.rule]]
 id = "clicked-thing-refused"
