@@ -178,7 +178,7 @@ fn enchantment(
         .collect();
     let given = Affliction::of(p, properties)?;
     Some(Enchantment {
-        targets: Targets::of(a.targets.as_deref()),
+        targets: Targets::of_ability(a.targets.as_deref()),
         area: a.area,
         max_targets: a.max_targets.unwrap_or(0),
         property: given.property,
@@ -381,12 +381,12 @@ impl GameData {
         })
     }
 
-    /// What each ability can be given on, by id: everything for one whose
-    /// `targets` is `NULL` or missing.
+    /// What each ability can be given on, by id: anything with health
+    /// that isn't invulnerable for one whose `targets` is `NULL` or missing.
     pub fn ability_targets(&self) -> HashMap<Id, Targets> {
         let definitions = self.definitions();
         (definitions.abilities.iter())
-            .map(|(id, a)| (id.clone(), Targets::of(a.targets.as_deref())))
+            .map(|(id, a)| (id.clone(), Targets::of_ability(a.targets.as_deref())))
             .collect()
     }
 

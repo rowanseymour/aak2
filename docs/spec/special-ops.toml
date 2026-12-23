@@ -209,7 +209,7 @@ The click:
 [[topic.rule]]
 id = "null-targets-accept-all"
 tags = ["code", "data"]
-text = '''An operation whose `targets` is `NULL` (empty text) accepts every thing: its own side's, an ally's or an enemy's, a regiment or a building alike. These are the summons and economy operations given by aiming (Supply Drop, Economic Aid, Military Gear Up, Lend Lease, Assembly Line, Rapid Deployment, Reorganization, Maskirovka, Panzer Hohle), so a click on any targetable thing gives them on that thing, and a click on the ground gives them at the clicked point. Supply Drop clicked on the player's own infantry regiment, as Tutorial 1 asks, goes to that regiment.'''
+text = '''An operation whose `targets` is `NULL` (empty text) accepts any building, or unit in no regiment, whoever's it is, unless it's `invulnerable`; it doesn't accept a regiment ([combat](combat.toml#ability-default-targets)), except that an unpacked Division HQ regiment counts as its HQ building, so a click on it gives the operation on that building. These are the summons and economy operations given by aiming (Supply Drop, Economic Aid, Military Gear Up, Lend Lease, Assembly Line, Rapid Deployment, Reorganization, Maskirovka, Panzer Hohle). A click on a building gives them on that building, and a click on the ground, or on any other regiment's unit, gives them at the clicked point of the ground. So Supply Drop clicked on the player's own infantry regiment, as Tutorial 1 asks, goes to the ground clicked, not to the regiment's position.'''
 
 [[topic.rule]]
 id = "clicked-thing-refused"
@@ -712,7 +712,7 @@ text = '''Maskirovka and Panzer Hohle: a decoy tank regiment appears at once, wi
 [[topic.rule]]
 id = "secret-agent"
 tags = ["code", "data"]
-text = '''Secret Agent: one unarmed agent, parachuted in: speed 2.5, 200 health, sight 16, no upkeep and no place in the limit. It loses 2 health a second, so it lives 100 seconds. It's `invulnerable`, which doesn't stop damage but means defending buildings never choose it as a target. The British and American agents differ only in sounds and aircraft.'''
+text = '''Secret Agent: one unarmed agent, parachuted in: speed 2.5, 200 health, sight 16, no upkeep and no place in the limit. It loses 2 health a second, so it lives 100 seconds. It's `invulnerable`, so nothing fires on it and no blast hurts it ([combat](combat.toml#ability-default-targets)); only its own wearing out ends it. The British and American agents differ only in sounds and aircraft.'''
 
 [[topic.rule]]
 id = "sabotage"
@@ -967,11 +967,6 @@ asked = 2026-11-15
 
 [[open]]
 q = '''Exactly how long do the summons that wear out last, and so how much money does Lend Lease give (between about 83 and 100)? Best timed in the game.'''
-by = "analysis"
-asked = 2026-11-15
-
-[[open]]
-q = '''Do units fire on a Secret Agent?'''
 by = "analysis"
 asked = 2026-11-15
 

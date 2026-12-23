@@ -183,19 +183,7 @@ fn put_plane(world: &World, saved: &SavedSortie, thing: &mut Thing) {
 /// as an order.
 fn plane_mind(saved: &SavedSortie, share: f32) -> AircraftMind {
     let home = saved.home;
-    let mut blocks = FlightStates {
-        sortie: 0,
-        fly: Block::unused(2),
-        guard: Block::unused(0),
-        recon: Block::unused(0),
-        escort: Block::unused(0),
-        attack: Block::unused(0),
-        home: Block::unused(0),
-        take_off: Block::unused(0),
-        landing: Block::unused(0),
-        waiting: Block::unused(0),
-        delivery: Some(Block::unused(0)),
-    };
+    let mut blocks = FlightStates::unused();
     let attack = |target: Option<u32>, at: [f32; 2]| Block {
         activity: ACTIVE,
         version: 4,

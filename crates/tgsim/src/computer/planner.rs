@@ -93,15 +93,12 @@ impl Key {
     }
 }
 
-/// What serves a goal: an organization, a building, or an airfield's
-/// attack group.
+/// What serves a goal: an organization, a building, or a plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Member {
     Organization(usize),
     /// The building at this index itself, as a bombarder.
     Building(usize),
-    /// The attack group of the building at this index.
-    AttackGroup(usize),
     /// The plane in this place in the stock of this airfield or carrier.
     Plane {
         base: crate::Target,
@@ -369,7 +366,7 @@ impl Planner {
     pub(super) fn serving_organizations(&self) -> impl Iterator<Item = usize> + '_ {
         self.serving.keys().filter_map(|m| match *m {
             Member::Organization(r) => Some(r),
-            Member::Building(_) | Member::AttackGroup(_) | Member::Plane { .. } => None,
+            Member::Building(_) | Member::Plane { .. } => None,
         })
     }
 

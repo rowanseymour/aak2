@@ -1241,6 +1241,25 @@ fn it_air_attacks_an_enemy_in_the_air() {
 }
 
 #[test]
+fn a_carriers_bomber_air_attacks_too() {
+    use crate::{Piece, Target};
+    let (mut w, carrier) = crate::airfields::tests::fleet();
+    halves(&mut w);
+    w.buildings[2].health = 60.0;
+    // The airfield has no bombers left.
+    for berth in &mut w.buildings[1].airbase.hangar[..2] {
+        berth.health = 0.0;
+    }
+    let strike = Command::AirAttack {
+        base: Target::Unit(carrier),
+        at: [80.0, 50.0],
+        on: Some(Piece::Building(2)),
+    };
+    let orders = planner(vec![likes_houses()]).thought(&w, 1);
+    assert_eq!(air_attacks(&orders), [&strike], "{orders:?}");
+}
+
+#[test]
 fn it_waits_before_air_attacking_the_same_target_again() {
     let mut w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
@@ -1265,22 +1284,56 @@ fn a_side_whose_game_has_no_air_attacks_sends_none() {
 }
 
 #[test]
-fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
+fn each_bomber_attacks_for_a_goal_of_its_own() {
+    use crate::Piece;
+    use crate::airfields::tests::BASE;
     let mut w = airfield(60.0);
-    let mut other = w.buildings[2].clone();
-    other.position = [80.0, 90.0];
-    w.buildings.push(other);
+    for y in [90.0, 20.0] {
+        let mut other = w.buildings[2].clone();
+        other.position = [80.0, y];
+        w.buildings.push(other);
+    }
     let mut p = planner(vec![likes_houses()]);
-    // One airfield, one attack.
+    // Three targets, but the stock has two bombers.
     let orders = p.thought(&w, 1);
-    assert_eq!(air_attacks(&orders).len(), 1);
-    for order in orders {
+    let on: Vec<Piece> = (air_attacks(&orders).into_iter())
+        .filter_map(|c| match c {
+            Command::AirAttack { base: BASE, on, .. } => *on,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(on.len(), 2, "{orders:?}");
+    assert_ne!(on[0], on[1]);
+    let mut served: Vec<_> = [0, 1]
+        .map(|berth| p.served(Member::Plane { base: BASE, berth }).cloned())
+        .to_vec();
+    served.sort();
+    let mut goals: Vec<_> = on.iter().map(|&t| Some(Key::AirAttack(t))).collect();
+    goals.sort();
+    assert_eq!(served, goals);
+}
+
+#[test]
+fn a_bomber_thats_out_isnt_taken_by_another_air_attack() {
+    use crate::airfields::tests::BASE;
+    let mut w = airfield(60.0);
+    let mut p = planner(vec![likes_houses()]);
+    for order in p.thought(&w, 1) {
         w.apply(1, order).unwrap();
     }
-    // The bomber and its escort.
-    assert_eq!(w.sorties.len(), 3);
+    let hangar = &w.airbase(BASE).hangar;
+    assert_eq!([0, 1].map(|i| hangar[i].out.is_some()), [true, false]);
+    // Two more targets, for the one bomber left at home.
+    for y in [90.0, 20.0] {
+        let mut other = w.buildings[2].clone();
+        other.position = [80.0, y];
+        w.buildings.push(other);
+    }
     w.time += 30.0;
-    assert!(air_attacks(&p.thought(&w, 1)).is_empty());
+    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
+    let berth = |berth| p.served(Member::Plane { base: BASE, berth });
+    assert_eq!(berth(0), None);
+    assert!(matches!(berth(1), Some(Key::AirAttack(_))));
 }
 
 #[test]
@@ -2207,6 +2260,8 @@ fn it_defends_its_allys_building_for_less() {
 fn an_attack_flare_on_a_target_draws_its_air_attack() {
     use crate::Piece;
     let mut w = with_flares(airfield(60.0));
+    // One bomber left, so one attack.
+    w.buildings[1].airbase.hangar[1].health = 0.0;
     let mut other = w.buildings[2].clone();
     other.position = [80.0, 90.0];
     w.buildings.push(other);

@@ -245,12 +245,6 @@ impl World {
         }
     }
 
-    /// Whether the regiment `e` as a whole is what `targets` asks for, as
-    /// `s` sees it.
-    pub fn matches_regiment(&self, s: Target, targets: &Targets, e: usize) -> bool {
-        self.reaches(self.user(s), targets, Thing::Organization(e))
-    }
-
     /// The property of the slot the unit at `u` fills in its regiment,
     /// such as `captain`.
     pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {
@@ -318,12 +312,24 @@ impl World {
         (self.has_body(thing) && f.destructible && !invulnerable) || self.capturable_now(thing)
     }
 
-    /// Whether `t` has health: a living unit or a building with some left.
+    /// Whether `t` is a thing with health, whatever's left of it: a disabled
+    /// building with none still is ([combat#actor-organization-types]).
+    ///
+    /// [combat#actor-organization-types]: ../../../docs/spec/combat.toml
     pub(crate) fn has_body(&self, t: Thing) -> bool {
         match t {
             Thing::Organization(_) | Thing::Prop(_) => false,
             Thing::Unit(u) => self.units[u].fighter.is_some() && self.units[u].alive(),
-            Thing::Building(b) => self.buildings[b].health > 0.0,
+            Thing::Building(b) => self.buildings[b].max_health() > 0.0,
+        }
+    }
+
+    /// Whether `t` is a city's centre or one of a standing city's
+    /// buildings, which regiments never fight.
+    pub(crate) fn of_city(&self, t: Target) -> bool {
+        match t {
+            Target::Unit(_) => false,
+            Target::Building(b) => self.buildings[b].zone.is_some() || self.city_of(b).is_some(),
         }
     }
 
@@ -339,11 +345,10 @@ impl World {
             }
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                let city = building.zone.is_some() || self.city_of(b).is_some();
                 building.health > 0.0
                     && building.fighter.capturable
                     && !building.constructing
-                    && !city
+                    && !self.of_city(Target::Building(b))
             }
         }
     }
@@ -401,6 +406,15 @@ mod tests {
         assert!(!is(&w, Thing::Organization(0), "body"));
         w.units[2].die(0.0);
         assert!(!is(&w, Thing::Unit(2), "body"));
+    }
+
+    #[test]
+    fn a_building_disabled_at_no_health_still_has_a_body() {
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        (w.buildings[0].health, w.buildings[0].state) = (0.0, crate::State::Disabled);
+        assert!(w.has_body(Thing::Building(0)));
+        w.buildings[0].fighter.health = 0.0;
+        assert!(!w.has_body(Thing::Building(0)));
     }
 
     #[test]

@@ -344,9 +344,10 @@ impl World {
             };
             let (id, owner, at) = (building.id, building.owner, building.position);
             let stand = [at[0] + packs.offset[0], at[1] + packs.offset[1]];
+            let (stood, facing) = (within.position.unwrap_or(stand), within.facing);
             let mut regiment = self.truck_of(packs.truck, id, Some(within));
             regiment.owner = owner;
-            regiment.place(stand, packs.facing);
+            regiment.place(stood, facing);
             let r = self.push_organization(&regiment, false);
             self.organizations[r].number = self.buildings[b].number;
             for u in self.organizations[r].units.clone() {
@@ -417,6 +418,33 @@ mod tests {
             Id::from("regiment_hq_unpacked")
         );
         assert_eq!(w.organizations[r].unpacked_into, None);
+    }
+
+    #[test]
+    fn a_stored_division_hqs_regiment_keeps_what_the_map_gives_it() {
+        let mut w = economy();
+        w.rules.numbered = HashSet::from([Id::from("regiment_hq_unpacked")]);
+        let levels = tgdata::Levels {
+            levels: vec![tgdata::Level {
+                required: 0.0,
+                property: "recruit".into(),
+            }],
+            fake_value: None,
+        };
+        (w.rules.experience_levels).insert("regiment_hq_unpacked".into(), levels);
+        let at = w.buildings[0].position;
+        let r = stored_hq_as(&mut w, |o| {
+            o.position = Some([at[0] - 0.25, at[1]]);
+            o.facing = [-0.6, 0.8];
+            o.experience = 1.75;
+        });
+        let regiment = &w.organizations[r];
+        assert_eq!(regiment.position, [at[0] - 0.25, at[1]]);
+        assert_eq!(w.saved_leader_position(r), regiment.position);
+        assert!(near(regiment.facing, [-0.6, 0.8]));
+        assert_eq!(regiment.experience, 1.75);
+        // Its building stays where it is.
+        assert_eq!(w.buildings[0].position, at);
     }
 
     /// Player 1's [`truck`], made as `tweak` has it, numbered from 9 and

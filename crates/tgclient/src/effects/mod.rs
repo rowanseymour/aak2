@@ -1424,9 +1424,7 @@ mod tests {
         // One without an area, at the ground, once there.
         let shot = gun(weapon_effects, true);
         assert_eq!(land(&shot, ground, Vec::new()), [Some(ground)]);
-        // At a thing or a regiment gone by the time it lands, none.
-        let regiment = Aim::Regiment(3, [7.0, 8.0]);
-        assert_eq!(land(&shot, regiment, Vec::new()), []);
+        // At a thing gone by the time it lands, none.
         assert_eq!(land(&shot, Aim::Thing(one), Vec::new()), []);
         assert_eq!(
             land(&shot, Aim::Thing(one), vec![one]),
@@ -1831,15 +1829,6 @@ mod tests {
     }
 
     #[test]
-    fn target_effects_of_a_shot_at_a_whole_regiment_play_on_the_ground_at_it() {
-        let regiment = Aim::Regiment(3, [7.0, 8.0]);
-        let on = |at: &str| on_target(at, regiment);
-        assert_eq!(on("TARGET_THING"), Some(OnTarget::Ground([7.0, 8.0])));
-        assert_eq!(on("TARGET_GROUND"), Some(OnTarget::Ground([7.0, 8.0])));
-        assert_eq!(on("TARGET_HIT_POSITION"), None);
-    }
-
-    #[test]
     fn target_effects_of_a_shot_at_a_thing_play_on_it() {
         let tank = Target::Unit(2);
         for at in ["TARGET_THING", "TARGET_GROUND", "TARGET_HIT_POSITION"] {
@@ -1855,11 +1844,7 @@ mod tests {
         let rifle = gun(weapon_effects.clone(), false);
         let me = Target::Unit(0);
         let mut seen = Seen::default();
-        let aims = [
-            Aim::Ground([1.0, 2.0]),
-            Aim::Regiment(1, [3.0, 4.0]),
-            Aim::Thing(Target::Unit(1)),
-        ];
+        let aims = [Aim::Ground([1.0, 2.0]), Aim::Thing(Target::Unit(1))];
         for (tick, aim) in aims.into_iter().enumerate() {
             let now = Now {
                 states: Vec::new(),

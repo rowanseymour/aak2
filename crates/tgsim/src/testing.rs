@@ -75,6 +75,7 @@ pub(crate) fn organization(
         id,
         template: template.into(),
         owner,
+        position: None,
         facing: [0.0, 1.0],
         members: vec![m],
         formations: vec![tgmap::Formation {
@@ -537,17 +538,23 @@ pub(crate) fn numbered_truck(w: &mut World, id: u32, owner: u32, at: [f32; 2]) -
 /// map stores a Division HQ, packing into a `regiment_hq` truck, and
 /// raises the regiment that makes, which it gives.
 pub(crate) fn stored_hq(w: &mut World) -> usize {
+    stored_hq_as(w, |_| {})
+}
+
+/// [`stored_hq`], its organization stored as `tweak` has it.
+pub(crate) fn stored_hq_as(w: &mut World, tweak: impl FnOnce(&mut tgmap::Organization)) -> usize {
     let mut packs = packs();
     packs.truck.template = "regiment_hq".into();
     w.rules
         .packing
         .insert(w.buildings[0].template.clone(), packs);
-    let within = tgmap::Organization {
+    let mut within = tgmap::Organization {
         id: 7000,
         template: "regiment_hq_unpacked".into(),
         members: Vec::new(),
         ..raised_company(w, w.buildings[0].owner)
     };
+    tweak(&mut within);
     w.buildings[0].organization = Some(Box::new(within));
     w.raise_stored_organizations();
     w.buildings[0].unpacked_from.expect("raised")

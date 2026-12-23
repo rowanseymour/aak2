@@ -57,23 +57,15 @@ impl World {
             return is(FALLING) && unit.in_air();
         }
         let bombarding = self.organizations[unit.organization].task.bombarding;
-        let attacking = self.has_target(u) && !bombarding && self.mending_with(u).is_none();
+        let attacking =
+            self.units[u].target.is_some() && !bombarding && self.mending_with(u).is_none();
         (is(FALLING) && unit.descent.is_some())
             || (is(ENGAGED) && unit.alive() && attacking)
             || (is(UNDER_SIEGE) && unit.besieged.is_some())
     }
 
-    /// Whether the unit at `u` is attacking a target of its own: a thing,
-    /// or, standing alone, a regiment it was ordered to attack as a whole,
-    /// which is never its `target`.
-    fn has_target(&self, u: usize) -> bool {
-        let unit = &self.units[u];
-        unit.target.is_some() || self.ordered_regiment(unit.organization).is_some()
-    }
-
     /// Where `s`'s last shot was aimed as it went off, whatever its orders
-    /// since: at the thing, or the spot, a regiment aimed at as a whole
-    /// counting as where it was then.
+    /// since: at the thing, or the spot.
     pub fn shots_at(&self, s: Target) -> Option<[f32; 2]> {
         let shot_at = match s {
             Target::Unit(u) => self.units[u].shot_at,
@@ -91,7 +83,7 @@ impl World {
     fn spot_shot_at(&self, shot_at: crate::ShotAt) -> [f32; 2] {
         match shot_at {
             crate::ShotAt::Thing(t) => self.position(t),
-            crate::ShotAt::Regiment(_, at) | crate::ShotAt::Ground(at) => at,
+            crate::ShotAt::Ground(at) => at,
         }
     }
 
@@ -247,8 +239,8 @@ impl World {
     pub(crate) fn keep_idling(&mut self) {
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            let in_fight =
-                self.has_target(u) || self.organizations[unit.organization].task.bombarding;
+            let in_fight = self.units[u].target.is_some()
+                || self.organizations[unit.organization].task.bombarding;
             if !in_fight {
                 self.units[u].fired_in_fight = false;
             }
