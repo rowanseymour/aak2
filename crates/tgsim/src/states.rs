@@ -140,13 +140,13 @@ impl World {
             (HQ_ATTACHED, organization.hq.is_some()),
         ];
         let also = also.into_iter().filter_map(|(s, on)| on.then_some(s));
-        (std::iter::once(self.carrying_out(r)).chain(also))
+        (std::iter::once(self.activity(r)).chain(also))
             .map(Id::from)
             .collect()
     }
 
     /// What the data has a regiment do while `state` is its activity, as
-    /// [`World::carrying_out`] has it. A state held alongside one, such as
+    /// [`World::activity`] has it. A state held alongside one, such as
     /// Exhausted, has no say ([combat#exhausted-settings-unread]).
     ///
     /// [combat#exhausted-settings-unread]: ../../../docs/spec/combat.toml

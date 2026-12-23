@@ -888,10 +888,8 @@ impl World {
         if formation < r.formations.len() && formation != r.formation {
             r.formation = formation;
             // An engaged organization keeps to its combat formation for now,
-            // and one without a formation until it has one again.
-            let formless = matches!(r.mind, crate::morale::Mind::Routing { .. })
-                || r.mind == crate::morale::Mind::Exhausted && r.engaged.is_empty();
-            if r.current_formation() == formation && !formless {
+            // and a routing one goes without until it has one again.
+            if r.current_formation() == formation && !r.routing() {
                 match r.route_end.is_some() {
                     true => r.hand_out = true,
                     false => self.take_places(organization),
@@ -3550,36 +3548,27 @@ mod tests {
     }
 
     #[test]
-    fn an_exhausted_regiment_keeps_a_formation_chosen_for_later() {
+    fn an_exhausted_regiment_takes_up_a_new_formation_at_once_and_a_routing_one_later() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.organizations[0].mind = crate::Mind::Exhausted;
-        w.set_formation(7, 0, 1).unwrap();
-        assert_eq!(w.organizations[0].formation, 1);
-        assert!(!w.underway(0));
-        // Routing, it has none either.
         w.organizations[0].mind = crate::Mind::Routing {
             to: None,
             until: 1000.0,
             retry: 1000.0,
         };
-        w.set_formation(7, 0, 0).unwrap();
-        assert!(!w.underway(0));
-        // Steady, it takes its places at once.
-        w.organizations[0].mind = crate::Mind::Steady;
         w.set_formation(7, 0, 1).unwrap();
-        assert!(w.underway(0));
-    }
-
-    #[test]
-    fn a_formation_chosen_while_exhausted_is_taken_up_once_it_ends() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
-        (w.organizations[0].morale_max, w.organizations[0].morale) = (10.0, 5.0);
+        assert_eq!(w.organizations[0].formation, 1);
+        assert!(!w.underway(0));
         w.organizations[0].mind = crate::Mind::Exhausted;
+        w.set_formation(7, 0, 0).unwrap();
+        w.set_formation(7, 0, 1).unwrap();
+        assert!(w.underway(0));
+        // Fighting, it keeps to its combat formation.
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let o = &mut w.organizations[0];
+        (o.mind, o.combat) = (crate::Mind::Exhausted, Some(0));
+        o.engaged.push(crate::Piece::Organization(0));
         w.set_formation(7, 0, 1).unwrap();
         assert!(!w.underway(0));
-        w.tick();
-        assert_eq!(w.organizations[0].mind, crate::Mind::Steady);
-        assert!(w.underway(0));
     }
 
     #[test]
@@ -3860,16 +3849,17 @@ mod tests {
     }
 
     #[test]
-    fn an_exhausted_regiment_has_no_formation() {
+    fn a_routing_regiment_has_no_formation_and_an_exhausted_one_does() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         w.organizations[0].broken_places = vec![[0.0, 0.0], [2.0, 0.0]];
         assert!(!w.unorganized(0));
-        w.organizations[0].mind = crate::Mind::Exhausted;
+        w.organizations[0].mind = crate::Mind::Routing {
+            to: None,
+            until: 1000.0,
+            retry: 1000.0,
+        };
         assert!(w.unorganized(0));
-        // Fighting, it's in its combat formation.
-        w.organizations[0]
-            .engaged
-            .push(crate::Piece::Organization(0));
+        w.organizations[0].mind = crate::Mind::Exhausted;
         assert!(!w.unorganized(0));
     }
 

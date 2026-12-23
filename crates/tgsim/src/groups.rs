@@ -789,7 +789,7 @@ impl World {
                 o.group.is_some()
                     && (self.destroyed(r)
                         || owner != Some(o.owner)
-                        || self.conduct(self.carrying_out(r)).remove_from_group)
+                        || self.conduct(self.activity(r)).remove_from_group)
             })
             .collect();
         for r in leaving {

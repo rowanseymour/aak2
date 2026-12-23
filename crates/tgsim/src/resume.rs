@@ -198,7 +198,6 @@ impl World {
             }
             Spirit::Exhausted => {
                 self.organizations[r].mind = Mind::Exhausted;
-                self.break_formation(r);
             }
         }
     }
