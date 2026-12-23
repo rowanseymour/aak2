@@ -265,9 +265,23 @@ text = '''
 `event_script_heard` (`ma_script_command`, `mi_script_command`): the player ran that interface command since the last pass, while the map was listening for it.
 - A map listens with `effect_ui_script_listen` (the command, and on or off); the commands listened for are kept with the saved match.
 - The command is the text an interface button or key runs (`ActorCommand move`, `ActorDataSelectCommand regiment_rus_infantry`, `FormationChange 0 1`, `MessageLogToggle`, `UseFactionAbility 0`). It must match the listened text whole, ignoring case.
-- A listened-for command is sent to every machine as an order before it's heard, so it's heard on the tick that order is carried out. It still runs as usual.
+- A listened-for command is sent to every machine as an order before it's heard, so it's heard in the first trigger pass after that order is carried out. It still runs as usual.
 - A formation button's command is `FormationChange <formation number> 1`, run only when its press gives an order ([object display](object-display.toml#formation-press-command)); a flash target's `%i` ([commands](commands.toml#flash-targets)) is never what's heard.
 '''
+
+[[topic.rule]]
+id = "script-heard-by-press"
+tags = ["code", "game"]
+text = '''
+Whether a command is listened for is settled at the moment the player uses it, not when it would be heard. One used before the map listens for it is never heard, however soon the listening starts; it still does what it always does, and has to be used again to be heard.
+- Triggers don't run while the match is paused ([orders while paused](multiplayer.toml#orders-while-paused)), so nothing starts being listened for during a pause. A listened-for command used in the pause is heard in the first trigger pass after it.
+- So when hearing one command is what starts the listening for a second, the second is heard only if it's used after the trigger pass that hears the first. Using both in one pause gets only the first heard, and so does using both within a tick or so of a running match.
+- In AA's `tutorial02`, hearing `ActorCommand recruit_location` starts the listening for `ActorDataSelectCommand regiment_usa_infantry_amphib`, and only hearing that switches on the trigger that completes objective 8 when the regiment is recruited. Deploy to Location, the regiment and the beach all given in one pause land the regiment and leave the objective open. The regiment's button still flashes when the menu is next opened, and pressing it then is heard. The objective then completes with the next such regiment recruited: the first one if it's still in the queue, otherwise another.
+'''
+
+[[topic.rule.example]]
+given = { paused = true, listening_for = ["ActorCommand recruit_location"], used_in_order = ["ActorCommand recruit_location", "ActorDataSelectCommand regiment_usa_infantry_amphib"], hearing_the_first_starts_listening_for_the_second = true }
+then = { heard_during_the_pause = [], heard_in_the_first_pass_after = ["ActorCommand recruit_location"], heard_later = [] }
 
 [[topic.rule]]
 id = "cutscene-complete"
@@ -942,7 +956,7 @@ text = '''`flash_ui_button` (`ma_script_command`, a button's command such as `Ac
 [[topic.rule]]
 id = "ui-script-listen"
 tags = ["code", "data", "guess"]
-text = '''`effect_ui_script_listen` (`ma_script_command`, `ma_boolean`): true starts listening for that interface command, false stops (and fails if it wasn't being listened for). While it's listened for, each time the player uses it (by button or key) a script event naming it is raised for `event_script_heard`; the command still does what it always does. The command must match in full, ignoring case (`ActorCommand recruit` doesn't match `ActorCommand recruit_location`). What's listened for is kept in a saved game.'''
+text = '''`effect_ui_script_listen` (`ma_script_command`, `ma_boolean`): true starts listening for that interface command, false stops (and fails if it wasn't being listened for). While it's listened for, the player using it can be heard by [`event_script_heard`](#event-script-heard).'''
 
 [[topic.rule]]
 id = "team-command-flare"

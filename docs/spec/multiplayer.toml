@@ -511,6 +511,16 @@ tags = ["code"]
 text = '''Single-player has no lines and no limits: the pause key toggles (see Single-player).'''
 
 [[topic.rule]]
+id = "orders-while-paused"
+tags = ["code", "game"]
+text = '''
+A pause stops the world, not the player or their orders:
+- Selecting, the command buttons and their menus, and aiming at a place all work as usual.
+- Orders are carried out during the pause, a step after they're given as ever ([order-delay](#order-delay)), not held until it ends. A thing deployed is paid for and joins its building's queue at once; a unit takes its new order at once.
+- What takes game time waits for the pause to end: the queue's progress, movement, firing, and every trigger, since no simulation tick is played.
+'''
+
+[[topic.rule]]
 id = "game-speed-range"
 tags = ["code", "data"]
 text = '''Game speed is the host's alone to change, and not during a cutscene. It runs from `GameSpeedMin` to `GameSpeedMax` (stock -2 to +2: 25% to 400%), and every player is told: "Game speed changed to %.0f%%".'''

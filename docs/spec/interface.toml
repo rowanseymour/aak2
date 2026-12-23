@@ -660,7 +660,7 @@ tags = ["code", "data", "guess"]
 text = '''
 Keys and orders while a window is up:
 - The objectives, technology and message log windows and the politics panel don't take over the keyboard or the map. The map's keys keep working while one is up: the pause key, game speed, the chat line (Enter), cycling the message lines (Space), camera keys, and the control panel's keys such as F1 to F4, which open and close the windows. Backspace closes them all.
-- So in a multiplayer game the player can go on giving orders with a window up, and they reach the match as usual. In single player the match is paused by the window, and orders given then are as orders given in any pause.
+- So in a multiplayer game the player can go on giving orders with a window up, and they reach the match as usual. In single player the match is paused by the window, and orders given then are as orders given in any pause ([orders while paused](multiplayer.toml#orders-while-paused)).
 - Esc opens the game menu, and with the menu open Esc returns to the game (`hotkeys_ui.txt`).
 '''
 
