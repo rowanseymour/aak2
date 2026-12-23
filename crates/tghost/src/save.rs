@@ -775,7 +775,7 @@ impl Saving<'_> {
         thing.head.position = [x, y, altitude];
         thing.head.flags |= PLANE_OUT;
         let share = if run.top > 0.0 {
-            run.speed / run.top
+            run.path.target_speed / run.top
         } else {
             1.0
         };
@@ -789,8 +789,8 @@ impl Saving<'_> {
             speed: share,
             height: 1.0,
             unused: [0.0; 3],
-            path: straight_path([x, y, altitude], [to[0], to[1], altitude], run.speed),
-            circling: false,
+            path: run.path,
+            circling: run.circling,
             old: None,
             sorties: [0; 3],
             old2: None,
@@ -876,25 +876,17 @@ impl Saving<'_> {
                 command: Some(None),
             },
             states: Some(FlightStates {
-                sortie: 0,
                 fly: Block {
                     activity: tgck::map::ACTIVE,
                     version: 2,
                     state: fly,
                 },
-                guard: Block::unused(0),
-                recon: Block::unused(0),
-                escort: Block::unused(0),
-                attack: Block::unused(0),
-                home: Block::unused(0),
-                take_off: Block::unused(0),
-                landing: Block::unused(0),
-                waiting: Block::unused(0),
                 delivery: Some(Block {
                     activity: tgck::map::ACTIVE,
                     version: 0,
                     state: drop,
                 }),
+                ..FlightStates::unused()
             }),
         };
         remove_mind(actor);

@@ -599,6 +599,8 @@ pub(crate) struct Path {
     piece: usize,
     t: f32,
     circling: Option<f32>,
+    /// How long all of it was as laid.
+    length: f32,
 }
 
 /// How many times a step along a piece is corrected, and how near the
@@ -726,29 +728,6 @@ impl Path {
         Path::of(plan, bends, Some(time))
     }
 
-    /// For a plane at `at`, pointed `facing` at `height` and `speed`,
-    /// turning in `radius` at `speed_max`: the way to `to`, arriving
-    /// pointed `end`, laid as any leg's is, level.
-    pub(crate) fn to_point(
-        at: [f32; 2],
-        facing: [f32; 2],
-        [height, speed]: [f32; 2],
-        to: [f32; 2],
-        end: [f32; 2],
-        [radius, speed_max]: [f32; 2],
-        now: f32,
-    ) -> Path {
-        let plan = Plan::level(to, Some(end), height, speed);
-        let lay = Lay {
-            turns: Turns { radius, speed_max },
-            ground: &|_| 0.0,
-            low: false,
-        };
-        let at = [at[0], at[1], height];
-        let nose = [facing[0], facing[1], 0.0];
-        Path::new(at, nose, speed, plan, &lay, now)
-    }
-
     /// Flies on along it for `seconds`: where it then is, the way it
     /// points and its speed there, and whether it got to its point, which
     /// a circle, flown round, never reaches. Getting there, it flies on
@@ -758,18 +737,12 @@ impl Path {
     /// [airfields#piece-progress]: ../../../docs/spec/airfields.toml
     /// [airfields#leg-path]: ../../../docs/spec/airfields.toml
     pub(crate) fn fly(&mut self, seconds: f32) -> Flown {
-        self.fly_at(seconds, None)
-    }
-
-    /// Flies on along it as [`Path::fly`] does, at `speed` rather than
-    /// its pieces' own if that's given.
-    pub(crate) fn fly_at(&mut self, seconds: f32, speed: Option<f32>) -> Flown {
         let mut left = seconds;
         // Pieces of no length take no time; a whole circle of them ends it.
         let mut idle = 0;
         while left > 0.0 && idle <= self.bends.len() {
             let bend = self.bends[self.piece];
-            let speed = speed.unwrap_or(bend.speed_at(self.t).max(SLOWEST));
+            let speed = bend.speed_at(self.t).max(SLOWEST);
             let to = match bend.length > 0.0 {
                 true => bend.advance(self.t, speed * left),
                 false => 1.0,
@@ -811,6 +784,7 @@ impl Path {
     fn of(plan: Plan, bends: Vec<Bend>, circling: Option<f32>) -> Path {
         Path {
             plan,
+            length: bends.iter().map(|b| b.length).sum(),
             bends,
             piece: 0,
             t: 0.0,
@@ -831,6 +805,62 @@ impl Path {
     /// Whether it's a circle flown long enough to decide again.
     pub(crate) fn stale(&self, now: f32) -> bool {
         self.circling.is_some_and(|t| now >= t + CIRCLE_FOR)
+    }
+}
+
+/// How a delivery's plane flies: level, at `height` over ground at
+/// `ground`, turning in `radius` at its top speed `top`.
+pub(crate) struct Level {
+    pub(crate) ground: f32,
+    pub(crate) height: f32,
+    pub(crate) radius: f32,
+    pub(crate) top: f32,
+}
+
+impl Level {
+    fn lay<T>(&self, with: impl FnOnce(&Lay) -> T) -> T {
+        with(&Lay {
+            turns: Turns {
+                radius: self.radius,
+                speed_max: self.top,
+            },
+            ground: &|_| self.ground,
+            low: false,
+        })
+    }
+
+    /// The way straight on along `way` to `to`, from `at` flying at
+    /// `pace`, changing to `speed`.
+    pub(crate) fn straight(
+        &self,
+        at: [f32; 3],
+        way: [f32; 2],
+        pace: f32,
+        to: [f32; 2],
+        speed: f32,
+    ) -> Path {
+        let plan = Plan::level(to, Some(way), self.height, speed);
+        let nose = [way[0], way[1], 0.0];
+        let mut bends = Vec::new();
+        let goal = [self.height, speed];
+        self.lay(|lay| lay.lay(&mut bends, (at, nose, pace), to, Some(nose), goal));
+        Path::of(plan, bends, None)
+    }
+
+    /// The way to `to` at top speed, arriving pointed `end`, from `at`
+    /// pointed `facing` at `pace`, laid as any leg's is.
+    pub(crate) fn to_point(
+        &self,
+        at: [f32; 3],
+        facing: [f32; 2],
+        pace: f32,
+        to: [f32; 2],
+        end: [f32; 2],
+        now: f32,
+    ) -> Path {
+        let plan = Plan::level(to, Some(end), self.height, self.top);
+        let nose = [facing[0], facing[1], 0.0];
+        self.lay(|lay| Path::new(at, nose, pace, plan, lay, now))
     }
 }
 
@@ -3245,7 +3275,8 @@ crate::hash::digest!(Path {
     bends,
     piece,
     t,
-    circling
+    circling,
+    length
 });
 
 crate::hash::digest!(Bend {
@@ -4069,15 +4100,14 @@ pub(crate) mod tests {
     #[test]
     fn a_plane_flies_on_past_a_legs_point_for_the_rest_of_the_step() {
         // `airfields#leg-path`
-        let mut path = Path::to_point(
-            [0.0, 0.0],
-            [0.0, 1.0],
-            [10.0, 5.0],
-            [0.0, 20.0],
-            [0.0, 1.0],
-            [8.0, 10.0],
-            0.0,
-        );
+        let level = Level {
+            ground: 0.0,
+            height: 10.0,
+            radius: 8.0,
+            top: 10.0,
+        };
+        let from = [0.0, 0.0, 10.0];
+        let mut path = level.straight(from, [0.0, 1.0], 5.0, [0.0, 20.0], 5.0);
         // A tenth of a second past the point, it goes on at the leg's 5.
         let flown = path.fly(20.0 / 5.0 + 0.1);
         assert!(flown.done);
