@@ -3478,6 +3478,7 @@ mod tests {
             id: 0,
             template: "truck".into(),
             owner: 0,
+            position: None,
             facing: [1.0, 0.0],
             members: Vec::new(),
             formations: Vec::new(),
