@@ -5353,7 +5353,7 @@ pub(crate) mod tests {
     /// left, 10 long, its hangar 10 astern; landing from 10 astern along
     /// 10 to its centre and on 10 ahead, all 1.5 up) and a soft circle of
     /// 11.1.
-    fn fleet() -> (World, usize) {
+    pub(crate) fn fleet() -> (World, usize) {
         let mut w = field();
         let mut carrier = w.rules.airfields[&Id::from("airfield")].clone();
         carrier.stock = ["bomber", "fighter", "fighter"].map(Id::from).to_vec();
