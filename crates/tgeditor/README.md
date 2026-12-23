@@ -13,8 +13,7 @@ cargo run --release -p tgeditor -- "/path/to/Kohan II" "(1v1)Battleground"
 
 A map can be named by file name without extension or by its full archive path
 (`Maps/Campaign/allies10_berlin.RMP`). Run it without arguments for the options,
-such as rendering a screenshot from a chosen camera position, which is how
-[`tools/screenshots.sh`](../../tools/screenshots.sh) makes part of the README screenshots.
+such as rendering a screenshot from a chosen camera position.
 
 The window's help line lists the controls.
 
