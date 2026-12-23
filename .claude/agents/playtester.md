@@ -61,7 +61,9 @@ you needn't check or sum it up yourself.
   like, so it isn't lost by the end. Findings don't end the run.
 - Don't count your own mistakes, or a refusal the screen explains.
 - A shot is a survey whose screenshot is worth showing a person, such as a fight, a base you
-  built or something that looks wrong, with a caption.
+  built or something that looks wrong, with a caption. The best may go in the README, so when
+  something looks good, point the `camera` at it, play on, and `survey` before you pause: a
+  paused match has "Paused" across its screenshot.
 - A note is what would help the next playtester of this map play it, such as what a mission
   wants and where. What's wrong with the game is a finding, not a note.
 - If you're truly stuck, say why, and stop.

@@ -276,7 +276,9 @@ worktree, such as
 `target/playtest/aa/tutorial01/`, which `start` names. One run plays at a time on a machine,
 since the playtester attaches to a set port. The map's folder also has its
 `history.md`, a row per run of how it went, kept out of the repository since every run adds to
-it. The run's folder has:
+it. Screenshots from any run that would do for the README gather in `target/playtest/shots/`,
+named for where they're from, such as `aa-tutorial01-modern-20261222-200820-023.png`, for a person
+to pick from. The run's folder has:
 
 - `report.md`, and the same as `report.json`: whether it passed, how the match ended, the
   objectives, the screenshots, how the game ran and the findings.
