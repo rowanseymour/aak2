@@ -909,6 +909,7 @@ mod tests {
     #[test]
     fn a_fight_loads_with_its_enemies_and_the_move_it_broke_out_on() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         let enemy = Piece::Organization(1);
@@ -929,6 +930,7 @@ mod tests {
     #[test]
     fn a_fight_with_an_enemy_out_of_the_control_zone_is_saved_only_if_ordered() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         let enemy = Piece::Organization(1);

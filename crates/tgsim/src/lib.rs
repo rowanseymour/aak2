@@ -816,8 +816,9 @@ pub enum Piece {
 /// How an organization goes where it's sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Order {
-    /// Engaging enemies that fire on it or that it runs into on the way,
-    /// and carrying on once they're dealt with. Standing is moving nowhere.
+    /// Engaging what it meets on the way if it's
+    /// [`aggressive`](World::aggressive), and carrying on once that's dealt
+    /// with. Standing is moving nowhere.
     #[default]
     Move,
     /// Ignoring enemies all the way there, then back to [`Order::Move`].
