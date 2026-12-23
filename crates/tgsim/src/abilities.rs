@@ -1504,6 +1504,26 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_on_a_regiment_ends_the_fight_or_walk_a_lone_unit_was_in() {
+        let ordered = |before: crate::Command| {
+            let mut w = lone_against_regiment(rifle(60.0, 1.0));
+            w.apply(1, before).unwrap();
+            run(&mut w, 1.0);
+            w.apply(1, pursue(0, 1)).unwrap();
+            run(&mut w, 3.0);
+            assert_eq!(w.organizations[0].order, crate::Order::Move);
+            assert!(!w.units[0].moving());
+            assert_eq!(w.units[0].target, None);
+        };
+        ordered(attack_unit(1));
+        ordered(crate::Command::Move {
+            organization: 0,
+            to: [70.0, 10.0],
+            facing: None,
+        });
+    }
+
+    #[test]
     fn lone_units_with_nothing_for_a_regiments_men_refuse_to_attack_it() {
         let mut rifle = rifle(20.0, 10.0);
         rifle.targets.required.push(Id::from("tank"));

@@ -409,6 +409,15 @@ mod tests {
     }
 
     #[test]
+    fn a_building_disabled_at_no_health_still_has_a_body() {
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        (w.buildings[0].health, w.buildings[0].state) = (0.0, crate::State::Disabled);
+        assert!(w.has_body(Thing::Building(0)));
+        w.buildings[0].fighter.health = 0.0;
+        assert!(!w.has_body(Thing::Building(0)));
+    }
+
+    #[test]
     fn a_property_a_trigger_takes_from_a_thing_takes_its_types_with_it() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
         let mut infantry = kind(&["property_infantry_unit"]);
