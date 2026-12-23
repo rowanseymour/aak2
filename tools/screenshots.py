@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Shoots one of the README's scenes through the game's MCP, with
-its cheats, for tools/screenshots.sh, which crops and keeps it.
+"""Shoots a scene through the game's MCP, with its cheats, for
+tools/screenshots.sh, which keeps it for the README or compares it.
 
     tools/screenshots.py PROGRAM DATA SCENE FILE.png
 
-Run with no arguments, it lists the scenes.
+Run with no arguments, it lists the README's scenes, and with --compare,
+those compared.
 """
 
 import sys
@@ -118,6 +119,26 @@ def k2_skirmish(match):
     return 2.5
 
 
+def gallery_camp(match):
+    """The camp's HQs and other buildings."""
+    match.mcp.ask("advance", seconds=1)
+    match.camera(at=[41, 83], zoom=0.05)
+
+
+def gallery_regiments(match):
+    """The camp's regiments, one of them selected."""
+    match.mcp.ask("advance", seconds=1)
+    tank = next(t for t in match.look()["things"] if t["template"] == "regiment_usa_tank_medium")
+    match.select([tank["id"]])
+    match.camera(at=[66, 60], zoom=0.3)
+
+
+def gallery_fight(match):
+    match.mcp.ask("advance", seconds=4)
+    match.camera(at=[160, 160], zoom=0.6)
+    return 2.5
+
+
 def nothing(match):
     pass
 
@@ -138,12 +159,20 @@ SCENES = {
     "k2-main-menu": (None, "modern", nothing),
     "k2-battleground": ("(1v1)Battleground", "modern", nothing),
     "k2-skirmish": ("(1v1)Battleground", "modern", k2_skirmish),
+    "gallery-camp": ("gallery", "modern", gallery_camp),
+    "gallery-regiments": ("gallery", "modern", gallery_regiments),
+    "gallery-fight": ("gallery", "modern", gallery_fight),
 }
+# The README's fights that aren't compared, the gallery map's being in their
+# place, and the scenes that are only compared.
+README_ONLY = {"stalingrad", "normandy", "el-alamein"}
+COMPARED_ONLY = {"gallery-camp", "gallery-regiments", "gallery-fight"}
 
 
 def main():
-    if len(sys.argv) == 1:
-        print("\n".join(SCENES))
+    if sys.argv[1:] in ([], ["--compare"]):
+        left_out = README_ONLY if sys.argv[1:] else COMPARED_ONLY
+        print("\n".join(name for name in SCENES if name not in left_out))
         return
     if len(sys.argv) != 5 or sys.argv[3] not in SCENES:
         sys.exit(__doc__.strip())

@@ -6,13 +6,15 @@
 #
 #   tools/screenshots.sh "/path/to/Axis and Allies 2004" [name...]
 #
-# With --compare, shoots the same scenes several times each from this
-# checkout and from a git ref, and says which differ by more than shots from
-# one build differ among themselves: for checking that a change draws what it
-# drew before. The shots, and for each scene that differs an image of where,
-# go in target/screenshots-compare/. TAKES sets how many shots each build
-# takes of a scene (default 2); more catch rarer flickers. The ref's game has
-# to take the driving requests the scenes use.
+# With --compare, shoots scenes several times each from this checkout and from
+# a git ref, and says which differ by more than shots from one build differ
+# among themselves: for checking that a change draws what it drew before. The
+# scenes are the README's, but with those on this project's gallery map in
+# place of its staged fights. The shots, and for each scene that differs an
+# image of where, go in target/screenshots-compare/. TAKES sets how many shots
+# each build takes of a scene (default 2); more catch rarer flickers. The ref's
+# game has to take the driving requests the scenes use, and reads this
+# checkout's data/.
 #
 #   tools/screenshots.sh --compare main "/path/to/Axis and Allies 2004" [name...]
 #
@@ -112,7 +114,7 @@ editor() {
 }
 
 scenes() {
-    for name in $(python3 "$root/tools/screenshots.py"); do
+    for name in $(python3 "$root/tools/screenshots.py" ${ref:+--compare}); do
         scene "$name"
     done
     editor berlin-editor '(2v2)Berlin' 0.235,0.26,70,0.785,0.75 12193
