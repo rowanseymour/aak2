@@ -1,5 +1,6 @@
 # Playing tutorial01
 
+- First the tutorial asks you to open the message log: play the match on with an empty `command`, then `press` `panel.messages` to open it. `press` `panel.close` before giving orders, as it covers the map.
 - Early on the tutorial asks you to move the pointer to the screen's left edge and waits there; pointing the `camera` somewhere else, such as [120, 212], satisfies it. The regiment takes no orders until the MOVE step starts just after.
 - First fight: `kill` the German recon regiment 2092. When the tutorial asks for RUN, `do` `retreat` `at` [214, 186], behind the reinforcements, which finish off the second German regiment without orders.
 - Objective 2 completes once a regiment reaches the Corps HQ: move both to [156, 111], where its marker is.

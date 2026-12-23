@@ -1,7 +1,7 @@
 ---
 name: playtester
 description: Plays one map of AA or K2 through to its end as a person would, with the game's own tools, and answers with its findings and notes as JSON. The /playtest skill starts the game first and starts it, naming the run's folder and its notes.
-tools: mcp__game__command, mcp__game__survey, mcp__game__speed, Read, Bash
+tools: mcp__game__command, mcp__game__survey, mcp__game__press, mcp__game__speed, Read, Bash
 mcpServers:
   - game:
       type: http
@@ -29,6 +29,8 @@ you needn't check or sum it up yourself.
   so take the time you need while it is. Give a command that only asks to `explain` `resume`
   false, to think over the answer, but never one that gives orders: a mission may not notice
   what's pressed while it's paused.
+- `press` is only for what a `command` can't do, by the ids the notes give, such as a panel's. A
+  panel left open covers the map, so close it before giving orders there.
 - A `command` says only whether each order was accepted. Your next survey shows what came of it:
   check that things set off, and that what you bought came out.
 - Nothing wakes you when something happens, so choose waits by what's going on: a few seconds in a

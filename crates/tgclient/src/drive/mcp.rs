@@ -312,7 +312,7 @@ mod tests {
         let tools = playtester.tools();
         let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
         names.sort();
-        assert_eq!(names, ["command", "speed", "survey"]);
+        assert_eq!(names, ["command", "press", "speed", "survey"]);
         world.insert_resource(crate::Dev(true));
         let template = JsonObject::from_iter([("template".into(), json!("squad"))]);
         assert_eq!(playtester.call("create", template).is_error, Some(true));

@@ -44,11 +44,12 @@ match, which plays on in real time between requests unless it's paused.
 - `command` gives orders, such as `move` or `recruit`, each made of the presses and clicks a
   player would make, a click on the map naming what it lands on rather than where on the
   screen it is. It answers with which were accepted; a later survey shows what came of them.
+- `press` presses a button on the screen, for what a command has no words for, such as a panel's.
 - `speed` does what the speed keys do.
 
-Those three are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
-`http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `press` for getting
-through the menus, or `pause`.
+Those four are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
+`http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `ui` for the
+buttons on screen, or `pause`.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
 requests are cheats, and what comes back, [the command module](../crates/tgclient/src/drive/command.rs)
 what a command takes, and [the MCP module](../crates/tgclient/src/drive/mcp.rs) what a result

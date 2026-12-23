@@ -1,9 +1,10 @@
 //! What a playtester plays with: `command`, which gives
 //! [orders](super::command), `survey`, which says what the screen shows and
-//! has said, and `speed`. None waits for the match, which plays on in real
-//! time between calls unless it's paused, so a playtester has a survey pause
-//! it to think and a command play it on, and waits by itself for what it
-//! ordered to come about.
+//! has said, `press`, for the buttons a command has no words for, and
+//! `speed`. None waits for the match, which plays on in real time between
+//! calls unless it's paused, so a playtester has a survey pause it to think
+//! and a command play it on, and waits by itself for what it ordered to come
+//! about.
 //!
 //! Given a folder to keep a log in, each survey is numbered and saves
 //! pictures there, the `minimap`'s, the `overhead`'s and a screenshot, which
@@ -25,19 +26,20 @@ use super::mcp::{Game, answered};
 use super::server::{Tools, schema};
 
 /// The tools a playtester has.
-pub(super) const TOOLS: [&str; 3] = ["command", "survey", "speed"];
+pub(super) const TOOLS: [&str; 4] = ["command", "survey", "press", "speed"];
 
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `survey` says what the \
     screen shows and has said, and `command` gives orders to your things in the words `survey` \
-    lists for each, calls in special operations and opens panels. The match plays on in real \
-    time between calls: have a `survey` pause it while you think. A `command` plays it on, then \
-    wait for what you ordered to come about. `speed` makes waits shorter.";
+    lists for each and calls in special operations. `press` is only for buttons `command` has \
+    no words for, such as a panel's. The match plays on in real time between calls: \
+    have a `survey` pause it while you think. A `command` plays it on, then wait for what you \
+    ordered to come about. `speed` makes waits shorter.";
 
 const COMMAND: &str = "Gives orders, each to some of your things with what one of their `orders` \
     in `survey` lists, and does the rest of what's asked, answering with whether each was \
     accepted. A refused one doesn't stop the rest. It doesn't wait to see what comes of \
-    them: a later `survey` shows how they went. A panel left open is closed first. One that \
-    asks for nothing only plays a paused match on.";
+    them: a later `survey` shows how they went. One that asks for nothing only \
+    plays a paused match on.";
 
 const SURVEY: &str = "What the screen shows now: the time, what you have, your objectives, the \
     things you know of, with what yours can be ordered to do, and how the match came out once \

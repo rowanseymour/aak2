@@ -17,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::requests::{Held, Mouse};
-use crate::displays::CLOSE;
 use crate::ui::slug;
 
 /// The button that shows the formation buttons, where they're kept behind
@@ -101,11 +100,11 @@ pub(super) enum Order {
     },
 }
 
-/// Orders to give, and the rest a player can ask for beside them. A panel
-/// left open is closed first. Then the camera is pointed, a scene skipped,
-/// the orders given in turn, a special operation called in, what's asked
-/// explained and a panel opened, each as asked; a refused one doesn't stop
-/// the rest. Each order may take a `why`, as the command does, for a log.
+/// Orders to give, and the rest a player can ask for beside them. The
+/// camera is pointed, a scene skipped, the orders given in turn, a special
+/// operation called in and what's asked explained, each as asked; a refused
+/// one doesn't stop the rest. Each order may take a `why`, as the command
+/// does, for a log.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Command {
@@ -121,10 +120,6 @@ pub(super) struct Command {
     /// A special operation to call in.
     #[serde(default)]
     pub(super) special: Option<Special>,
-    /// A panel to open, as `survey`'s `panels` lists them, such as
-    /// `messages`; the next command closes it.
-    #[serde(default)]
-    pub(super) open: Option<String>,
     /// Where to point the camera.
     #[serde(default)]
     pub(super) camera: Option<View>,
@@ -340,9 +335,6 @@ impl Player<'_> {
         {
             out.insert("resume".into(), json!({"refused": refused}));
         }
-        if let Err(refused) = self.close_panel(command.resume) {
-            out.insert("closed".into(), json!({"refused": refused}));
-        }
         if let Some(view) = &command.camera {
             out.insert("camera".into(), result(self.camera(view)));
         }
@@ -363,10 +355,6 @@ impl Player<'_> {
             let tips = command.explain.iter().map(|e| result(self.explain(e)));
             out.insert("explained".into(), tips.collect());
         }
-        if let Some(panel) = &command.open {
-            let button = format!("panel.{}", slug(panel));
-            out.insert("open".into(), result(self.press(&button, Mouse::Left)));
-        }
         Value::Object(out)
     }
 
@@ -383,19 +371,6 @@ impl Player<'_> {
             }
         }
         self.ask("camera", fields)
-    }
-
-    /// Closes the panel that's up, if one is. One that paused the match
-    /// itself would play it on, so unless that's to `resume`, a pause is
-    /// asked for first, which outlasts the panel.
-    fn close_panel(&self, resume: bool) -> Result<(), Value> {
-        if self.buttons()?.iter().any(|b| b == CLOSE) {
-            if !resume && self.look()?["paused"] == true {
-                self.ask("pause", json!({"state": true}))?;
-            }
-            self.press(CLOSE, Mouse::Left)?;
-        }
-        Ok(())
     }
 
     /// Calls in a special operation, on its target if it takes one. One
@@ -758,7 +733,6 @@ mod tests {
                 {"things": [1], "do": "hq-attach"},
             ],
             "special": {"op": "supply-drop", "at": 2146},
-            "open": "messages",
             "why": "set up",
         }))
         .unwrap();
@@ -796,7 +770,6 @@ mod tests {
             }
         );
         assert_eq!(command.special.unwrap().op, "supply-drop");
-        assert_eq!(command.open.as_deref(), Some("messages"));
         let wrong = |asked| Command::read(asked).unwrap_err()["error"].clone();
         assert_eq!(wrong(json!({"orders": [{"order": "move"}]})), "bad_request");
         // What it takes, and who it's for, are checked before anything's given.
@@ -810,46 +783,19 @@ mod tests {
     }
 
     #[test]
-    fn a_command_closes_a_panel_left_open_then_says_how_each_part_went() {
+    fn a_command_says_how_each_part_went() {
         let fake = Fake::new(json!({"time": 0.0, "paused": true, "selected": [],
-            "buttons": [{"id": "panel.close"}], "resources": {"money": 100.0}, "things": []}));
+            "buttons": [], "resources": {"money": 100.0}, "things": []}));
         let player = Player { game: &fake };
         let command = Command::read(json!({
             "orders": [{"things": [9], "do": "select"}],
-            "open": "objectives",
+            "camera": {"zoom": 0.5},
         }))
         .unwrap();
         let taken = player.take(&command);
-        let pressed: Vec<Value> = (fake.asked.borrow().iter())
-            .filter(|r| r["request"] == "press")
-            .map(|r| r["button"].clone())
-            .collect();
-        assert_eq!(pressed, [json!("panel.close"), json!("panel.objectives")]);
         assert_eq!(taken["orders"][0]["do"], "select");
         assert_eq!(taken["orders"][0]["refused"]["error"], "unknown");
-        assert_eq!(taken["open"], json!({"ok": null}));
-    }
-
-    #[test]
-    fn a_match_kept_paused_stays_so_when_a_panel_that_paused_it_is_closed() {
-        for (paused, resume, pauses) in [
-            (true, false, vec![json!(true)]),
-            (false, false, vec![]),
-            (true, true, vec![json!(false)]),
-        ] {
-            let fake = Fake::new(json!({"time": 0.0, "paused": paused, "selected": [],
-                "buttons": [{"id": "panel.close"}], "things": []}));
-            let command = Command::read(json!({"resume": resume})).unwrap();
-            Player { game: &fake }.take(&command);
-            let asked = fake.asked.borrow();
-            let at = |request: &str| asked.iter().position(|r| r["request"] == request);
-            let states: Vec<Value> = (asked.iter())
-                .filter(|r| r["request"] == "pause")
-                .map(|r| r["state"].clone())
-                .collect();
-            assert_eq!(states, pauses);
-            assert!(at("pause") < at("press"), "{asked:?}");
-        }
+        assert_eq!(taken["camera"], json!({"ok": null}));
     }
 
     #[test]
