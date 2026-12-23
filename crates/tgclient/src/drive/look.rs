@@ -394,6 +394,10 @@ pub(crate) struct Thing {
     /// What the player can order it to do, for one of theirs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) orders: Option<Offers>,
+    /// Whether a survey lists it and a click can name it, unlike something
+    /// that only stands in the way.
+    #[serde(skip)]
+    pub(crate) selectable: bool,
 }
 
 /// What can be done now, of what the buttons under a name offer, and why
@@ -491,10 +495,20 @@ pub(super) fn knows(world: &World, id: u32) -> bool {
     things(world).iter().any(|t| t.id == id)
 }
 
+/// What [`shown`] gives that the player can select: something else, such as
+/// a windmill or a supply drop's smoke, is only there to look at
+/// (selection#targetable-only).
+fn things(world: &World) -> Vec<Thing> {
+    let mut things = shown(world);
+    things.retain(|t| t.selectable);
+    things
+}
+
 /// Each building and organization the player knows of: theirs, then
 /// others' in sight with what the minimap marks, then the buildings the
-/// fog shows as they were last seen.
-pub(super) fn things(world: &World) -> Vec<Thing> {
+/// fog shows as they were last seen. Those that can't be selected are among
+/// them if they block the ground.
+pub(super) fn shown(world: &World) -> Vec<Thing> {
     let sim = &world.resource::<Sim>().0;
     let player = world.resource::<Local>().0;
     let fog = world.get_resource::<Fog>();
@@ -512,6 +526,11 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
         if building.gone() && look != Shows::Remembered {
             continue;
         }
+        let selectable = building.fighter.targetable;
+        // Of what can't be selected, only what's in the way matters.
+        if !selectable && building.obstacle.is_none() {
+            continue;
+        }
         let health = building.health / sim.building_max_health(b).max(f32::EPSILON);
         let thing = |section, health, owner: u32| Thing {
             section,
@@ -527,6 +546,7 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
             relation: relation(owner).filter(|_| section != "mine"),
             formation: None,
             orders: None,
+            selectable,
         };
         match look {
             _ if Some(building.owner) == player => {
@@ -565,6 +585,7 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
             relation: None,
             formation: None,
             orders: None,
+            selectable: true,
         });
     }
     for r in 0..sim.organizations.len() {
@@ -595,6 +616,7 @@ pub(super) fn things(world: &World) -> Vec<Thing> {
             relation: relation(o.owner).filter(|_| section != "mine"),
             formation: None,
             orders: None,
+            selectable: true,
         };
         let shows = fog.is_none_or(|f| f.shows_organization(sim, r));
         if Some(o.owner) == player {
@@ -743,6 +765,31 @@ mod tests {
             seen,
             [("mine", 1, 1, [10.0, 10.0]), ("seen", 3, 2, [10.0, 20.0])]
         );
+    }
+
+    #[test]
+    fn what_cant_be_selected_isnt_surveyed() {
+        const HQ: u32 = 51;
+        let mut world = playing();
+        world.insert_resource(Sim(crate::orders::testing::with_hq(1)));
+        for (targetable, section) in [(true, "mine"), (true, "seen"), (false, "")] {
+            let building = &mut world.resource_mut::<Sim>().0.buildings[0];
+            building.fighter.targetable = targetable;
+            building.owner = if section == "seen" { 2 } else { 1 };
+            let listed = things(&world).into_iter().find(|t| t.id == HQ);
+            assert_eq!(listed.map_or("", |t| t.section), section);
+            assert_eq!(knows(&world, HQ), targetable);
+        }
+        assert!(shown(&world).iter().all(|t| t.id != HQ));
+        // One that's in the way is still shown on the plans.
+        world.resource_mut::<Sim>().0.buildings[0].obstacle = Some(tgmap::Obstacle {
+            position: [20.0, 20.0],
+            facing: [0.0, -1.0],
+            shape: tgdata::Shape::Circle { radius: 2.0 },
+            soft: tgdata::Shape::Circle { radius: 2.0 },
+        });
+        assert!(shown(&world).iter().any(|t| t.id == HQ));
+        assert!(!knows(&world, HQ));
     }
 
     #[test]

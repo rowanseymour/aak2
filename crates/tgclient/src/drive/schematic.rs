@@ -333,7 +333,7 @@ fn marks(
 ) -> Vec<Mark> {
     let player = world.resource::<crate::Local>().0;
     let (mut buildings, mut units) = (Vec::new(), Vec::new());
-    for thing in super::look::things(world) {
+    for thing in super::look::shown(world) {
         let stands = standing(&thing);
         let side = match stands {
             Some(r) => side_name(r).to_string(),
