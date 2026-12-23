@@ -144,13 +144,6 @@ pub(super) enum Request {
         #[serde(default)]
         kingdom: Option<Kingdom>,
     },
-    /// Everything on the map, fog or not, as [`play::Object`]s.
-    Objects {},
-    /// The units that have had a route for a while without leaving where
-    /// they stand, as [`crate::watch::Stuck`]s.
-    Stuck {},
-    /// Destroys the organizations selected.
-    DestroySelected {},
 }
 
 /// A kingdom, by id or by name.
@@ -235,9 +228,6 @@ impl Request {
     fn cheat(&self) -> Option<&'static str> {
         Some(match self {
             Request::Create { .. } => "create",
-            Request::Objects {} => "objects",
-            Request::Stuck {} => "stuck",
-            Request::DestroySelected {} => "destroy_selected",
             _ => return None,
         })
     }
@@ -355,9 +345,6 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
             let owner = kingdom.map(|k| k.id(world)).transpose()?;
             return Ok(data(&play::raise(world, &template, at, owner)?));
         }
-        Request::Objects {} => return Ok(data(&play::objects(&world.resource::<crate::Sim>().0))),
-        Request::Stuck {} => return Ok(data(&crate::watch::stuck_units(world))),
-        Request::DestroySelected {} => play::destroy_selected(world)?,
     }
     Ok(Value::Null)
 }
@@ -415,8 +402,6 @@ pub(super) fn answer_schema(request: &str) -> rmcp::model::JsonObject {
         "speed" => answered::<Speed>(),
         "record" => answered::<play::Recorded>(),
         "create" => answered::<play::Raised>(),
-        "objects" => answered::<Vec<play::Object>>(),
-        "stuck" => answered::<Vec<crate::watch::Stuck>>(),
         _ => answered::<()>(),
     }
 }
@@ -517,19 +502,13 @@ mod tests {
     #[test]
     fn a_cheat_is_refused_as_one_without_dev() {
         let mut world = World::new();
-        world.insert_resource(State::new(Screen::Match));
-        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
-        for (line, request) in [
-            (r#"{"request":"objects"}"#, "objects"),
-            (r#"{"request":"create","template":"squad"}"#, "create"),
-            (r#"{"request":"stuck"}"#, "stuck"),
-        ] {
-            assert_eq!(run(&mut world, line), Err(Refused::Cheat { request }));
-        }
+        world.insert_resource(State::new(Screen::MainMenu));
+        let create = r#"{"request":"create","template":"squad"}"#;
+        let request = "create";
+        assert_eq!(run(&mut world, create), Err(Refused::Cheat { request }));
+        // With it, it's refused only for there being no match.
         world.insert_resource(crate::Dev(true));
-        let objects = run(&mut world, r#"{"request":"objects"}"#).unwrap();
-        assert_eq!(objects[0]["kind"], "organization");
-        assert_eq!(objects[0]["template"], "squad");
+        assert_eq!(run(&mut world, create), Err(Refused::NotInMatch));
     }
 
     #[test]
