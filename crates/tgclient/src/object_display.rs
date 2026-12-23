@@ -1289,6 +1289,31 @@ pub(crate) fn named<'a>(
         .collect()
 }
 
+/// What scripts call the portrait's button, in either interface.
+pub(crate) const PORTRAIT_CALLED: &str = "object.portrait";
+
+/// What scripts call the card of the unit at `u`, in either interface.
+pub(crate) fn unit_called(sim: &tgsim::World, u: usize) -> String {
+    format!("object.unit.{}", sim.units[u].id)
+}
+
+/// What scripts call the card of the organization at `r`.
+pub(crate) fn organization_called(sim: &tgsim::World, r: usize) -> String {
+    format!("object.organization.{}", sim.organizations[r].id)
+}
+
+/// What scripts call the button under the card of the organization at `r`,
+/// in either interface.
+pub(crate) fn card_button_called(sim: &tgsim::World, r: usize) -> String {
+    format!("{}.retreat", organization_called(sim, r))
+}
+
+/// What scripts call the buttons of a queue of `templates`, in either
+/// interface, as [`named`] tells them apart.
+pub(crate) fn queue_called(templates: &[String]) -> Vec<Option<String>> {
+    named("object.queued", templates.iter().map(|t| Some(t.as_str())))
+}
+
 /// What one of an HQ's places shows.
 pub(crate) enum Holding {
     /// The organization at this index, with its banner.

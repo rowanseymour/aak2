@@ -155,9 +155,9 @@ for where they are. Buttons that hold something from the data are named by it:
 to know.
 
 A button that does the same thing has the same name under our interface and the original, so
-orders work the same under either. [`tools/same_names.py`](../tools/same_names.py)
-plays the same screens under both and checks `ui` lists the same names, apart from the buttons
-only one HUD has, each with why.
+orders work the same under either: a name both interfaces use is defined once, in the module
+they share for what the button's about, such as
+[`special_ops`](../crates/tgclient/src/special_ops.rs).
 
 ### A survey
 

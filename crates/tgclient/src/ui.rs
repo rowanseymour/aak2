@@ -1375,6 +1375,12 @@ pub fn called(id: impl Into<String>) -> ButtonId {
     ButtonId(id.into())
 }
 
+/// What a choice of the list opened by the button called `id` is called, by
+/// its `key`.
+pub fn choice_called(id: &str, key: &str) -> ButtonId {
+    called(format!("{id}.{key}"))
+}
+
 /// A part of a [`ButtonId`] from a name or an id in the data: lower case,
 /// with `-` for whatever isn't a letter or a digit.
 pub fn slug(name: &str) -> String {
@@ -1779,7 +1785,7 @@ impl Dropdown {
             .spawn((ChildOf(holder), dropdown(), GlobalZIndex(layer::LIST)))
             .id();
         for (key, choice, shown) in choices {
-            let id = called(format!("{}.{key}", self.id));
+            let id = choice_called(&self.id, &key);
             let item = commands
                 .spawn((ChildOf(list), list_item(cell.clone()), choice, id))
                 .observe(on_choose)

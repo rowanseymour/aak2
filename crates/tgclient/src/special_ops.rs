@@ -24,6 +24,12 @@ pub(crate) fn action(n: usize) -> String {
     format!("UseFactionAbility {n}")
 }
 
+/// What scripts call the button of the operation with `id`, in either
+/// interface.
+pub(crate) fn called(id: &str) -> String {
+    format!("special_op.{}", crate::ui::slug(id))
+}
+
 pub struct SpecialOpsPlugin;
 
 impl Plugin for SpecialOpsPlugin {

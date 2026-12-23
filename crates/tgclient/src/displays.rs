@@ -75,6 +75,10 @@ impl Panel {
     }
 }
 
+/// What scripts call the button that closes the panel that's up, in either
+/// interface.
+pub(crate) const CLOSE: &str = "panel.close";
+
 /// Which panel's up, and whether opening it paused the match.
 #[derive(Resource, Default)]
 pub struct Displays {
@@ -254,7 +258,7 @@ pub fn spawn_window(commands: &mut Commands, window: Window) -> (Entity, Entity)
                 .with_children(|row| {
                     row.spawn((
                         ui::button("Close", Font::Hud),
-                        ui::called("panel.close"),
+                        ui::called(CLOSE),
                         // Its own close, which leaves the politics panel up.
                         Asks::new(panel.keys().1),
                     ));

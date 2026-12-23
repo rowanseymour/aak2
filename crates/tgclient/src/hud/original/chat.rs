@@ -87,7 +87,7 @@ pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Dr
                     commands.entity(holder).insert(Typed);
                 }
             } else if child.name == SEND {
-                laid::button(&mut commands, bar, (child, at), "chat.send", false, kit)
+                laid::button(&mut commands, bar, (child, at), chat::SEND, false, kit)
                     .observe(chat::send_pressed);
             }
             // Its buddy list button is left out: the list was the online
@@ -138,7 +138,7 @@ fn filter(commands: &mut Commands, bar: Entity, dropdown: &Widget, within: Rect,
             Button,
             Hovered::default(),
             crate::ui::Click::OPEN,
-            crate::ui::called("chat.filter"),
+            crate::ui::called(chat::FILTER),
             crate::ui::Blocks,
             InList,
             Opener,
@@ -274,7 +274,7 @@ fn choice(
             },
             Button,
             Hovered::default(),
-            crate::ui::called(format!("chat.filter.{key}")),
+            crate::ui::choice_called(chat::FILTER, key),
             crate::ui::Blocks,
             Pick(filter),
             InList,
