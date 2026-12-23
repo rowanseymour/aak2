@@ -7,5 +7,5 @@
 - Objective 5: `build` `usa_bunker` with the engineers at the objective's marker. Objective 6: `repair` the supply depot 4361 with them.
 - Objective 7: `bombard` the coastal bunker 8140 with the battleship 4397. Destroying one is enough.
 - Objective 8: `recruit` `regiment-usa-infantry-amphib` from the battleship, `at` the beach, such as [152, 228].
-- Objective 9: `recruit` `usa-truck-corps-amphibious` from the battleship, `at` [150, 226], then `unpack` the truck `at` the objective's marker, [142, 242]. The match is won about 10 s later.
+- Objective 9: `recruit` `usa-truck-corps-amphibious` from the battleship, `at` [150, 226], then `unpack` the truck `at` [142, 242]. That's by the objective's marker; `at` the marker's id snaps to a spot without room. The match is won about 10 s later.
 - The second coastal bunker, 8141, fires on the landed infantry: `bombard` it as you order the Corps HQ truck.
