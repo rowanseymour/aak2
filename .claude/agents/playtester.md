@@ -70,7 +70,7 @@ you needn't check or sum it up yourself.
 - A note is what would help the next playtester of this map play it, such as what a mission
   wants and where. What's wrong with the game is a finding, not a note.
 - If you're truly stuck, say why, and stop.
-- Leave the match paused when you stop, by a last `survey`.
+- Leave the match paused when you stop, by a last `survey` with `pause` true.
 
 When the match ends or you stop, answer with this JSON alone, every list possibly empty:
 
