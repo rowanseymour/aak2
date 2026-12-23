@@ -105,13 +105,29 @@ A thing can be in an area when it is an actor that can be targeted (its template
 
 [[topic.rule]]
 id = "in-area-test"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''
 The test for being in it is looser than the area's outline. A thing is in the area when both hold:
-- its centre is no further from the area's position than the area's `radius` plus the thing's soft radius (the bounding radius of its soft shape, [objects](objects.toml#shapes)); and
-- its soft shape covers some map tile the area covers. For a circle those are the tiles under the square from its position minus `radius` to plus `radius`; for a box the tiles under the box, taken square to the map (the area's facing doesn't turn it).
+- its centre is no further from the area's position than the area's `radius` plus the thing's soft radius (the bounding radius of its soft shape, [objects](objects.toml#shapes)). A box is measured the same way, by the `radius` its record holds ([box-bounds](#box-bounds)); and
+- the two have a map tile in common. The area's tiles are all those under a rectangle square to the map: for a circle, the square from its position minus `radius` to plus `radius`; for a box, its bounds as they stand, the x bounds along the map's x and the y bounds along its y, whatever the area's facing. The thing's are all those under its soft shape's bounding box, with the shape turned to the thing's own facing. A tile counts however little of it is covered, by the rule of [Blocked tiles](objects.toml#bounding-box-tiles).
 - So a thing near a box's corner, or just outside a circle, can count without its shape touching the area.
 '''
+quirk = '''A box's facing was evidently meant to turn it: some of AA's maps place boxes at an angle, and `actor_inside_area` with a named thing does turn the box ([actor-inside-area](#actor-inside-area)). So a thing can enter where the turned box isn't, and stand in the turned box without entering.'''
+
+[[topic.rule.example]]
+given = { area_position = [207.39, 179.4], area_facing = [0.539, 0.842], bounds = [-38.1, -2.0, 38.1, 2.0], radius = 38.15, thing_position = [202.37, 185.88], soft_radius = 1.0 }
+then = { in_area = false }
+note = "A regiment on the spot where AA's `tutorial01` shows its first objective's marker, and the area that objective waits on. The area's tiles run from y 176 to 182, the regiment's from y 184. The box turned to its facing would reach it. Seen in the game, where none of its men stood in the area either; on the march straight from its start one of them stepped into the area before settling into place, and that entry was heard."
+
+[[topic.rule.example]]
+given = { area_position = [207.39, 179.4], area_facing = [0.539, 0.842], bounds = [-38.1, -2.0, 38.1, 2.0], radius = 38.15, thing_position = [203.46, 181.74], soft_radius = 1.0 }
+then = { in_area = true }
+note = "A regiment on that map's `objective_compass`, which stands nearer the area."
+
+[[topic.rule.example]]
+given = { area_position = [207.39, 179.4], area_facing = [0.539, 0.842], bounds = [-38.1, -2.0, 38.1, 2.0], radius = 38.15, thing_position = [225.19, 181.35], soft_radius = 1.0 }
+then = { in_area = true }
+note = "About 9 m outside the box turned to its facing. Seen in the game."
 
 [[topic.rule]]
 id = "regiment-place"
