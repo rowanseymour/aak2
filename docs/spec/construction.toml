@@ -252,7 +252,7 @@ text = '''Building a site goes on until it's finished, the site is gone, or the 
 [[topic.rule]]
 id = "repair-ends"
 tags = ["code"]
-text = '''Repairing a finished building ends when it's at full health, when it's gone or no longer the side's or an ally's, or as soon as the regiment's side is in an upkeep shortage ([economy](economy.toml)): finished buildings aren't repaired while the side's production falls short of its costs. Building sites carry on in a shortage. Being under siege doesn't stop it.'''
+text = '''Repairing a finished building ends when it's at full health, when it's gone, or as soon as the regiment's side is in an upkeep shortage ([economy](economy.toml)): finished buildings aren't repaired while the side's production falls short of its costs. Building sites carry on in a shortage. Being under siege doesn't stop it. If the building passes to a side that isn't the regiment's or an ally's, the healing stops but the order stands, as in [repair-neutral](#repair-neutral).'''
 
 [[topic.rule]]
 id = "repairing-regiment"
@@ -270,12 +270,26 @@ title = "Ordering a repair"
 [[topic.rule]]
 id = "repair-command"
 tags = ["code", "data"]
-text = '''Repair (`repair`) is offered by a regiment with a member that has a repair ability. Its button ("Repair", "Commands selection to repair target object.", slot 5, key I) arms the `repair` cursor ("Repair", frames `Cursors/Repair_%d.tga`, looping each second); a click on a building gives the order. A right click on a damaged own or allied building gives it too. Which targets it takes, and the message when it refuses one: [commands](commands.toml#targeted-commands).'''
+text = '''Repair (`repair`) is offered by a regiment with a member that has a repair ability. Its button ("Repair", "Commands selection to repair target object.", slot 5, key I) arms the `repair` cursor ("Repair", frames `Cursors/Repair_%d.tga`, looping each second); a click on a building gives the order. A right click can give it too ([commands](commands.toml#right-click-repair)). Which targets it takes, and the message when it refuses one: [commands](commands.toml#targeted-commands).'''
+
+[[topic.rule]]
+id = "repair-neutral"
+tags = ["code", "data"]
+text = '''
+The Repair cursor takes a neutral's damaged building ([commands](commands.toml#repair-targets)), but engineers can't mend it, since their ability works only on `friend` things ([work-targets](#work-targets)):
+- The regiment sets off and closes in as for any repair ([closing-in](#closing-in)).
+- Once it's within reach, the engineers stop where they are, turned to the regiment's facing, and never start work: no hammering, no healing. The captain, who has no repair ability, still walks up to the building.
+- No message or sound says why. The regiment's activity is "Moving" on the way, then `mind_repairing`, and it stays so until it's given another order, or something else that ends a repair happens ([repair-ends](#repair-ends)).
+- It tries again at each look, once a second. So if the building becomes its side's or an ally's meanwhile, as when a trigger hands it over, the engineers walk up and start mending it with no new order.
+
+A thing that counts as `friend` to everyone is the exception: a neutral's Corps HQ or battleship is mended as an ally's would be ([combat](combat.toml#type-slots)).
+'''
+quirk = '''The order is accepted for a target the ability can never work on, and nothing tells the player. Either the cursor was meant to refuse it or the ability to allow it.'''
 
 [[topic.rule]]
 id = "abandoned-site"
 tags = ["code"]
-text = '''A person's Repair and Build targeting won't take a site under construction ([commands](commands.toml#repair-targets)), so a person can't send a regiment back to a site the builders left: it stays at the health it reached until it's finished some other way, cancelled or destroyed. The refusal is only in picking the target. A repair order that names a site is carried out: the regiment closes in and works the site up to finished exactly as its builders did, in a shortage too, and nothing is charged again. The computer player gives such orders ([computer players](computer-players.toml#repair-sites)).'''
+text = '''A site the builders left stays at the health it reached until a regiment is sent back to it, or it's cancelled or destroyed. The Repair cursor refuses a site under construction ([commands](commands.toml#repair-targets)), but a right click on it with a regiment that can repair gives a Repair order ([commands](commands.toml#right-click-repair)), as the computer player does ([computer players](computer-players.toml#repair-sites)). A repair order on a site is carried out: the regiment closes in and works the site up to finished exactly as its builders did, in a shortage too, and nothing is charged again. On a site of a kind its engineers can't build themselves, or a site that isn't their side's or an ally's, they stand by without working ([work-targets](#work-targets)), as in [repair-neutral](#repair-neutral).'''
 
 [[topic]]
 title = "Cancelling and losing a site"
