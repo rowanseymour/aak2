@@ -161,6 +161,10 @@ pub(crate) struct Look {
     /// cursor shows.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) aiming: bool,
+    /// Whether what's being aimed fits where the pointer is, as its preview
+    /// shows; `None` for what has no preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) fits: Option<bool>,
     pub(crate) things: Vec<Thing>,
 }
 
@@ -260,6 +264,7 @@ impl Look {
             buttons,
             tip,
             aiming,
+            fits: crate::ghost::fits(world).filter(|_| aiming),
             things: ordered(world, things(world), orders),
         })
     }

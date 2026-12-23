@@ -29,6 +29,14 @@ pub struct Unfit;
 #[derive(Component)]
 pub struct Reddened;
 
+/// Whether the preview showing, of a building or a delivery, fits where
+/// it's drawn; `None` while none is.
+pub(crate) fn fits(world: &World) -> Option<bool> {
+    let ghost = world.get_resource::<Ghost>().and_then(|g| g.0.as_ref());
+    let landing = world.get_resource::<Landing>().and_then(|l| l.0.as_ref());
+    (ghost.map(|&(.., fits)| fits)).or(landing.map(|&(.., fits)| fits))
+}
+
 /// Puts the preview where the cursor points, or takes it away.
 #[allow(clippy::too_many_arguments)]
 pub fn show(

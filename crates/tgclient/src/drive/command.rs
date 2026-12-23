@@ -596,11 +596,18 @@ impl Player<'_> {
 
     /// Refuses a click that aimed something, such as where to unpack, that
     /// wasn't taken: the screen is still aiming it, as it is where the game
-    /// won't have it.
+    /// won't have it. Where that's for the place, which its preview shows,
+    /// the refusal says so.
     fn taken(&self, at: &Place, aimed: &Value) -> Result<(), Value> {
         let after = self.look()?;
         if after["aiming"] != true {
             return Ok(());
+        }
+        if after["fits"] == false {
+            return Err(json!({
+                "error": "invalid_place",
+                "why": format!("it can't go at {at}: its preview shows red there"),
+            }));
         }
         let tip = (after["tip"]["title"].as_str()).or(aimed["tip"]["title"].as_str());
         let tip = tip.map(|t| format!(" ({t})")).unwrap_or_default();
@@ -917,6 +924,29 @@ mod tests {
         assert_eq!(refused, Err(failed("unpack takes an `at`")));
         let asked = fake.asked.borrow();
         assert_eq!(asked.last().unwrap()["key"], "esc");
+    }
+
+    #[test]
+    fn a_delivery_refused_for_its_place_says_so_apart_from_a_click_not_taken() {
+        let mut seen = match_of(json!([{"section": "mine", "kind": "building",
+            "template": "usa_hq_airborne", "id": 7, "at": [10.0, 10.0], "moving": false}]));
+        seen["buttons"] = json!([{"id": "action.recruit-location.squad"}]);
+        seen["aiming"] = json!(true);
+        let refused = |fits: Value| {
+            let mut seen = seen.clone();
+            seen["fits"] = fits;
+            let fake = Fake::new(seen);
+            let order = Order::Recruit {
+                template: "squad".into(),
+                building: Thing::Id(7),
+                at: Some(Place::At([30.0, 30.0])),
+            };
+            let refused = Player { game: &fake }.give(&order);
+            refused.unwrap_err()["error"].clone()
+        };
+        assert_eq!(refused(json!(false)), "invalid_place");
+        assert_eq!(refused(json!(true)), "not_done");
+        assert_eq!(refused(Value::Null), "not_done");
     }
 
     #[test]
