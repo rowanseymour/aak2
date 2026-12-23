@@ -1479,6 +1479,11 @@ impl GameData {
         self.svar(|v| v.capture_health_factor)
     }
 
+    /// `BodyRestoreDisabledHealthRatio`.
+    pub fn restore_health(&self) -> Option<f32> {
+        self.svar(|v| v.body_restore_disabled_health_ratio)
+    }
+
     /// `EngageReactionTimeRange`, in seconds.
     pub fn engage_reaction(&self) -> Option<f32> {
         self.svar(|v| v.engage_reaction_time_range)
@@ -2900,12 +2905,13 @@ mod tests {
     #[test]
     fn settings_read_what_engagement_and_capture_go_by() {
         let svars: defs::SVars = crate::tests::read(
-            "[SVars]\n{\n\tfixed CAITargetInRangeZOCMultiplier = 0.6\n\tbool EngagementShowReverseRZOD = true\n\tfixed CaptureHealthFactor = 0.3\n\tfixed ModifierAttributeClampAdd = 1\n\tfixed min_cv_propogation_factor = 0.2\n\tflag StaticMapUseFastSquareReduction = false\n}\n",
+            "[SVars]\n{\n\tfixed CAITargetInRangeZOCMultiplier = 0.6\n\tbool EngagementShowReverseRZOD = true\n\tfixed CaptureHealthFactor = 0.3\n\tfixed BodyRestoreDisabledHealthRatio = 0.51\n\tfixed ModifierAttributeClampAdd = 1\n\tfixed min_cv_propogation_factor = 0.2\n\tflag StaticMapUseFastSquareReduction = false\n}\n",
             "SVars",
         );
         assert_eq!(svars.target_in_range_zoc_multiplier, Some(0.6));
         assert_eq!(svars.engagement_show_reverse_rzod, Some(true));
         assert_eq!(svars.capture_health_factor, Some(0.3));
+        assert_eq!(svars.body_restore_disabled_health_ratio, Some(0.51));
         assert_eq!(svars.modifier_attribute_clamp_add, Some(1.0));
         assert_eq!(svars.min_cv_propogation_factor, Some(0.2));
         assert_eq!(svars.static_map_use_fast_square_reduction, Some(false));

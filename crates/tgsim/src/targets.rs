@@ -318,12 +318,16 @@ impl World {
         (self.has_body(thing) && f.destructible && !invulnerable) || self.capturable_now(thing)
     }
 
-    /// Whether `t` has health: a living unit or a building with some left.
+    /// Whether `t` has health, whatever it stands at: a living unit or a
+    /// building still on the map, disabled or not
+    /// ([combat#actor-organization-types]).
+    ///
+    /// [combat#actor-organization-types]: ../../../docs/spec/combat.toml
     pub(crate) fn has_body(&self, t: Thing) -> bool {
         match t {
             Thing::Organization(_) | Thing::Prop(_) => false,
             Thing::Unit(u) => self.units[u].fighter.is_some() && self.units[u].alive(),
-            Thing::Building(b) => self.buildings[b].health > 0.0,
+            Thing::Building(b) => !self.buildings[b].gone(),
         }
     }
 
@@ -348,10 +352,7 @@ impl World {
             }
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                building.health > 0.0
-                    && building.fighter.capturable
-                    && !building.constructing
-                    && !self.of_city(Target::Building(b))
+                building.health > 0.0 && self.takeable(b)
             }
         }
     }

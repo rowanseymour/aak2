@@ -920,7 +920,7 @@ impl Saving<'_> {
         let Some(actor) = thing.actor_mut() else {
             return;
         };
-        mark_unloading(actor, trip.holding);
+        mark(actor, Actor::UNLOADING, trip.holding);
         let arrangement = self.raising.arrangement(trip.cargo.as_str());
         // Empty slots are passed over, so the next is one past the slot
         // of the last put out.
@@ -1016,7 +1016,9 @@ impl Saving<'_> {
         };
         if let Some(actor) = thing.actor_mut() {
             actor.kingdom = building.owner;
-            mark_unloading(actor, building.walkers.holding());
+            mark(actor, Actor::UNLOADING, building.walkers.holding());
+            let disabled = building.state == tgsim::State::Disabled;
+            mark(actor, Actor::DISABLED, disabled);
         }
         let most = building.max_health();
         let share = if most > 0.0 {
@@ -1578,12 +1580,11 @@ fn cargo_amounts(
     (cost.collect(), upkeep.collect())
 }
 
-/// Sets or clears a building's or boat's `unloading` state bit, as what
-/// it put out is still walking to its place or not.
-fn mark_unloading(actor: &mut Actor, holding: bool) {
-    match holding {
-        true => actor.states |= Actor::UNLOADING,
-        false => actor.states &= !Actor::UNLOADING,
+/// Sets or clears the state bit `state`, as `actor` is in it or not.
+fn mark(actor: &mut Actor, state: u64, on: bool) {
+    match on {
+        true => actor.states |= state,
+        false => actor.states &= !state,
     }
 }
 
@@ -2148,10 +2149,20 @@ mod tests {
         let mut boat = new_thing(2, "boat", 0, Default::default(), Vec::new());
         let actor = boat.actor_mut().unwrap();
         let before = actor.states;
-        mark_unloading(actor, true);
+        mark(actor, Actor::UNLOADING, true);
         assert_eq!(actor.states, before | Actor::UNLOADING);
-        mark_unloading(actor, false);
+        mark(actor, Actor::UNLOADING, false);
         assert_eq!(actor.states, before & !Actor::UNLOADING);
+    }
+
+    #[test]
+    fn a_disabled_building_healed_in_part_is_stored_as_disabled() {
+        let mut house = new_thing(2, "house", 1, Default::default(), Vec::new());
+        let actor = house.actor_mut().unwrap();
+        mark(actor, Actor::DISABLED, true);
+        assert!(actor.state_ids().any(|s| s == "disabled"));
+        mark(actor, Actor::DISABLED, false);
+        assert!(!actor.state_ids().any(|s| s == "disabled"));
     }
 
     #[test]

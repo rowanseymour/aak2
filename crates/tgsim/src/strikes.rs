@@ -374,11 +374,11 @@ mod tests {
         let mut w = with_buildings(bombing(), &[fort]);
         w.apply(1, bomb([26.5, 20.0], None)).unwrap();
         run(&mut w, 3.1);
-        // Brought to no health, it's left disabled with 1, still theirs.
+        // Brought to no health, it's left in use with 1, still theirs.
         let fort = &w.buildings[0];
         assert_eq!(
             (fort.state, fort.health, fort.owner),
-            (crate::State::Disabled, 1.0, 2)
+            (crate::State::Standing, 1.0, 2)
         );
         let w = {
             let mut w = bombing();

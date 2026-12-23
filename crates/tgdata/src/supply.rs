@@ -372,9 +372,21 @@ impl GameData {
     /// The health each template's things lose a second to their own
     /// properties, for those that lose any, by template id.
     pub fn decays(&self) -> HashMap<Id, f32> {
+        self.periodic("PERIODIC_DAMAGE")
+    }
+
+    /// The health each template's things gain a second from their own
+    /// properties, for those that gain any, by template id.
+    pub fn regrowths(&self) -> HashMap<Id, f32> {
+        self.periodic("PERIODIC_HEAL")
+    }
+
+    /// What each template's own properties' modifiers of `kind` add up to,
+    /// for those it's over 0 for, by template id.
+    fn periodic(&self, kind: &str) -> HashMap<Id, f32> {
         let definitions = self.definitions();
         self.by_template(|t| {
-            let periodic = |m: &&defs::Modifier| is(&m.kind, "PERIODIC_DAMAGE");
+            let periodic = |m: &&defs::Modifier| is(&m.kind, kind);
             let modifiers = held(t, &definitions.properties).flat_map(|p| &p.modifier);
             let rate: f32 = modifiers.filter(periodic).filter_map(|m| m.amount).sum();
             (rate > 0.0).then_some(rate)

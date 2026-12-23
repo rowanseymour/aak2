@@ -163,6 +163,8 @@ pub struct Rules {
     /// The share of its health a building taken over by force is left
     /// with.
     pub capture_health: f32,
+    /// The share of its health a disabled building comes back into use at.
+    pub restore_health: f32,
     /// The longest a unit waits, having picked a target while not
     /// fighting one, before it decides what to do about it, in seconds.
     pub engage_reaction: f32,
@@ -240,6 +242,8 @@ pub struct Rules {
     /// The health each template's buildings lose a second from when
     /// they're put on the map, by template.
     pub decays: HashMap<Id, f32>,
+    /// And the health they gain, while not under siege.
+    pub regrowths: HashMap<Id, f32>,
     /// How each organization template stands with supply, by template.
     /// Organizations of those without it are never in or out of supply.
     pub logistics: HashMap<Id, tgdata::Logistics>,
@@ -404,6 +408,7 @@ impl Default for Rules {
             pursuit_reach: 0.6,
             reveal_attacker: true,
             capture_health: 0.3,
+            restore_health: 0.1,
             engage_reaction: 0.3,
             candidates_kept: 1.0,
             supply_effects: HashMap::new(),
@@ -434,6 +439,7 @@ impl Default for Rules {
             building_padding: tgmap::BUILDING_PADDING,
             short_routes: crate::short_route::ShortRoutes::default(),
             decays: HashMap::new(),
+            regrowths: HashMap::new(),
             logistics: HashMap::new(),
             nations: HashMap::new(),
             badges: HashMap::new(),

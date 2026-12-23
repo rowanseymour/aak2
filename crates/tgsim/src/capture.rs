@@ -11,15 +11,14 @@ impl World {
     /// captured, else it's destroyed if it can be, else disabled.
     pub(crate) fn fall(&mut self, b: usize, by: Option<u32>) {
         let now = self.time;
+        let takeable = self.takeable(b);
         let building = &mut self.buildings[b];
         building.health = 0.0;
         building.drop_aim();
         if building.fighter.destructible {
             building.besieged = None;
         }
-        // Cities change hands by who holds them instead.
-        let taker = by.filter(|_| building.fighter.capturable && building.zone.is_none());
-        if let Some(by) = taker {
+        if let Some(by) = by.filter(|_| takeable) {
             building.health = self.rules.capture_health * building.max_health();
             self.change_hands(b, by);
             self.happen(Happening::Captured {
@@ -46,18 +45,26 @@ impl World {
         }
     }
 
-    /// Brings down a building a special operation took to no health:
-    /// nothing captures it, so one that could be captured is left disabled
-    /// with 1 health instead.
+    /// Deals with a building brought to no health by a hit that captures
+    /// nothing: one that could be captured is left in use with 1 health
+    /// instead ([buildings#not-captured-at-no-health]).
+    ///
+    /// [buildings#not-captured-at-no-health]: ../../../docs/spec/buildings.toml
     pub(crate) fn fall_unclaimed(&mut self, b: usize) {
-        let building = &mut self.buildings[b];
-        if building.fighter.capturable && building.zone.is_none() {
-            building.health = 1.0;
-            building.drop_aim();
-            building.state = State::Disabled;
-        } else {
-            self.fall(b, None);
+        match self.takeable(b) {
+            true => self.buildings[b].health = 1.0,
+            false => self.fall(b, None),
         }
+    }
+
+    /// Whether the building at `b` is one damage can capture: a site isn't
+    /// until it's finished, and cities and their buildings change hands by
+    /// who holds them instead ([combat#actor-organization-types]).
+    ///
+    /// [combat#actor-organization-types]: ../../../docs/spec/combat.toml
+    pub(crate) fn takeable(&self, b: usize) -> bool {
+        let building = &self.buildings[b];
+        building.fighter.capturable && !building.constructing && !self.of_city(Target::Building(b))
     }
 
     /// The centre of the city the building at `b` belongs to, if it's one
@@ -244,6 +251,40 @@ mod tests {
         // Worth 0.8 of the rifleman that took it.
         let gain = 0.5 + 0.5 * 0.8;
         assert!((w.organizations[0].experience - gain).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_standing_citys_building_is_disabled_rather_than_captured_or_left_in_use() {
+        let mut buildings = city();
+        buildings[1].fighter.capturable = true;
+        buildings[1].fighter.destructible = false;
+        let owner = buildings[1].owner;
+        for by in [None, Some(owner + 1)] {
+            let mut w = siege(&buildings);
+            match by {
+                Some(_) => w.fall(1, by),
+                None => w.fall_unclaimed(1),
+            }
+            let b = &w.buildings[1];
+            assert_eq!((b.owner, b.state, b.health), (owner, State::Disabled, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_site_out_of_health_is_destroyed_rather_than_captured_or_left_in_use() {
+        for by in [None, Some(1)] {
+            let mut bunker = building(20, 2, [10.0, 20.0]);
+            bunker.fighter.capturable = true;
+            bunker.fighter.destructible = true;
+            let mut w = siege(&[bunker]);
+            w.buildings[0].constructing = true;
+            match by {
+                Some(_) => w.fall(0, by),
+                None => w.fall_unclaimed(0),
+            }
+            assert!(matches!(w.buildings[0].state, State::Destroyed(_)));
+            assert_eq!(w.buildings[0].owner, 2);
+        }
     }
 
     #[test]

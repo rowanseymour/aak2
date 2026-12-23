@@ -637,14 +637,13 @@ impl World {
         self.land_strikes(&mut hits);
         let mut fired_on = Vec::new();
         self.land_all(hits, &mut fired_on);
-        let gone = |w: &World, t: Option<Target>| t.is_some_and(|t| w.fighter(t).is_none());
         for u in 0..self.units.len() {
-            if gone(self, self.units[u].target) {
+            if (self.units[u].target).is_some_and(|t| !self.still_there(u, t)) {
                 self.units[u].target = None;
             }
         }
         for b in 0..self.buildings.len() {
-            if gone(self, self.buildings[b].target) {
+            if (self.buildings[b].target).is_some_and(|t| self.fighter(t).is_none()) {
                 self.buildings[b].target = None;
             }
         }
@@ -1704,11 +1703,12 @@ impl World {
                     self.note_damage(hit.target, hit.amount, hit.from, kind, hit.additive);
                 }
                 if fell {
-                    // Only an attack's hit takes a building; any other
-                    // leaves it as a special operation's does.
-                    match hit.from.filter(|_| hit.used == UseKind::Attack) {
+                    // Only an attack's hit by another side takes a building;
+                    // any other leaves it as a special operation's does.
+                    let owner = self.buildings[b].owner;
+                    let takes = hit.used == UseKind::Attack && hit.by != owner;
+                    match hit.from.filter(|_| takes) {
                         Some(from) => {
-                            let owner = self.buildings[b].owner;
                             self.fall(b, Some(hit.by));
                             if self.buildings[b].owner != owner {
                                 self.credit_fall(b, from, true);
@@ -1741,6 +1741,25 @@ impl World {
                 if self.buildings[b].health <= 0.0 {
                     self.fall(b, None);
                 }
+            }
+        }
+    }
+
+    /// Gives each building not under siege what its own properties heal it,
+    /// a second at a time from when it was put on the map, disabled or not
+    /// ([buildings#siege-effects]).
+    ///
+    /// [buildings#siege-effects]: ../../../docs/spec/buildings.toml
+    pub(crate) fn regrow(&mut self) {
+        for b in 0..self.buildings.len() {
+            let building = &self.buildings[b];
+            let heals = !building.gone() && !building.constructing && building.besieged.is_none();
+            let rate = self.rules.regrowths.get(&building.template);
+            let Some(&rate) = rate.filter(|_| heals) else {
+                continue;
+            };
+            if crate::falls_due(self.time, self.step(), building.created, crate::BEAT) {
+                self.heal(Target::Building(b), rate, None);
             }
         }
     }
@@ -2063,7 +2082,7 @@ impl World {
     /// `t`'s [`outline`](Self::outline), and whether its target shape is
     /// a square.
     fn ranged_outline(&self, t: Target) -> (Obstacle, bool) {
-        let square = self.fighter(t).is_some_and(|f| f.target_square);
+        let square = self.any_fighter(t).is_some_and(|f| f.target_square);
         (self.outline(t), square)
     }
 
@@ -4178,8 +4197,8 @@ mod tests {
 
     #[test]
     fn only_an_attacks_hit_takes_a_building() {
-        let brought_down = |used: UseKind| {
-            let mut bunker = building(20, 2, [10.0, 40.0]);
+        let brought_down = |used: UseKind, owner: u32| {
+            let mut bunker = building(20, owner, [10.0, 40.0]);
             bunker.fighter.capturable = true;
             let mut w = siege(&[bunker]);
             w.land(Hit {
@@ -4190,11 +4209,16 @@ mod tests {
             let b = &w.buildings[0];
             (b.owner, b.state, b.health)
         };
-        assert_eq!(brought_down(UseKind::Attack).0, 1);
-        // Anything else leaves it disabled with 1 health, still its owner's.
+        assert_eq!(brought_down(UseKind::Attack, 2).0, 1);
+        // Anything else leaves it in use with 1 health, still its owner's
+        // (`buildings#not-captured-at-no-health`).
         for used in [UseKind::Bombardment, UseKind::Reaction] {
-            assert_eq!(brought_down(used), (2, State::Disabled, 1.0), "{used:?}");
+            let left = brought_down(used, 2);
+            assert_eq!(left, (2, State::Standing, 1.0), "{used:?}");
         }
+        // As does an attack of its own side's.
+        let left = brought_down(UseKind::Attack, 1);
+        assert_eq!(left, (1, State::Standing, 1.0));
     }
 
     #[test]

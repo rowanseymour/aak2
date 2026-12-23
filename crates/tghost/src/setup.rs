@@ -404,6 +404,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             }
         },
         decays: game.decays(),
+        regrowths: game.regrowths(),
         logistics: game.logistics(),
         nations: banners.of_template,
         badges: (banners.badges.into_iter())
@@ -441,7 +442,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         move_fail_seconds, leg_reach,
         recruit_search_step, siege_seconds, kill_credit_seconds, attacker_bonus,
         trigger_flare_priority, attack_target_first, engage_reaction, candidates_kept,
-        pursuit_reach, reveal_attacker, capture_health,
+        pursuit_reach, reveal_attacker, capture_health, restore_health,
     );
     let speeds = game.game_speeds();
     rules.game_speeds = [speeds.start().exp2(), speeds.end().exp2()];

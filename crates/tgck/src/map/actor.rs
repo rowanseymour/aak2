@@ -29,6 +29,8 @@ impl Actor {
     /// The [`Actor::states`] bit of `unloading`, held by a building or
     /// boat while what it put out is still walking to its place.
     pub const UNLOADING: u64 = 1 << 38;
+    /// The [`Actor::states`] bit of `disabled`.
+    pub const DISABLED: u64 = 1 << 39;
 }
 
 /// An actor's components' state and its trailer.
@@ -1135,7 +1137,7 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
 /// enum of [`rmp.ksy`].
 ///
 /// [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
-pub const STATES: [&str; 37] = [
+pub const STATES: [&str; 42] = [
     "mind_attacking",
     "mind_bombard",
     "mind_building",
@@ -1173,6 +1175,11 @@ pub const STATES: [&str; 37] = [
     "unpacked",
     "mind_packing",
     "mind_unpacking",
+    "missing_primary",
+    "unloading",
+    "disabled",
+    "targeted",
+    "hq_attached",
 ];
 
 impl Actor {

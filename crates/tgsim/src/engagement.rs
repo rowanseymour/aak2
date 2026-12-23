@@ -455,7 +455,7 @@ impl World {
                 continue;
             };
             let r = unit.organization;
-            let Some(t) = unit.target.filter(|&t| self.fighter(t).is_some()) else {
+            let Some(t) = unit.target.filter(|&t| self.still_there(u, t)) else {
                 // Only looked at, so the match's chances are left as they are.
                 if self.decide_attack(u, &mut self.rng.clone()).is_some() {
                     self.units[u].halt();
