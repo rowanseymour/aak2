@@ -22,8 +22,8 @@ use super::server::{Tools, variants};
 
 const INSTRUCTIONS: &str = "Drives a match as a person playing would. `survey` says what the \
     screen shows, and `command` gives orders to your things. The rest are for scripts, such as \
-    `press` for getting through the menus and `advance` for playing game time at once. Cheats \
-    are refused unless the game runs with --dev.";
+    `press` for getting through the menus. `advance`, which plays game time at once, and \
+    `create` are cheats, refused unless the game runs with --dev.";
 
 /// A game being driven, by whichever of its tools.
 pub(crate) struct Game {

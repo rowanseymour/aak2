@@ -7,7 +7,7 @@ same for both games and for any map.
 
 A run like that is a pure test: it proves a map can be played through fairly. Feature work and
 bug fixing often need a scenario set up first instead, so with `--dev` the game also takes
-cheats, such as raising things for any side. Without `--dev` each
+cheats, such as raising things for any side or playing game time at once. Without `--dev` each
 is refused as a cheat, so a test can't lean on one by mistake.
 
 ## Starting a match to drive
@@ -72,11 +72,11 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 
 ## Playing it out
 
-- **Time**: `advance` plays game time at once, however long, so a script needn't wait for it,
-  and says the game time it got to. Played in real time instead, `speed` makes waits shorter.
+- **Time**: the match plays in real time, and `speed` makes waits shorter. With `--dev`,
+  `advance` plays game time at once instead and says the game time it got to.
 - **Pausing**: the game plays on in real time between requests too, so something can happen
-  after one and before the next. Pause it first, and the match moves only when `advance` plays
-  it on or the pause ends. Orders can be given while it's paused. A scripted scene can't be paused: the pause comes once it ends.
+  after one and before the next. Pause it first, and the match moves only when the pause ends or
+  `advance` plays it on. Orders can be given while it's paused. A scripted scene can't be paused: the pause comes once it ends.
 - **Pressing what a player presses**: a mission's triggers often wait for the player to press a
   button, and the presses are heard as a player's. Playtesting a mission means pressing every
   step as a player would, on the buttons, then on what's on the map or a place there.

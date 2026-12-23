@@ -1,7 +1,7 @@
 //! What a script driving the game asks, and what it's answered: only what a person
 //! playing has, so a script can't skip the interface or see through the
 //! fog by mistake, unless the game runs with `--dev`, when it also takes
-//! cheats for setting a scenario up, such as raising things anywhere.
+//! cheats for getting to a scenario, such as raising things anywhere.
 //! Without it, a cheat is refused as one, so a pure test can't use one by
 //! mistake. A request is a JSON object naming it, such as
 //! `{"request": "press", "button": "action.recruit"}`, and is answered with
@@ -92,8 +92,6 @@ pub(super) enum Request {
     /// keys do, answering with the [`Speed`] it plays at: the nearest the
     /// keys step to.
     Speed { speed: f32 },
-    /// Plays the match on at once, for game seconds.
-    Advance { seconds: f32 },
     /// How far the match has played and its hash, as a
     /// [`play::Recorded`]; given a file, also keeps the match so far there
     /// as a film.
@@ -134,6 +132,8 @@ pub(super) enum Request {
     Quit {},
 
     // Cheats, taken only with --dev.
+    /// Plays the match on at once, for game seconds.
+    Advance { seconds: f32 },
     /// Raises an organization of a template for a kingdom, or the one
     /// played, at a place, or where the camera points, answering with a
     /// [`play::Raised`].
@@ -227,6 +227,7 @@ impl Request {
     /// Its name, if it's a cheat.
     fn cheat(&self) -> Option<&'static str> {
         Some(match self {
+            Request::Advance { .. } => "advance",
             Request::Create { .. } => "create",
             _ => return None,
         })
@@ -503,12 +504,18 @@ mod tests {
     fn a_cheat_is_refused_as_one_without_dev() {
         let mut world = World::new();
         world.insert_resource(State::new(Screen::MainMenu));
-        let create = r#"{"request":"create","template":"squad"}"#;
-        let request = "create";
-        assert_eq!(run(&mut world, create), Err(Refused::Cheat { request }));
-        // With it, it's refused only for there being no match.
+        let cheats = [
+            ("create", r#"{"request":"create","template":"squad"}"#),
+            ("advance", r#"{"request":"advance","seconds":1}"#),
+        ];
+        for (request, asked) in cheats {
+            assert_eq!(run(&mut world, asked), Err(Refused::Cheat { request }));
+        }
+        // With it, each is refused only for there being no match.
         world.insert_resource(crate::Dev(true));
-        assert_eq!(run(&mut world, create), Err(Refused::NotInMatch));
+        for (_, asked) in cheats {
+            assert_eq!(run(&mut world, asked), Err(Refused::NotInMatch));
+        }
     }
 
     #[test]

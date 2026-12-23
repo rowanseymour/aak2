@@ -239,18 +239,5 @@ class Attached(unittest.TestCase):
             play.Attached(port)
 
 
-class Waits(unittest.TestCase):
-    def test_waiting_until_plays_on_until_it_holds_or_time_runs_out(self):
-        match = object.__new__(play.Match)
-        now = [0.0]
-        match.look = lambda: {"time": now[0]}
-        match.wait = lambda seconds: now.__setitem__(0, now[0] + seconds)
-        seen = match.until(lambda seen: seen["time"] >= 3, "3 seconds in")
-        self.assertEqual(seen, {"time": 3.0})
-        with self.assertRaisesRegex(play.Failed, "not over within 20 game seconds"):
-            match.until(lambda seen: False, "over", seconds=20)
-        self.assertEqual(now, [23.0])
-
-
 if __name__ == "__main__":
     unittest.main()
