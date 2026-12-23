@@ -729,7 +729,12 @@ impl World {
         if away || self.fighting(r) {
             return false;
         }
-        self.conduct(self.carrying_out(r)).morale_replenish
+        // Exhausted, it's resting, though some of it walks to its place.
+        let doing = match organization.mind {
+            Mind::Exhausted => crate::states::RESTING,
+            _ => self.carrying_out(r),
+        };
+        self.conduct(doing).morale_replenish
     }
 
     /// Whether the organization at `r` takes orders that move or fight it:
@@ -1187,6 +1192,26 @@ mod tests {
     }
 
     #[test]
+    fn a_run_or_attack_on_the_ground_done_with_shows_as_resting() {
+        for run_off in [true, false] {
+            let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+            let (organization, to, facing) = (0, [14.0, 10.0], None);
+            let order = match run_off {
+                true => Command::Run {
+                    organization,
+                    to,
+                    facing,
+                },
+                false => Command::Attack { organization, to },
+            };
+            w.apply(1, order).unwrap();
+            assert_ne!(w.activity(0), "mind_resting");
+            run_until(&mut w, 20.0, |w| w.activity(0) == "mind_resting");
+            assert_eq!(w.activity(0), "mind_resting");
+        }
+    }
+
+    #[test]
     fn running_costs_morale_only_while_engaged() {
         let mut w = standoff();
         w.rules.morale_rules.retreat_penalty = 5.0;
@@ -1314,6 +1339,16 @@ mod tests {
         w.rules.conducts.remove(&Id::from("mind_resting"));
         assert!(!w.regaining(0));
         w.organizations[0].mind = Mind::Reforming { until: 100.0 };
+        assert!(w.regaining(0));
+    }
+
+    #[test]
+    fn an_exhausted_regiment_regains_morale_while_its_members_walk_to_their_places() {
+        let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+        move_to(&mut w, 1, 0, [10.0, 0.0]);
+        run(&mut w, 0.5);
+        assert!(w.underway(0) && !w.regaining(0));
+        w.organizations[0].mind = Mind::Exhausted;
         assert!(w.regaining(0));
     }
 
