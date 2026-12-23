@@ -232,7 +232,7 @@ impl World {
     }
 
     /// The enemy unit or building the unit at `u` runs into, if it has a
-    /// weapon for it: its blocking shape against the enemy's, where this
+    /// weapon for it and its organization can engage it: its blocking shape against the enemy's, where this
     /// step takes it or, as it looks at its move, swept ahead.
     fn run_into(&self, u: usize) -> Option<Target> {
         let step = self.step();
@@ -253,7 +253,10 @@ impl World {
             })
         };
         let can = |t: Target| {
-            self.hostile(r, self.piece(t)) && self.wielded(u).any(|w| self.bears_on(u, w, t))
+            let enemy = self.piece(t);
+            self.hostile(r, enemy)
+                && self.wielded(u).any(|w| self.bears_on(u, w, t))
+                && self.can_engage(r, enemy)
         };
         let units = (self.units.iter().enumerate()).filter_map(|(v, other)| {
             let shape = other
@@ -2235,6 +2238,24 @@ mod tests {
         w.units[0].position = [10.0, 19.4];
         assert!(ran_into(&mut w));
         assert_eq!(w.units[0].met, Some(Target::Building(0)));
+    }
+
+    #[test]
+    fn a_citys_building_doesnt_hide_another_run_into_with_it() {
+        let mut centre = building(20, 2, [10.0, 23.0]);
+        centre.zone = Some(20.0);
+        let bunker = building(21, 2, [10.0, 23.0]);
+        let mut w = with_buildings(
+            battle(&[1], vec![soldier(vec![rifle(2.0, 50.0)])], at_war()),
+            &[centre, bunker],
+        );
+        w.organizations[0].control_range = 0.5;
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+        w.units[0].position = [10.0, 19.4];
+        w.units[0].take(vec![[10.0, 30.0]], false);
+        (w.units[0].facing, w.units[0].speed) = ([0.0, 1.0], 2.0);
+        assert!(w.meetings(&[]).contains(&(0, Piece::Building(1))));
+        assert_eq!(w.units[0].met, Some(Target::Building(1)));
     }
 
     #[test]
