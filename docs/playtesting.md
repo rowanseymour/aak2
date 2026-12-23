@@ -127,10 +127,8 @@ survey's:
 
 ### Who talks to it
 
-A model plays through the game's own tools, over HTTP (section 3). A script plays through
-[`tools/play.py`](driving.md#playing-a-map-from-a-script), a thin client of the game's MCP.
-Neither has orders of its own, so a new order in the game reaches both with no change to
-either.
+A model or a script plays through the game's own tools (section 3). Neither has orders of its
+own, so a new order in the game reaches both with no change to either.
 
 ## 2. What the game gives it
 

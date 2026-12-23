@@ -88,13 +88,6 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
   `--mcp-log`, each survey also saves plans of the whole map and of what's around the camera,
   north up under a grid in the metres orders take.
 
-## Playing a map from a script
-
-[`tools/play.py`](../tools/play.py) is a Python module that starts a map and asks the game's
-tools until its mission ends, then says how it ended; its docstring says how. Anything else
-can be an MCP client of the game itself, as above. A model
-[playtests a map](playtesting.md) through the game's own tools instead.
-
 ## Checking what a change draws
 
 To see whether a change draws something differently, make a small map of just that thing, and

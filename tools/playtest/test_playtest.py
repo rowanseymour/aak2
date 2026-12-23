@@ -153,7 +153,7 @@ class Ending(unittest.TestCase):
             json.dumps(call(n, "survey", {"ok": seen} if seen else {"refused": {}})) + "\n"
             for n, seen in enumerate(looks, 1)))
         attached = {"return_value": game} if game else {"side_effect": play.Closed("gone")}
-        with mock.patch.object(play, "Attached", **attached), \
+        with mock.patch.object(play, "Mcp", **attached), \
                 mock.patch.object(playtest, "gone") as gone, \
                 mock.patch("sys.stderr"):
             ended = playtest.end_match(self.dir, {"pid": 1}, gave_up)
@@ -218,12 +218,12 @@ class Game(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class Attached(unittest.TestCase):
+class Asking(unittest.TestCase):
     def test_it_asks_in_the_session_the_game_began(self):
         served = http.server.HTTPServer(("127.0.0.1", 0), Game)
         threading.Thread(target=served.serve_forever, daemon=True).start()
         try:
-            mcp = play.Attached(served.server_address[1])
+            mcp = play.Mcp(served.server_address[1])
             self.assertEqual(mcp.ask("record"), {"steps": 3})
         finally:
             served.shutdown()
@@ -236,7 +236,7 @@ class Attached(unittest.TestCase):
         port = served.server_address[1]
         served.server_close()
         with self.assertRaises(play.Closed):
-            play.Attached(port)
+            play.Mcp(port)
 
 
 if __name__ == "__main__":

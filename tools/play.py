@@ -1,28 +1,13 @@
-"""Plays a map with no window, through the game's own MCP tools, for a
-script: Match starts it and asks the tools, as methods taking their
-arguments, until its mission ends.
+"""Starts a match with no window and talks to it through the game's own MCP,
+for the scripts here.
 
-    with Match("tutorial01") as match:
-        match.move([4097], [140, 96])
-        match.pause(state=False)
-        time.sleep(30)
-        match.look()["things"]
-
-The game folder comes from data, else AA_INSTALL (or K2_INSTALL for K2).
-The tools offer only what a player has, so a run proves a map can be
-played fairly. The orders are the game's own; this only starts the match,
-paused, ends it and says how. A match that ends with the player not winning
-leaves a screenshot, a save and the game's log, which stderr names.
+The game folder comes from AA_INSTALL, or K2_INSTALL for K2.
 """
 
 import json
 import os
-import queue
-import shutil
 import subprocess
 import sys
-import tempfile
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -32,107 +17,32 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Real seconds the game is given to answer a request before it's taken as hung.
 ANSWER_WAIT = 600
+# Real seconds the game is given to serve its MCP, and then to begin its match.
+START_WAIT = 180
 # The MCP protocol version asked for.
 PROTOCOL = "2025-06-18"
-# Game seconds something of the player's that's moving stays in one place
-# before it's taken as stuck: long, since look can't tell a regiment held up
-# from one standing to fight.
-STUCK_AFTER = 60
 # Real seconds a mission that's over is given to show its debriefing.
 DEBRIEF_WAIT = 30
-# How many lines of the game's log are shown when it ends unasked.
+# How many lines of the game's log are shown when it doesn't start.
 LOG_SHOWN = 20
 
 
 class Failed(Exception):
-    """A request that couldn't be done, saying why. One the game refused
-    keeps the refusal as the game sent it, whose `error` is its kind."""
+    """A request that couldn't be done, saying why, with the kind of refusal
+    if the game refused it."""
 
-    def __init__(self, why, refused=None):
+    def __init__(self, why, kind=None):
         super().__init__(why)
-        self.refused = refused
-
-    @property
-    def kind(self):
-        return self.refused and self.refused["error"]
+        self.kind = kind
 
 
 class Closed(Failed):
     """The game is no use any more: ended, or not answering."""
 
 
-class Ended(Exception):
-    """The mission is over: `how` says how it ended."""
-
-    def __init__(self, how):
-        super().__init__(how["outcome"])
-        self.how = how
-
-
 class Mcp:
-    """The game's MCP, on the stdin and stdout of the game it started."""
-
-    def __init__(self, game):
-        self.game = game
-        self.lines = queue.Queue()
-        self.asked = 0
-        threading.Thread(target=self._read, daemon=True).start()
-        self._call("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                  "clientInfo": {"name": "play.py", "version": "1"}},
-                   "initialize")
-        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-
-    def call(self, tool, arguments):
-        """Calls a tool, answering with its result as the game sent it."""
-        what = json.dumps({"request": tool, **arguments})
-        return self._call("tools/call", {"name": tool, "arguments": arguments}, what)
-
-    def ask(self, request, **fields):
-        """Calls the tool a request names and returns what its reply holds,
-        failing on a refusal."""
-        result = self.call(request, fields)
-        got = result.get("structuredContent") or {}
-        if "refused" in got:
-            raise Failed(refusal(got["refused"]), got["refused"])
-        if result.get("isError"):
-            said = " ".join(c.get("text", "") for c in result.get("content", []))
-            raise Failed(f"{request}: {said}")
-        return got.get("ok")
-
-    def _read(self):
-        for line in self.game.stdout:
-            self.lines.put(line)
-        self.lines.put(None)
-
-    def _send(self, message):
-        try:
-            self.game.stdin.write(json.dumps(message) + "\n")
-            self.game.stdin.flush()
-        except (OSError, ValueError):
-            raise Closed(f"the game has ended, so took no {message.get('method')}") from None
-
-    def _call(self, method, params, what):
-        """What a JSON-RPC request comes to, once its answer comes."""
-        self.asked += 1
-        self._send({"jsonrpc": "2.0", "id": self.asked, "method": method, "params": params})
-        while True:
-            try:
-                line = self.lines.get(timeout=ANSWER_WAIT)
-            except queue.Empty:
-                raise Closed(f"the game didn't answer {what} in {ANSWER_WAIT}s") from None
-            if line is None:
-                raise Closed(f"the game ended after {what}")
-            answer = json.loads(line)
-            if answer.get("id") != self.asked:
-                continue
-            if "error" in answer:
-                raise Failed(f"{what}: {answer['error'].get('message')}")
-            return answer["result"]
-
-
-class Attached(Mcp):
-    """The MCP of a game already running, over HTTP on a port of this
-    machine, as `--mcp <port>` serves it."""
+    """The MCP of a game running on this machine, over HTTP on the port
+    `--mcp <port>` serves it on."""
 
     def __init__(self, port):
         self.url = f"http://127.0.0.1:{port}/mcp"
@@ -144,6 +54,19 @@ class Attached(Mcp):
                                   "clientInfo": {"name": "play.py", "version": "1"}},
                    "initialize")
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def ask(self, tool, **fields):
+        """Calls a tool, answering with what it found, or failing on a
+        refusal."""
+        what = json.dumps({"request": tool, **fields})
+        result = self._call("tools/call", {"name": tool, "arguments": fields}, what)
+        got = result.get("structuredContent") or {}
+        if "refused" in got:
+            raise Failed(refusal(got["refused"]), got["refused"]["error"])
+        if result.get("isError"):
+            said = " ".join(c.get("text", "") for c in result.get("content", []))
+            raise Failed(f"{tool}: {said}")
+        return got.get("ok")
 
     def _post(self, message):
         """What the game answers a message with, if anything."""
@@ -164,6 +87,7 @@ class Attached(Mcp):
         return json.loads(body) if body.strip() else None
 
     def _call(self, method, params, what):
+        """What a JSON-RPC request comes to."""
         self.asked += 1
         answer = self._post({"jsonrpc": "2.0", "id": self.asked, "method": method,
                              "params": params})
@@ -174,7 +98,7 @@ class Attached(Mcp):
         return answer["result"]
 
 
-def debrief(mcp, file, poll=0.1):
+def debrief(mcp, file):
     """Leaves a match that's over for its debriefing, as a player would,
     pressing End Mission, and saves the debriefing, which says how each
     objective came out, to a PNG file. The match can't be played after."""
@@ -187,7 +111,7 @@ def debrief(mcp, file, poll=0.1):
         if "outcome.end" in buttons:
             mcp.ask("press", button="outcome.end")
         else:
-            time.sleep(poll)
+            time.sleep(0.1)
     mcp.ask("screenshot", file=str(file))
 
 
@@ -210,7 +134,7 @@ def main_checkout():
     return Path(common).parent
 
 
-def build(game="aa"):
+def build(game):
     """Builds a game's program from this checkout, answering with where it is."""
     if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
                       cwd=ROOT, stdout=sys.stderr).returncode:
@@ -218,261 +142,60 @@ def build(game="aa"):
     return ROOT / "target/release" / game
 
 
-class Match:
-    """A map being played, and the game's tools, as methods taking their
-    arguments by name, such as match.command(orders=[...]). A thing is named
-    by id, such as 4097, or by template, for the player's first of it; a
-    place is [x, y] in metres. Given neither a map nor a save, it starts at
-    the first menu, for pressing through to a match.
-
-    Given a program, it runs that build of the game rather than building
-    this checkout's; options are settings for its options file beside the
-    HUD, such as {"subtitles": False}. Given a port, the game serves its
-    MCP there rather than on its stdin and stdout, in a session of its
-    own, so it can be left running for another client (`leave`). Its
-    options file and log go in scratch if given, else a folder of its own
-    that goes with a match won."""
-
-    def __init__(self, map=None, game="aa", data=None, seed=1, load=None,
-                 hud="modern", limit=None, poll=0.1, args=(),
-                 program=None, options=None, port=None, scratch=None):
-        data = data or os.environ.get(f"{game.upper()}_INSTALL")
-        if not data:
-            raise Failed(f"no game folder: give data or set {game.upper()}_INSTALL")
-        if map is not None and load is not None:
-            raise Failed("takes a map or a save to load, not both")
-        self.limit, self.poll = limit, poll
-        self.ended = None
-        # What's been said since the last look.
-        self.heard = []
-        # Where each of the player's things that's moving stands, and since
-        # when, by id, for telling it's stuck from look alone.
-        self.stood = {}
+def start(map, game, port, dir, seed=1, hud="modern", args=()):
+    """Builds a game and starts it on a map, paused, serving its MCP on a
+    port in a session of its own, so it goes on once this script ends.
+    Its options file and log go in dir. Answers with its pid."""
+    data = os.environ.get(f"{game.upper()}_INSTALL")
+    if not data:
+        raise Failed(f"no game folder: set {game.upper()}_INSTALL")
+    program = build(game)
+    options, log = dir / "options.toml", dir / "game.log"
+    options.write_text(f"hud = {json.dumps(hud)}\n")
+    with open(log, "w") as logged:
         # It runs from the checkout's root.
-        program = Path(program).resolve() if program else build(game)
-        self.own_scratch = scratch is None
-        self.scratch = Path(scratch) if scratch else Path(tempfile.mkdtemp(prefix="play-"))
-        # A save keeps its own map and chances.
-        if load:
-            match = ["--load", Path(load).resolve()]
-        elif map is not None:
-            match = [map, "--seed", str(seed)]
-        else:
-            match = []
-        menus = not match
-        match.append("--headless")
-        settings = {"hud": hud, **(options or {})}
-        (self.scratch / "options.toml").write_text(
-            "".join(f"{k} = {json.dumps(v)}\n" for k, v in settings.items()))
-        self.log = open(self.scratch / "game.log", "w")
-        served = ["--mcp", *([str(port)] if port else [])]
-        piped = {} if port else {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
-        self.game = subprocess.Popen(
-            [program, os.path.expanduser(data), *match, *args, *served,
-             "--options", self.scratch / "options.toml"],
-            cwd=ROOT, stderr=self.log, text=True, encoding="utf-8",
-            **(piped or {"stdin": subprocess.DEVNULL, "stdout": self.log,
-                         "start_new_session": True}),
-        )
+        running = subprocess.Popen(
+            [program, os.path.expanduser(data), map, "--seed", str(seed), "--headless",
+             *args, "--mcp", str(port), "--options", options],
+            cwd=ROOT, stdin=subprocess.DEVNULL, stdout=logged, stderr=logged,
+            start_new_session=True)
+    try:
+        begun(running, port).ask("pause", state=True)
+    except BaseException:
+        running.kill()
+        running.wait()
+        # Without the lines saying what was asked, which waiting fills it with.
+        lines = log.read_text(errors="replace").splitlines()
+        shown = [line for line in lines if " drive: " not in line][-LOG_SHOWN:]
+        print("\n  ".join([f"{log} ends:", *shown]), file=sys.stderr)
+        raise
+    return running.pid
+
+
+def begun(running, port):
+    """The MCP of a game just started, once its match has begun."""
+    mcp = None
+    until = time.monotonic() + START_WAIT
+    while True:
         try:
-            self.mcp = attach(port, self.game) if port else connect(self.game, menus=menus)
-            if not menus:
-                self.begun()
-        except BaseException:
-            self.close()
-            raise
-
-    def begun(self):
-        """Waits for the match to begin, as after pressing through the
-        menus to one, and pauses it."""
-        until_in_match(self.mcp, self.game)
-        self.mcp.ask("pause", state=True)
-
-    def leave(self):
-        """Leaves the game running for another client to play, which only a
-        game serving its MCP on a port can be; answers with its pid."""
-        if self.game.stdin:
-            raise Failed("a game on stdin and stdout ends with its client")
-        self.log.close()
-        return self.game.pid
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.close()
-
-    def __getattr__(self, tool):
-        """A tool of the game's, by name, as a method taking its arguments."""
-        if tool.startswith("_") or "mcp" not in self.__dict__:
-            raise AttributeError(tool)
-        return lambda **fields: self.ask(tool, **fields)
-
-    def ask(self, tool, **fields):
-        """Calls a tool of the game's, answering with what it found, once the
-        mission's been checked for having ended."""
-        self.check()
-        try:
-            return self.mcp.ask(tool, **fields)
-        finally:
-            self.check()
-
-    def look(self):
-        """What a survey says the player can see, with what's been said
-        since the last look."""
-        seen = self._seen()
-        seen["heard"], self.heard = self.heard, []
-        return seen
-
-    def _seen(self):
-        """What a survey sees, keeping what's been said for the next look."""
-        seen = self.mcp.ask("survey")
-        self.heard.extend(seen["heard"])
-        for thing in seen.get("things", []):
-            thing["mine"] = thing["section"] == "mine"
-            thing["x"], thing["y"] = thing["at"]
-        return seen
-
-    # Orders and requests the scripts give by position.
-
-    def give(self, things, do, **fields):
-        """Gives one order, answering with what it found, such as the ids
-        selected, or failing on its refusal."""
-        order = {"things": list(things), "do": do,
-                 **{k: v for k, v in fields.items() if v is not None}}
-        return self._did(self.ask("command", orders=[order])["orders"][0])
-
-    def _did(self, part):
-        """What a part of a command found, or fails on its refusal."""
-        if "refused" in part:
-            raise Failed(refusal(part["refused"]), part["refused"])
-        return part.get("ok")
-
-    def select(self, things):
-        return self.give(things, "select")
-
-    def move(self, things, to):
-        return self.give(things, "move", at=to)
-
-    def order(self, action, things, target=None):
-        return self.give(things, action, at=target)
-
-    def recruit(self, template, building, at=None):
-        return self.give([building], "recruit", what=template, at=at)
-
-    def press(self, button, mouse="left"):
-        return self.ask("press", button=button, mouse=mouse)
-
-    def screenshot(self, file):
-        return self.mcp.ask("screenshot", file=str(file))
-
-    def skip_scene(self):
-        """Hurries on the scripted scene playing."""
-        self._did(self.ask("command", skip_scene=True)["skip_scene"])
-
-    def record(self, file=None):
-        """How many steps the match has played and its hash, which runs
-        that have played out the same way share; given a file, also keeps
-        the match so far there as a film for tgserver."""
-        return self.mcp.ask("record", **({"file": str(file)} if file else {}))
-
-    def check(self):
-        """Raises Ended once the mission is over, its time is up or a unit
-        is stuck."""
-        if self.ended:
-            raise Ended(self.ended)
-        try:
-            seen = self._seen()
+            if mcp is None:
+                mcp = Mcp(port)
+                until = time.monotonic() + START_WAIT
+            mcp.ask("record")
+            return mcp
         except Failed as e:
-            # At the menus, there's no mission to end.
-            if e.kind == "not_in_match":
-                return
-            raise
-        at = seen.get("time")
-        if came := came_out(seen):
-            self._end(*came, at, over=True)
-        if self.limit and at >= self.limit:
-            self._end("out of time", False, at)
-        if stuck := self._stuck(seen):
-            self._end("stuck:\n" + "\n".join(stuck), False, at)
-
-    def _end(self, outcome, won, at, over=False):
-        """Ends the mission, saying how, and whether the match itself is
-        over, rather than given up on."""
-        self.ended = {"outcome": outcome, "won": won, "time": at, "over": over}
-        raise Ended(self.ended)
-
-    def debriefing(self, file):
-        """Leaves a match that's over for its debriefing and saves it to a
-        PNG file, as `debrief` does."""
-        debrief(self.mcp, file, self.poll)
-
-    def close(self, leave=None):
-        """Quits the game, leaving what to look into a match with, unless
-        told not to: by default, if it wasn't won."""
-        mcp = self.__dict__.get("mcp")
-        if leave is None:
-            leave = not (self.ended and self.ended["won"])
-        left = []
-        if mcp:
-            for request, name in (("screenshot", "ended.png"), ("save", "ended.RSG")) if leave else ():
-                path = self.scratch / name
-                try:
-                    mcp.ask(request, file=str(path))
-                    left.append(f"{request} {path}")
-                except Closed:
-                    break
-                except Failed:
-                    pass
-            try:
-                mcp.ask("quit")
-            except Failed:
-                pass
-        # The game ends once nothing's left asking.
-        try:
-            if self.game.stdin:
-                self.game.stdin.close()
-        except OSError:
-            pass
-        try:
-            status = self.game.wait(10)
-        except subprocess.TimeoutExpired:
-            self.game.kill()
-            status = self.game.wait()
-        self.log.close()
-        if not leave:
-            if self.own_scratch:
-                shutil.rmtree(self.scratch, ignore_errors=True)
-            return
-        if status:
-            # Without the lines saying what was asked, which asking fills it with.
-            logged = Path(self.log.name).read_text(errors="replace").splitlines()
-            ended = [l for l in logged if " drive: " not in l][-LOG_SHOWN:]
-            left.append(f"the game ended with status {status}; its log ends:\n  "
-                        + "\n  ".join(ended))
-        left.append(f"log {self.log.name}")
-        print("\n".join(left), file=sys.stderr)
-
-    def _stuck(self, seen):
-        """The player's things look shows moving that haven't left where
-        they stand for STUCK_AFTER game seconds, a line each."""
-        now, stuck, stood = seen["time"], [], {}
-        for thing in seen["things"]:
-            if not (thing["mine"] and thing["moving"]):
-                continue
-            at, since = self.stood.get(thing["id"], (None, now))
-            since = since if at == thing["at"] else now
-            stood[thing["id"]] = (thing["at"], since)
-            if now - since >= STUCK_AFTER:
-                x, y = thing["at"]
-                stuck.append(f'{thing["template"]} {thing["id"]} moving at {x:.1f} '
-                             f'{y:.1f} since {since:.1f} without leaving it')
-        self.stood = stood
-        return stuck
+            # Not serving yet, or not yet in the match, unless it has ended.
+            if e.kind != "not_in_match" and not isinstance(e, Closed):
+                raise
+        if running.poll() is not None:
+            raise Failed(f"the game ended before the match began ({running.returncode})")
+        if time.monotonic() > until:
+            raise Failed(f"the match didn't begin in {START_WAIT}s")
+        time.sleep(0.2)
 
 
 def came_out(seen):
-    """How the match came out, as a look says it, and whether the player
+    """How the match came out, as a survey says it, and whether the player
     won; None unless it's over."""
     if "debriefing" in seen:
         won = seen["debriefing"]["won"]
@@ -483,50 +206,3 @@ def came_out(seen):
     said = ", ".join(f'"{k["name"]}" ({k["id"]}) {k["outcome"]}' for k in sides)
     won = any(k["id"] == seen["kingdom"] and k["outcome"] == "won" for k in sides)
     return f"match over: {said}", won
-
-
-def connect(game, menus=False):
-    """Connects to the game's MCP once it answers: in a match, or with menus
-    at once."""
-    try:
-        mcp = Mcp(game)
-        if not menus:
-            until_in_match(mcp, game)
-    except Closed:
-        try:
-            ended = game.wait(10)
-        except subprocess.TimeoutExpired:
-            raise
-        raise Failed(f"the game ended before the match began ({ended})") from None
-    return mcp
-
-
-def attach(port, game, wait=180):
-    """Attaches to the game's MCP on a port once it serves it."""
-    until = time.monotonic() + wait
-    while True:
-        try:
-            return Attached(port)
-        except Closed:
-            if game.poll() is not None:
-                raise Failed(f"the game ended before serving its MCP ({game.returncode})")
-            if time.monotonic() > until:
-                raise Failed(f"the game didn't serve its MCP in {wait}s")
-            time.sleep(0.5)
-
-
-def until_in_match(mcp, game, deadline=None):
-    """Waits for a match to have begun."""
-    deadline = deadline or time.monotonic() + 180
-    while True:
-        try:
-            mcp.ask("record")
-            return
-        except Closed:
-            raise
-        except Failed as e:
-            if e.kind != "not_in_match":
-                raise
-        if time.monotonic() > deadline or game.poll() is not None:
-            raise Failed("the game never started the match")
-        time.sleep(0.2)

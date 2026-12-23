@@ -54,7 +54,7 @@ MOMENT = 3
 def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
     """Starts a run, answering with its folder and the notes for playing it."""
     try:
-        play.Attached(PORT)
+        play.Mcp(PORT)
     except play.Closed:
         pass
     else:
@@ -71,9 +71,8 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
             break
         except FileExistsError:
             dir = played / f"{hud}-{stamp}-{n}"
-    match = play.Match(map, game=game, seed=seed, hud=hud, port=PORT, scratch=dir,
-                       args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl"])
-    pid = match.leave()
+    pid = play.start(map, game, PORT, dir, seed=seed, hud=hud,
+                     args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl"])
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "model": model,
            "judge": judge, "began": began, "pid": pid}
     (dir / "run.json").write_text(json.dumps(run, indent=1))
@@ -131,7 +130,7 @@ def end_match(dir, run, gave_up=None):
     then quits the game; answers with how it ended."""
     mcp, gone_by = None, None
     try:
-        mcp = play.Attached(PORT)
+        mcp = play.Mcp(PORT)
         # The match may have played on since the playtester last looked.
         mcp.ask("survey")
     except play.Failed as e:
