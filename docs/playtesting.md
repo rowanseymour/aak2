@@ -114,8 +114,8 @@ survey's:
 - With `--mcp-log`, a survey adds `pictures`: the files a screenshot, and plans of the whole
   map (`minimap`) and of what's around the camera (`overhead`), were saved to with it,
   in the folder it names, for the model to read or leave. The plans are north up under a grid
-  in the metres orders take, in flat colours, showing only what the survey lists, with their
-  colour keys and the ids they drew beside the files. They're for finding the way and seeing
+  in the metres orders take, in flat colours, showing only what the survey lists and what else
+  stands in the way, with their colour keys and the ids they drew beside the files. They're for finding the way and seeing
   what's there; ids and places to give orders still come from the things listed.
 - What the map places has the same id in every run, and what's made in play is known by the id
   a survey gives it, in the message that it's out or among the player's things.
