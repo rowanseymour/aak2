@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use tgdata::AirJob;
+
 use super::picture::{Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work};
 use super::{air, fighting, giving, liking, route};
@@ -138,8 +140,7 @@ impl<'a> Board<'a> {
             })
             .collect();
         let linked = linked_goals(&goals, &steps, combat);
-        let airfields = air::airfields(picture);
-        let planes = air::recon_planes(picture);
+        let planes = air::planes(picture, &[AirJob::Offensive, AirJob::Recon]);
         let reaches = bombard_reaches(picture);
         let all: Vec<Member> = (picture.organizations.iter())
             .map(|&r| Member::Organization(r))
@@ -147,7 +148,6 @@ impl<'a> Board<'a> {
                 (picture.buildings.iter().map(|&b| Member::Building(b)))
                     .filter(|m| reaches.contains_key(m)),
             )
-            .chain(airfields.iter().map(|&(b, _)| Member::AttackGroup(b)))
             .chain(
                 planes
                     .iter()
@@ -156,7 +156,7 @@ impl<'a> Board<'a> {
             .collect();
         let units = member_facts(picture, combat, &all);
         let slot = (all.iter().enumerate()).map(|(i, &m)| (m, i)).collect();
-        let fits = goal_fits(planner, picture, &goals, &all, &airfields, &reaches);
+        let fits = goal_fits(planner, picture, &goals, &all, &reaches);
         let mut board = Board {
             planner,
             picture,
@@ -678,7 +678,7 @@ impl<'a> Board<'a> {
                         continue;
                     };
                     if !air::plane_out(world, base, berth)
-                        && world.planes_ready(base, tgdata::AirJob::Recon)
+                        && world.planes_ready(base, AirJob::Recon)
                     {
                         given.push(Command::AirRecon { base, at: *to });
                     }
@@ -700,15 +700,14 @@ impl<'a> Board<'a> {
                 // sends anything.
                 sent_at = Some(*target);
                 for &m in &self.members[g] {
-                    let Member::AttackGroup(b) = m else { continue };
-                    if !world.buildings[b].airbase.escort {
-                        given.push(Command::Escort {
-                            base: crate::Target::Building(b),
-                            on: true,
-                        });
+                    let Member::Plane { base, .. } = m else {
+                        continue;
+                    };
+                    if !world.airbase(base).escort {
+                        given.push(Command::Escort { base, on: true });
                     }
                     given.push(Command::AirAttack {
-                        base: crate::Target::Building(b),
+                        base,
                         at: *at,
                         on: seen.then_some(*target),
                     });
@@ -766,7 +765,7 @@ impl<'a> Board<'a> {
                     let explorer = (self.members[g].iter()).find_map(|&m| match m {
                         Member::Organization(r) => Some(world.centre(r)),
                         Member::Plane { base, berth } => Some(air::plane_at(world, base, berth)),
-                        Member::Building(_) | Member::AttackGroup(_) => None,
+                        Member::Building(_) => None,
                     });
                     let key = &goal.key;
                     let region = fighting::explore_region(
@@ -918,7 +917,7 @@ pub(super) fn unit_orders(
 fn organizations(members: &[Member]) -> impl Iterator<Item = (Member, usize)> + '_ {
     members.iter().filter_map(|&m| match m {
         Member::Organization(r) => Some((m, r)),
-        Member::Building(_) | Member::AttackGroup(_) | Member::Plane { .. } => None,
+        Member::Building(_) | Member::Plane { .. } => None,
     })
 }
 
@@ -960,7 +959,8 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, by_air: bool, 
             )
         }
         (Member::Plane { base, berth }, true) => (
-            kept || !air::plane_out(world, base, berth),
+            air::flies(world, base, berth, AirJob::Recon)
+                && (kept || !air::plane_out(world, base, berth)),
             air::plane_scout(world, base, berth),
             liking::Preference::default(),
         ),
@@ -996,26 +996,25 @@ fn explorer_worth(kind: &tgdata::sai::Explore, priority: f32, kept: bool, scout:
         + if kind.subtract_cv { -cv } else { cv }
 }
 
-/// How unit `m` fits air attack `goal` on what's at `at`: an airfield's
-/// attack group, by how long its planes take to fly there. One whose
-/// attack is still out stays with the goal it went for.
-fn air_fit(
-    planner: &Planner,
-    picture: &Picture,
-    goal: &Goal,
-    at: [f32; 2],
-    airfields: &[(usize, f32)],
-    m: Member,
-) -> Fit {
-    let Member::AttackGroup(b) = m else {
+/// How unit `m` fits air attack `goal` on what's at `at`: a plane its
+/// attack group flies, by how long its kind takes to get there from its
+/// base. A plane that's out stays with the goal it's on
+/// ([computer-players#airfield-attack-group]).
+///
+/// [computer-players#airfield-attack-group]: ../../../../docs/spec/computer-players.toml
+fn air_fit(planner: &Planner, picture: &Picture, goal: &Goal, at: [f32; 2], m: Member) -> Fit {
+    let Member::Plane { base, berth } = m else {
         return Fit::default();
     };
     let world = picture.world;
-    let speed = (airfields.iter().find(|&&(a, _)| a == b)).map_or(0.0, |&(_, s)| s);
-    let out = air::attack_out(world, b) && planner.served(m) != Some(&goal.key);
+    if !air::flies(world, base, berth, AirJob::Offensive) {
+        return Fit::default();
+    }
+    let kept = planner.served(m) == Some(&goal.key);
+    let speed = air::kind_speed(world, base, berth);
     Fit {
-        serves: !out,
-        seconds: crate::distance(world.buildings[b].position, at) / speed.max(f32::MIN_POSITIVE),
+        serves: kept || !air::plane_out(world, base, berth),
+        seconds: crate::distance(air::base_at(world, base), at) / speed.max(f32::MIN_POSITIVE),
         preference: liking::Preference::default(),
         combat: 0.0,
         explorer: 0.0,
@@ -1083,7 +1082,7 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
                 region: picture.region(air::plane_at(world, base, berth)),
                 at: air::plane_at(world, base, berth),
             },
-            Member::Building(b) | Member::AttackGroup(b) => Facts {
+            Member::Building(b) => Facts {
                 strength: 0.0,
                 builder: false,
                 region: picture.region(world.buildings[b].position),
@@ -1099,7 +1098,6 @@ fn goal_fits(
     picture: &Picture,
     goals: &[Goal],
     all: &[Member],
-    airfields: &[(usize, f32)],
     reaches: &HashMap<Member, f32>,
 ) -> Vec<Vec<Fit>> {
     (goals.iter())
@@ -1111,7 +1109,7 @@ fn goal_fits(
                 .map(|&m| explore_fit(planner, picture, goal, *by_air, m))
                 .collect(),
             Work::AirAttack { at, .. } => (all.iter())
-                .map(|&m| air_fit(planner, picture, goal, *at, airfields, m))
+                .map(|&m| air_fit(planner, picture, goal, *at, m))
                 .collect(),
             Work::Bombard { target, at, seen } => (all.iter())
                 .map(|&m| bombard_fit(planner, picture, goal, (*target, *at, *seen), reaches, m))
@@ -1258,6 +1256,6 @@ fn bombard_fit(
                 explorer: 0.0,
             }
         }
-        Member::AttackGroup(_) | Member::Plane { .. } => Fit::default(),
+        Member::Plane { .. } => Fit::default(),
     }
 }
