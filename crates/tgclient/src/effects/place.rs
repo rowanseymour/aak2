@@ -189,8 +189,6 @@ pub(super) fn on_target(at: &str, target: Aim) -> Option<OnTarget> {
         Aim::Thing(t) => Some(OnTarget::Thing(t)),
         // With no target thing, only the ground's left.
         Aim::Ground(spot) => (at == "TARGET_GROUND").then_some(OnTarget::Ground(spot)),
-        // A target thing, but with no model to be on or hit the outside of.
-        Aim::Regiment(_, spot) => (at != "TARGET_HIT_POSITION").then_some(OnTarget::Ground(spot)),
     }
 }
 

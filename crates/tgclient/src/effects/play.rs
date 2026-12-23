@@ -510,7 +510,6 @@ pub(super) fn fits(sim: &World, targets: &Targets, by: Option<Target>, on: Optio
     match (by, on) {
         _ if targets.required.is_empty() && targets.excluded.is_empty() => true,
         (Some(by), Some(Aim::Thing(on))) => sim.matches(by, targets, on),
-        (Some(by), Some(Aim::Regiment(e, _))) => sim.matches_regiment(by, targets, e),
         _ => false,
     }
 }
