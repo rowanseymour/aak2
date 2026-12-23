@@ -2,7 +2,7 @@
 //! building's to stand, starting its site, raising the site to a finished
 //! building, mending what's damaged, and calling a site off.
 
-use tgdata::{Id, Shape};
+use tgdata::{Id, Shape, Targets};
 use tgmap::{Domain, Obstacle};
 
 use crate::combat::recharged;
@@ -98,18 +98,53 @@ impl World {
 
     /// What of `piece` the organization at `r` works on: a building
     /// itself, or a regiment's damaged member nearest it that one of its
-    /// members can repair; `None` once there's nothing left to work on.
+    /// members can repair; `None` with nothing its members can work on.
     pub(crate) fn mend_target(&self, r: usize, piece: Piece) -> Option<Target> {
-        let workable = |t: Target| {
-            self.damaged(t) && self.survivors(r).any(|u| self.repair_for(u, t).is_some())
-        };
+        self.nearest_damaged(r, piece, |t| {
+            self.survivors(r).any(|u| self.repair_for(u, t).is_some())
+        })
+    }
+
+    /// The damaged thing of `piece` that's `wanted` nearest the
+    /// organization at `r`.
+    fn nearest_damaged(
+        &self,
+        r: usize,
+        piece: Piece,
+        wanted: impl Fn(Target) -> bool,
+    ) -> Option<Target> {
         let here = self.centre(r);
         let d = |t| squared_distance(here, self.position(t));
         (self.targets_of(piece))
-            .filter(|&t| workable(t))
+            .filter(|&t| self.damaged(t) && wanted(t))
             .min_by(|&a, &b| d(a).total_cmp(&d(b)))
     }
 
+    /// Whether the unit at `u` has any repairs, whatever they work on.
+    fn repairer(&self, u: usize) -> bool {
+        (self.units[u].fighter.as_ref()).is_some_and(|f| !f.repairs.is_empty())
+    }
+
+    /// Whether `t` is a kind of thing that's built and repaired.
+    fn constructable(&self, player: u32, t: Target) -> bool {
+        let user = User {
+            player,
+            thing: None,
+        };
+        let targets = Targets {
+            required: vec![Id::from("constructable")],
+            ..Default::default()
+        };
+        self.reaches(user, &targets, t)
+    }
+
+    /// Whether `player` may send `organization` to repair `piece`: any
+    /// damaged thing that can be repaired but an enemy's, even if its
+    /// members can't work on it as it stands
+    /// ([commands#repair-targets], [construction#repair-neutral]).
+    ///
+    /// [commands#repair-targets]: ../../../docs/spec/commands.toml
+    /// [construction#repair-neutral]: ../../../docs/spec/construction.toml
     pub(crate) fn may_repair(
         &self,
         player: u32,
@@ -123,7 +158,12 @@ impl World {
             Piece::Organization(g) => g < self.organizations.len() && g != organization,
             Piece::Building(b) => b < self.buildings.len(),
         };
-        match there && self.mend_target(organization, piece).is_some() {
+        let taken = there
+            && self.survivors(organization).any(|u| self.repairer(u))
+            && !self.hostile(organization, piece)
+            && self.targets_of(piece).any(|t| self.damaged(t))
+            && (self.targets_of(piece)).any(|t| self.constructable(player, t));
+        match taken {
             true => Ok(()),
             false => Err(Refused::Unable),
         }
@@ -335,9 +375,13 @@ impl World {
 
     /// Whether the organization at `r` still has work on `piece`: it's
     /// there, something of it is damaged, and a finished building isn't
-    /// repaired while its side is short of its upkeep.
+    /// repaired while its side is short of its upkeep. Whether its members
+    /// can do the work doesn't matter: they stand by until they can
+    /// ([construction#repair-ends]).
+    ///
+    /// [construction#repair-ends]: ../../../docs/spec/construction.toml
     fn still_mending(&self, r: usize, piece: Piece) -> bool {
-        if self.left(piece) || self.mend_target(r, piece).is_none() {
+        if self.left(piece) || !self.targets_of(piece).any(|t| self.damaged(t)) {
             return false;
         }
         let site = matches!(piece, Piece::Building(b) if self.buildings[b].constructing);
@@ -418,7 +462,8 @@ impl World {
     /// organization is raising or repairing once the organization's near
     /// it and the unit's with it: going within reach of it and using its
     /// repair on it each time that's recharged, or, with none for it, going
-    /// up to it. Returns whether it did.
+    /// up to it. On what none of its organization can work on, those that
+    /// repair stand where they are instead. Returns whether it did.
     pub(crate) fn mend(&mut self, u: usize) -> bool {
         let r = self.units[u].organization;
         let organization = &self.organizations[r];
@@ -432,7 +477,14 @@ impl World {
         if !organization.task.at_work || !self.with_organization(u) {
             return false;
         }
-        let Some(t) = self.mend_target(r, piece) else {
+        let workable = self.mend_target(r, piece);
+        if workable.is_none() && self.repairer(u) {
+            let unit = &mut self.units[u];
+            unit.closing = None;
+            unit.halt();
+            return true;
+        }
+        let Some(t) = workable.or_else(|| self.nearest_damaged(r, piece, |_| true)) else {
             return false;
         };
         let s = Target::Unit(u);
@@ -1173,6 +1225,79 @@ pub(crate) mod tests {
         w.buildings[0].owner = 1;
         w.buildings[0].fighter.flags.pop();
         assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
+    }
+
+    /// Player 1's engineers sent to a damaged house of player 2's, who is
+    /// neutral to them, until they're standing by it.
+    fn standing_by() -> crate::World {
+        let mut w = damaged_house(80.0);
+        for (side, other) in [(0, 1), (1, 0)] {
+            w.sides.players[side].relations[other] = crate::Relation::Neutral;
+        }
+        w.buildings[0].owner = 2;
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 40.0, |w| w.organizations[0].task.at_work);
+        run(&mut w, 5.0);
+        w
+    }
+
+    #[test]
+    fn engineers_stand_by_a_neutrals_damaged_building_without_mending_it() {
+        // `construction#repair-neutral`
+        let mut w = standing_by();
+        assert_eq!(w.organizations[0].task.mending, Some(Piece::Building(0)));
+        assert_eq!(w.activity(0), "mind_repairing");
+        let stood = w.units[0].position;
+        assert!(!near(stood, [10.0, 10.0]), "it closed in");
+        run(&mut w, 10.0);
+        assert_eq!(w.units[0].position, stood);
+        assert_eq!(w.units[0].mended, None);
+        assert_eq!(w.buildings[0].health, 80.0);
+    }
+
+    #[test]
+    fn engineers_standing_by_mend_a_building_once_its_their_sides() {
+        // `construction#repair-neutral`
+        let mut w = standing_by();
+        w.buildings[0].owner = 1;
+        run(&mut w, 30.0);
+        assert_eq!(w.buildings[0].health, 100.0);
+        assert_eq!(w.organizations[0].task.mending, None);
+    }
+
+    #[test]
+    fn a_repair_stands_but_heals_nothing_once_the_building_is_a_neutrals() {
+        // `construction#repair-ends`
+        let mut w = damaged_house(20.0);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 40.0, |w| w.buildings[0].health > 20.0);
+        let mut to_neutral = |a: usize, b: usize| {
+            w.sides.players[a].relations[b] = crate::Relation::Neutral;
+        };
+        to_neutral(0, 1);
+        to_neutral(1, 0);
+        w.buildings[0].owner = 2;
+        let health = w.buildings[0].health;
+        run(&mut w, 10.0);
+        assert_eq!(w.buildings[0].health, health);
+        assert_eq!(w.organizations[0].task.mending, Some(Piece::Building(0)));
+    }
+
+    #[test]
+    fn a_captain_walks_up_to_a_building_its_engineers_stand_by() {
+        // `construction#repair-neutral`
+        let mut w = standing_by();
+        let mut captain = w.units[0].clone();
+        captain.fighter_mut().repairs.clear();
+        w.units.push(captain);
+        w.organizations[0].units.push(2);
+        let gap = |w: &crate::World, u| w.gap(Target::Unit(u), Target::Building(0)).unwrap();
+        let was = gap(&w, 2);
+        let stood = w.units[0].position;
+        run(&mut w, 15.0);
+        assert!(gap(&w, 2) < was, "{} from {was}", gap(&w, 2));
+        assert_eq!(w.units[0].position, stood);
+        assert_eq!(w.buildings[0].health, 80.0);
     }
 
     #[test]
