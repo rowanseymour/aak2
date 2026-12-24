@@ -538,7 +538,7 @@ id = "selecting-a-boat"
 tags = ["code"]
 text = '''
 Every boat, a building's, a battleship's or a trigger's, can be picked on the map like anything else the player can see: clicking it, or taking it in a box ([selection](selection.toml#what-a-click-picks)). So a battleship's boat, which holds no HQ place, is selected by clicking it.
-- Every boat is made so that it ranks in the lowest kind, with things that move outside a regiment ([selection](selection.toml#kinds)): clicked alone it's selected, several boats can be selected together, and a box that also takes in a regiment takes the regiment and not the boat. The keys that step through the player's things skip it.
+- Every boat is made so that it ranks in the lowest kind ([selection](selection.toml#kinds)), unlike battleships, carriers and lone trucks, which rank with regiments: clicked alone it's selected, several boats can be selected together, and a box that also takes in a regiment takes the regiment and not the boat. The keys that step through the player's things skip it.
 - Selected, it has a boat's commands and takes the orders below ([commands](commands.toml#water-transport-commands)).
 - A Move given to it with a dragged facing is carried out without the facing, as for any lone unit ([commands](commands.toml#order-facing)), so it still unloads facing the way it arrived ([boat-unload-facing](#boat-unload-facing)).
 '''

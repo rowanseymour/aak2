@@ -359,6 +359,8 @@ An attachment ends when:
 - the regiment is ordered to detach, or to another HQ;
 - the regiment is destroyed;
 - the HQ regiment is destroyed (its building or truck is lost), sold or disbanded ([buildings](buildings.toml#disbanding-and-selling)), or changes side. Every regiment attached to it is detached at once. A place a transport holds goes too: the regiment it's bringing arrives unattached (Recruiting attaches).
+
+Nothing else does. Routing, being out of supply, distance from the HQ, losing members and having them replaced, and the HQ moving, packing or unpacking all leave it attached.
 '''
 
 [[topic.rule]]

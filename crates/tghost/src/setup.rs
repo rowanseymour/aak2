@@ -325,6 +325,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         tributable: game.tributable(),
         counted_buildings: game.counted_buildings(),
         constructed: game.constructed(),
+        ranked_with_regiments: game.ranked_with_regiments(),
         untold: game.untold(),
         economy: game.economy_rules(),
         supplies: game.supplies(),

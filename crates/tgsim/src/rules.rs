@@ -32,6 +32,9 @@ pub struct Rules {
     /// The templates with a construction part: a lone unit of one can't be
     /// disbanded.
     pub constructed: HashSet<Id>,
+    /// The templates whose lone movers are selected along with regiments,
+    /// such as a depot's truck.
+    pub ranked_with_regiments: HashSet<Id>,
     /// The templates whose things are destroyed without anyone being told,
     /// such as a helper that reveals the map.
     pub untold: HashSet<Id>,
@@ -400,6 +403,7 @@ impl Default for Rules {
             tributable: HashSet::new(),
             counted_buildings: HashSet::new(),
             constructed: HashSet::new(),
+            ranked_with_regiments: HashSet::new(),
             untold: HashSet::new(),
             economy: Default::default(),
             supplies: HashMap::new(),
