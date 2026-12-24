@@ -86,7 +86,8 @@ pub(crate) fn outcome(sim: &tgsim::World) -> Vec<Came> {
 }
 
 /// Saves the match to `file`, as the game menu's Save would.
-pub(super) fn save(world: &World, file: &str) -> Result<(), String> {
+pub(super) fn save(world: &mut World, file: &str) -> Result<(), String> {
+    crate::ticking::excuse(world);
     let file = std::path::Path::new(file);
     let title = file.file_stem().unwrap_or_default().to_string_lossy();
     crate::saves::game_menu::saved(world, &title)
@@ -302,6 +303,8 @@ pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     }
     world.insert_resource(orders);
     world.resource_mut::<Selection>().set_if_neq(selection);
+    // However long those took, the match has been played on already.
+    crate::ticking::excuse(world);
     // A frame for the screen to catch up with the ticks, such as camera
     // moves they made, before a request after it.
     if let Some(mut driver) = world.get_resource_mut::<super::Driver>() {
@@ -379,10 +382,10 @@ mod tests {
 
     #[test]
     fn save_says_why_it_cant_write_a_file() {
-        let world = playing_on();
+        let mut world = playing_on();
         let dir = std::env::temp_dir().join("tgclient-drive-save");
         let file = dir.join("a.RSG");
-        let said = save(&world, file.to_str().unwrap()).unwrap_err();
+        let said = save(&mut world, file.to_str().unwrap()).unwrap_err();
         assert!(said.starts_with(&format!("{}: ", file.display())), "{said}");
         assert!(!file.exists());
     }

@@ -122,6 +122,8 @@ fn open(world: &mut World, purpose: Purpose) {
 /// Saves the match as `file`, saying so, or why not, in the message log as
 /// `shown`.
 fn save(world: &mut World, file: PathBuf, shown: String) {
+    // The match stands still while it's saved.
+    crate::ticking::excuse(world);
     let words = Words::of(&world.resource::<Data>().0.strings());
     let title = file.file_stem().unwrap_or_default().to_string_lossy();
     let written = saved(world, &title).and_then(|bytes| crate::saved::write_whole(&file, bytes));

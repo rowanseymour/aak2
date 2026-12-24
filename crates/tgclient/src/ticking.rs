@@ -1,9 +1,12 @@
 //! Stepping the sim: the orders carried out each tick, and the ticks
-//! held back until the match is shown or a host elsewhere has sent them.
+//! held back until the match is shown or a host elsewhere has sent them,
+//! or caught up on when they come late.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
 use tgsim::{State, World};
 
 use crate::orders::Orders;
@@ -101,6 +104,129 @@ fn show_first(mut commands: Commands, mut fixed: ResMut<Time<Fixed>>) {
     commands.insert_resource(Shown);
 }
 
+/// Has every tick be played however late it comes
+/// ([multiplayer](../../../docs/spec/multiplayer.toml#late-ticks)), where
+/// Bevy's clock would leave out most of a long frame's.
+pub(crate) struct LateTicks;
+
+impl Plugin for LateTicks {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Late>().add_systems(
+            RunFixedMainLoop,
+            (
+                catch_up.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+                (|mut late: ResMut<Late>| late.rested = Some(Instant::now()))
+                    .in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
+            )
+                .run_if(resource_exists::<Shown>),
+        );
+    }
+}
+
+/// How far behind the match is, beyond what the fixed clock holds, and how
+/// long this frame may spend on catching up.
+#[derive(Resource)]
+pub(crate) struct Late {
+    /// In real time, as it's made up for at the speed the match is played
+    /// at by then
+    /// ([multiplayer](../../../docs/spec/multiplayer.toml#step-game-time)).
+    owed: Duration,
+    /// The speed of the game time the fixed clock holds.
+    speed: f64,
+    /// When this frame's ticks have to stop for it to be drawn, if they do.
+    until: Option<Instant>,
+    /// When the last frame's ticks were done, and the rest of it began.
+    rested: Option<Instant>,
+    /// Whether the time the last frame took isn't the match's to make up.
+    excused: bool,
+}
+
+impl Default for Late {
+    fn default() -> Self {
+        Late {
+            owed: Duration::ZERO,
+            speed: 1.0,
+            until: None,
+            rested: None,
+            excused: false,
+        }
+    }
+}
+
+/// Has the time this frame takes not be made up for, as when it's gone on
+/// playing the match itself, or on saving it.
+pub(crate) fn excuse(world: &mut bevy::ecs::world::World) {
+    if let Some(mut late) = world.get_resource_mut::<Late>() {
+        late.excused = true;
+    }
+}
+
+impl Late {
+    /// Has the ticks still due be as many as the time they stand for comes
+    /// to at `speed`, which the last tick may have changed.
+    fn keep_to(&mut self, speed: f64, fixed: &mut Time<Fixed>) {
+        let over = fixed.overstep();
+        if speed != self.speed && over >= fixed.timestep() {
+            fixed.discard_overstep(over);
+            fixed.accumulate_overstep(over.mul_f64(speed / self.speed));
+        }
+        self.speed = speed;
+    }
+
+    /// Leaves the ticks still due for the next frame if this one has spent
+    /// long enough on them, what's drawn staying where the last left it.
+    fn put_off(&mut self, fixed: &mut Time<Fixed>) {
+        let due = fixed.overstep() >= fixed.timestep();
+        if due && self.until.is_some_and(|until| Instant::now() >= until) {
+            let over = fixed.overstep();
+            stand_still(fixed);
+            self.owed += (over - fixed.overstep()).div_f64(self.speed);
+        }
+    }
+}
+
+/// How long a frame may spend on ticks after `rest` spent on all else: as
+/// long as leaves a fifth of the time for the rest, over a tenth of a
+/// second at most.
+fn allowed(rest: Duration) -> Duration {
+    (rest * 4).min(Duration::from_millis(80))
+}
+
+/// Gives the fixed clock the time the match is behind by, with what
+/// Bevy's left out of a long frame.
+fn catch_up(
+    shown: Res<Shown>,
+    mut late: ResMut<Late>,
+    mut fixed: ResMut<Time<Fixed>>,
+    time: Res<Time<Virtual>>,
+    real: Res<Time<Real>>,
+    pace: Option<Res<TimeUpdateStrategy>>,
+) {
+    // The frame that first showed the match isn't made up for.
+    if shown.is_added() {
+        *late = Late {
+            excused: true,
+            ..default()
+        };
+    }
+    let excused = std::mem::take(&mut late.excused);
+    if time.is_paused() {
+        return;
+    }
+    late.speed = time.relative_speed_f64();
+    if !excused {
+        let kept = time.delta().div_f64(late.speed);
+        late.owed += real.delta().saturating_sub(kept);
+    }
+    fixed.accumulate_overstep(std::mem::take(&mut late.owed).mul_f64(late.speed));
+    // Frames of a set length play the same ticks however long they take.
+    let clocked = pace.is_none_or(|p| matches!(*p, TimeUpdateStrategy::Automatic));
+    let now = Instant::now();
+    late.until = (late.rested)
+        .filter(|_| clocked)
+        .map(|rested| now + allowed(now - rested));
+}
+
 /// What advances the sim a tick.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Ticks;
@@ -110,6 +236,7 @@ pub(crate) fn step(
     mut orders: ResMut<Orders>,
     mut selection: ResMut<Selection>,
     mut fixed: ResMut<Time<Fixed>>,
+    mut late: ResMut<Late>,
 ) {
     let played = sim.0.steps;
     // Only a real change counts as one, as the display goes back from a
@@ -120,15 +247,21 @@ pub(crate) fn step(
     });
     selection.set_if_neq(now);
     if sim.0.steps == played {
-        wait_for_tick(&mut fixed);
+        // Its host not having said to play it, it's due again on the next
+        // frame, and there's nothing to catch up on.
+        late.owed = Duration::ZERO;
+        stand_still(&mut fixed);
+    } else {
+        late.keep_to(orders.speed().into(), &mut fixed);
+        late.put_off(&mut fixed);
     }
 }
 
-/// Leaves the tick that fell due and wasn't played, its host not having
-/// said to, due again on the next frame. Until then what's drawn between
-/// the last two ticks stays where the last left it, rather than starting
-/// out from the one before again.
-fn wait_for_tick(fixed: &mut Time<Fixed>) {
+/// Leaves the next tick due on the next frame. Until it's played, what's
+/// drawn between the last two ticks stays where the last left it
+/// ([multiplayer](../../../docs/spec/multiplayer.toml#drawn-between-ticks)),
+/// rather than starting out from the one before again.
+fn stand_still(fixed: &mut Time<Fixed>) {
     let over = fixed.overstep();
     fixed.discard_overstep(over);
     // Short of a whole tick, which would be due within this frame.
@@ -219,6 +352,7 @@ mod tests {
             .insert_resource(Sim(sim))
             .insert_resource(orders)
             .init_resource::<Selection>()
+            .init_resource::<Late>()
             .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
             // Three frames to a tick and a bit.
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -254,6 +388,108 @@ mod tests {
         assert_eq!(drawn(&app).0, 3);
     }
 
+    /// A match of its own here, played in frames of `frame`.
+    fn played(frame: Duration) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, LateTicks))
+            .insert_resource(Sim(orders::testing::fresh()))
+            .init_resource::<Orders>()
+            .init_resource::<Selection>()
+            .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+            .add_systems(FixedUpdate, step);
+        // Bevy's first frame takes no time, and nor does the one shown.
+        app.update();
+        app.insert_resource(Shown);
+        app
+    }
+
+    /// Has the match and its clock go at `speed`.
+    fn speed_to(app: &mut App, speed: f32) {
+        let world = app.world_mut();
+        world.resource_scope(|world, mut orders: Mut<Orders>| {
+            orders.act(tgsim::Action::Speed(speed));
+            log_refused(orders.carry_out(&mut world.resource_mut::<Sim>().0));
+        });
+        (world.resource_mut::<Time<Virtual>>()).set_relative_speed(speed);
+    }
+
+    fn ticks(app: &App) -> u64 {
+        app.world().resource::<Sim>().0.steps
+    }
+
+    #[test]
+    fn a_long_frame_is_made_up_for_in_full() {
+        let mut app = played(Duration::from_secs(2));
+        app.update();
+        let first = ticks(&app);
+        assert!(first <= 4, "the frame that showed it: {first}");
+        app.update();
+        assert_eq!(ticks(&app) - first, 32);
+        // Twice as many at twice the speed.
+        speed_to(&mut app, 2.0);
+        app.update();
+        let before = ticks(&app);
+        app.update();
+        assert_eq!(ticks(&app) - before, 64);
+        // None while paused, nor for a frame that's excused.
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        app.update();
+        let before = ticks(&app);
+        app.update();
+        assert_eq!(ticks(&app), before);
+        app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+        excuse(app.world_mut());
+        app.update();
+        assert!(ticks(&app) - before <= 4);
+    }
+
+    #[test]
+    fn ticks_a_frame_has_no_time_for_are_put_off_not_lost() {
+        let tick = Duration::from_secs_f32(TICK);
+        let mut fixed = Time::<Fixed>::from_duration(tick);
+        let mut late = Late::default();
+        fixed.accumulate_overstep(tick * 5);
+        late.put_off(&mut fixed);
+        assert_eq!(fixed.overstep(), tick * 5, "nothing to stop for");
+        late.until = Some(Instant::now());
+        late.put_off(&mut fixed);
+        // Drawn where the last tick left things, and none are due.
+        assert!(fixed.overstep() < tick && fixed.overstep_fraction() > 0.99);
+        assert_eq!(fixed.overstep() + late.owed, tick * 5);
+        // With none due there's nothing to put off.
+        let owed = late.owed;
+        late.put_off(&mut fixed);
+        assert_eq!(late.owed, owed);
+    }
+
+    #[test]
+    fn what_is_late_is_made_up_for_at_the_speed_it_is_played_at() {
+        let tick = Duration::from_secs_f32(TICK);
+        let mut fixed = Time::<Fixed>::from_duration(tick);
+        let mut late = Late {
+            speed: 16.0,
+            until: Some(Instant::now()),
+            ..default()
+        };
+        // Due as a skipped scene ends, a sixteenth as many are left.
+        fixed.accumulate_overstep(tick * 160);
+        late.keep_to(1.0, &mut fixed);
+        assert_eq!(fixed.overstep(), tick * 10);
+        // And as many as that of those a scene still skipped puts off.
+        late.speed = 16.0;
+        late.put_off(&mut fixed);
+        assert!(late.owed <= tick * 10 / 16, "{:?}", late.owed);
+    }
+
+    #[test]
+    fn a_frame_keeps_a_fifth_of_its_time_from_ticks() {
+        let ms = Duration::from_millis;
+        assert_eq!(allowed(ms(5)), ms(20));
+        assert_eq!(allowed(ms(20)), ms(80));
+        assert_eq!(allowed(ms(3000)), ms(80));
+    }
+
     #[test]
     fn the_sim_counts_as_changed_only_on_a_frame_that_plays_something() {
         #[derive(Resource, Default)]
@@ -264,6 +500,7 @@ mod tests {
             .insert_resource(Sim(sim))
             .insert_resource(orders)
             .init_resource::<Selection>()
+            .init_resource::<Late>()
             .init_resource::<Changed>()
             .insert_resource(Time::<Fixed>::from_seconds(TICK.into()))
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(

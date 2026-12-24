@@ -38,8 +38,22 @@ The world moves on in simulation ticks (other specs also call them simulation st
 - Each is played when its moment comes, spread evenly over real time: 16 a second at 100%, 64 at 400%, 256 at 1600% (a skipped cutscene, a film at its fastest), 4 at 25%.
 - Everything in the world runs off these ticks, as at normal speed: driving and its tests for what's in the way, units' own decisions, firing, triggers. So speed by itself changes nothing in how things move and fight, and a wait given in seconds of game time takes the same number of ticks.
 - Orders come at the pace of the steps above, and computer players think in real time ([computer-player-real-time](#computer-player-real-time)), so these do fall differently at another speed: a step's orders are applied before the ticks its game time covers, so at 400% they can take effect only at every fourth tick, and at 25% a tick comes only every fourth step.
-- A machine too slow to play them all on time falls behind; it never plays a longer tick to catch up.
 '''
+
+[[topic.rule]]
+id = "late-ticks"
+tags = ["code"]
+text = '''
+A tick or step that comes late is never skipped, merged with another or made longer:
+- The machine plays everything it's behind on, one tick after another as fast as it can, however many that is. So after a stall the match runs fast until it has caught up with real time.
+- A machine that can't keep up at all runs the match slow, further behind all the time. In single-player it just goes on like that; in a multiplayer match it becomes Low CPU ([player-status](#player-status)) and the match is held.
+- Catching up doesn't starve the picture: whenever less than a fifth of the last tenth of a second was spare, the machine rests for 20 milliseconds before its next tick.
+'''
+
+[[topic.rule]]
+id = "drawn-between-ticks"
+tags = ["code"]
+text = '''Frames aren't tied to ticks: the game draws as many as it can. Each shows things on their way, evenly over a tick's time, from where the tick before the latest left them to where the latest did, so the picture runs up to a tick behind the match. It never goes past the latest tick: if the next is late, things stand still where the latest left them until it's played. When several ticks are played between two frames, the picture jumps to the latest pair.'''
 
 [[topic.rule]]
 id = "order-sender-check"
@@ -130,7 +144,7 @@ text = '''
 A player's status is the first of these that applies:
 - Disconnected: not heard from for 2 seconds.
 - Out of Sync: its checksum report disagreed with the host's (see Disagreement between machines). It stays so.
-- Low CPU: the machine reports itself short of time: while it has steps due, frame after frame has left it less than a fifth of its time spare (measured over the last tenth of a second), more than 5 frames running on the host or 30 on a client. It clears as soon as the machine is no longer short. for the exact measure.
+- Low CPU: the machine reports itself short of time: it has had to rest while behind ([late-ticks](#late-ticks)) more than 5 times on the host, or 30 on a client, without catching up in between. It clears as soon as the machine has caught up.
 - Low Bandwidth: more than 32 steps (two seconds) the machine in charge has sent it are still unacknowledged, or the machine reports that more than 32 of its own sends are. During a hold the limits are 64 and 32 on the hold's own traffic.
 - Catching Up: only at the end of a hold (below), while the player still hasn't acknowledged every step issued.
 - Otherwise ok, which shows no icon and no text.
