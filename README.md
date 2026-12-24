@@ -46,15 +46,15 @@ Started with this because this is the game I know and love.
 
 |  | Status |
 |-------------------|--------|
-| Tutorials         | ✅ Both played through |
-| Allies campaign   | 🟡 Its 12 missions start and run their triggers, videos and objectives, none played through |
-| Axis campaign     | 🟡 Its 12 missions start and run their triggers, videos and objectives, none played through |
+| Tutorials         | 🟩🟩 [2 of 2 won](docs/campaigns.md) |
+| Allies campaign   | 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [1 of 12 won](docs/campaigns.md) |
+| Axis campaign     | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [0 of 12 won](docs/campaigns.md) |
 | World War II      | 🟡 The world map's turns, moves and buying, without its battles or computer player |
 | Custom games      | 🟡 AA's maps and random maps against computer players, none played through |
 | Multiplayer       | 🟡 LAN games and a standalone server, with computer players, map sending, saved games and host handover |
 | Map editor        | 🟡 Basic viewing of maps and placed objects |
 
-✅ means played from start to finish as a player would.
+Each square is a mission: 🟩 once it's won, as [campaign progress](docs/campaigns.md) explains.
 
 ## Kohan II
 

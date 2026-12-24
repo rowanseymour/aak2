@@ -293,6 +293,9 @@ to pick from. The run's folder has:
 - `match.film`, the match as a film that `tgserver` can show.
 - `game.log`, and for a run that didn't pass, a save.
 
+How each campaign mission has come out is kept in the repository, by
+[`progress.py`](../tools/playtest/progress.py), and shown in [campaign progress](campaigns.md).
+
 `python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
 ## Next

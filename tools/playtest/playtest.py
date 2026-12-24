@@ -78,13 +78,25 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None):
     pid = play.start(map, game, PORT, dir, seed=seed, hud=hud,
                      args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl"])
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "model": model,
-           "judge": judge, "began": began, "pid": pid}
+           "judge": judge, "began": began, "pid": pid, "commit": on_main()}
     (dir / "run.json").write_text(json.dumps(run, indent=1))
     PLAYING.parent.mkdir(parents=True, exist_ok=True)
     PLAYING.write_text(f"{dir}\n")
     notes = [f for f in (GAMES / game / "notes.md", GAMES / game / map / "notes.md")
              if f.exists()]
     return {"run": str(dir), "notes": [str(f) for f in notes]}
+
+
+def on_main():
+    """The commit of main's this checkout is built on, which outlasts a
+    branch's own, or None if it can't tell."""
+    try:
+        base = subprocess.run(
+            ["git", "-C", play.ROOT, "merge-base", "HEAD", "origin/main"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return base[:7]
 
 
 def finish(dir, answer=None, games=GAMES):
