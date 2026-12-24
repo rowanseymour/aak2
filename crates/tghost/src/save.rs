@@ -1342,8 +1342,7 @@ struct Ids {
     buildings: HashMap<u32, usize>,
 }
 
-/// The text the player is shown for string ids, as the map and the game
-/// have it.
+/// The text string ids stand for, as the map and the game have it.
 struct Text {
     map: std::sync::Arc<tgdata::Strings>,
     game: std::sync::Arc<tgdata::Strings>,
@@ -1365,7 +1364,7 @@ impl Text {
         if id.is_empty() {
             return None;
         }
-        let found = self.map.get(id).or_else(|| self.game.get(id));
+        let found = self.map.kept(id).or_else(|| self.game.kept(id));
         Some(found.cloned().unwrap_or_else(|| id.to_string()))
     }
 }

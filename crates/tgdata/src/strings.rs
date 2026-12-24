@@ -9,11 +9,25 @@ use crate::{GameData, Id, defs};
 /// The game's text by key, whose case doesn't matter, as it doesn't to the
 /// data that names one.
 #[derive(Clone, Debug, Default)]
-pub struct Strings(HashMap<String, String>);
+pub struct Strings {
+    shown: HashMap<String, String>,
+    /// Those kept otherwise than they're shown, as they're kept.
+    kept: HashMap<String, String>,
+}
 
 impl Strings {
+    /// The text under `key` as it's shown.
     pub fn get(&self, key: &str) -> Option<&String> {
-        self.0.get(&key.to_ascii_lowercase())
+        self.shown.get(&key.to_ascii_lowercase())
+    }
+
+    /// The text under `key` as a saved game keeps it, its stand-in
+    /// characters ([interface#stand-in-characters]) left as they are.
+    ///
+    /// [interface#stand-in-characters]: ../../../docs/spec/interface.toml
+    pub fn kept(&self, key: &str) -> Option<&String> {
+        let key = key.to_ascii_lowercase();
+        self.kept.get(&key).or_else(|| self.shown.get(&key))
     }
 
     /// The text a `#` key in `text` names, or `text` itself where it's
@@ -24,7 +38,20 @@ impl Strings {
 
     /// Puts `text` under `key`, in place of any text there.
     pub fn insert(&mut self, key: &str, text: String) {
-        self.0.insert(key.to_ascii_lowercase(), text);
+        let key = key.to_ascii_lowercase();
+        self.kept.remove(&key);
+        self.shown.insert(key, text);
+    }
+
+    /// Puts `text`, its escapes already read, under `key`, shown with its
+    /// `stand_ins` as the marks they stand for.
+    fn insert_kept(&mut self, key: &str, text: String, stand_ins: &HashMap<char, char>) {
+        let shown = marked(&text, stand_ins);
+        let differs = shown != text;
+        self.insert(key, shown);
+        if differs {
+            self.kept.insert(key.to_ascii_lowercase(), text);
+        }
     }
 
     /// The text under `key`, or `or` where there's none.
@@ -36,7 +63,10 @@ impl Strings {
 impl FromIterator<(String, String)> for Strings {
     fn from_iter<I: IntoIterator<Item = (String, String)>>(pairs: I) -> Self {
         let pairs = pairs.into_iter();
-        Self(pairs.map(|(k, v)| (k.to_ascii_lowercase(), v)).collect())
+        Self {
+            shown: pairs.map(|(k, v)| (k.to_ascii_lowercase(), v)).collect(),
+            kept: HashMap::new(),
+        }
     }
 }
 
@@ -54,10 +84,20 @@ impl GameData {
         table_strings([&table], &self.glyph_chars(), &self.stand_ins())
     }
 
-    /// `text` as it's shown, for text kept with its escapes already read, as
-    /// a saved game's is. The strings here are read as shown.
+    /// `text`, as a saved game keeps it, as it's shown.
     pub fn shown(&self, text: &str) -> String {
         marked(text, &self.stand_ins())
+    }
+
+    /// The strings of `texts`, each a key and the text a saved game keeps
+    /// for it, the last text of a key kept.
+    pub fn saved_strings(&self, texts: impl IntoIterator<Item = (String, String)>) -> Strings {
+        let stand_ins = self.stand_ins();
+        let mut out = Strings::default();
+        for (key, text) in texts {
+            out.insert_kept(&key, text, &stand_ins);
+        }
+        out
     }
 
     /// The characters that stand for marks awkward to write in quoted text,
@@ -190,20 +230,20 @@ pub(crate) fn image_name(glyph: &defs::Glyph) -> Option<String> {
     Some(glyph.display_name.as_deref()?.replace(' ', ""))
 }
 
-/// The strings of the tables' `Text` blocks as they're shown, the first
-/// text of a key kept.
+/// The strings of the tables' `Text` blocks, the first text of a key kept.
 fn table_strings<'a>(
     tables: impl IntoIterator<Item = &'a tgi::Parsed>,
     glyphs: &HashMap<Id, char>,
     stand_ins: &HashMap<char, char>,
 ) -> Strings {
-    let mut out = HashMap::new();
+    let mut out = Strings::default();
     let blocks = tables.into_iter().flat_map(|t| t.root.blocks_of("Text"));
     for (key, text) in blocks.flat_map(text_strings) {
-        out.entry(key)
-            .or_insert_with(|| marked(&unescape(&text, glyphs), stand_ins));
+        if out.get(&key).is_none() {
+            out.insert_kept(&key, unescape(&text, glyphs), stand_ins);
+        }
     }
-    Strings(out)
+    out
 }
 
 /// `text` with its stand-in characters as the marks they're shown as.
@@ -365,7 +405,18 @@ mod tests {
         game.add_depot(&dir).unwrap();
         // What they stand for isn't read as an escape.
         assert_eq!(game.strings().get("marks").unwrap(), r"<a> \n &b.");
-        assert_eq!(game.shown("\u{13}Team\u{13} \\n"), r#""Team" \n"#);
+        assert_eq!(
+            game.strings().kept("Marks").unwrap(),
+            "\u{11}a\u{12} \u{14}n \u{15}b."
+        );
+        let kept = "\u{13}Team\u{13} \\n".to_string();
+        let mut saved = game.saved_strings([("Hint".into(), kept.clone())]);
+        assert_eq!(saved.get("hint").unwrap(), r#""Team" \n"#);
+        assert_eq!(saved.kept("hint"), Some(&kept));
+        assert_eq!(game.shown(&kept), r#""Team" \n"#);
+        // Text put in its place is kept as it's shown.
+        saved.insert("HINT", "Go".into());
+        assert_eq!(saved.kept("hint").unwrap(), "Go");
         let table = b"[Text]\n{\nhint = \"the \x13Team Commands\x13 button\"\n}\n";
         let strings = game.map_strings(table);
         assert_eq!(strings.get("hint").unwrap(), "the \"Team Commands\" button");
