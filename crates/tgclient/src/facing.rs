@@ -36,7 +36,7 @@ pub(crate) fn takes_facing(aim: Aim) -> bool {
 pub(crate) fn dragged(at: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
     let way = [to[0] - at[0], to[1] - at[1]];
     let length = way[0].hypot(way[1]);
-    (length >= TURNING).then(|| [way[0] / length, way[1] / length])
+    (length >= TURNING).then_some([way[0] / length, way[1] / length])
 }
 
 /// Gives the order being dragged out once its button's let go, facing

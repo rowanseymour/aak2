@@ -335,7 +335,7 @@ impl World {
             Target::Unit(u) => (self.units[u].health, self.max_health(u)),
             Target::Building(b) => (self.buildings[b].health, self.building_max_health(b)),
         };
-        (most > 0.0).then(|| have / most)
+        (most > 0.0).then_some(have / most)
     }
 
     /// Rescales the building at `b`'s maximum health as

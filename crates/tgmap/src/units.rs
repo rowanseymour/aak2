@@ -1274,7 +1274,7 @@ fn centre(members: &[Member]) -> Option<[f32; 2]> {
     let sum = (members.iter()).fold([0.0, 0.0], |[x, y], m| {
         [x + m.position[0], y + m.position[1]]
     });
-    (!members.is_empty()).then(|| [sum[0] / n, sum[1] / n])
+    (!members.is_empty()).then_some([sum[0] / n, sum[1] / n])
 }
 
 /// Where the members stand from their average position.

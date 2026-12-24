@@ -613,10 +613,10 @@ fn bool_at(keys: &BoolKeys, t: f32) -> Option<bool> {
 /// A particle's size from its age, for one of the generation it acts on.
 fn grow_fade(g: &nif::GrowFade, p: &Particle) -> f32 {
     let grow = (g.grow > 0.0 && p.age < g.grow && p.generation == g.grow_generation)
-        .then(|| p.age / g.grow);
+        .then_some(p.age / g.grow);
     let left = p.life - p.age;
-    let fade =
-        (g.fade > 0.0 && left < g.fade && p.generation == g.fade_generation).then(|| left / g.fade);
+    let fade = (g.fade > 0.0 && left < g.fade && p.generation == g.fade_generation)
+        .then_some(left / g.fade);
     let size = match (grow, fade) {
         (Some(a), Some(b)) => a.min(b),
         (Some(s), None) | (None, Some(s)) => s,
