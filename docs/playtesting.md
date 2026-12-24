@@ -142,7 +142,7 @@ for where they are. Buttons that hold something from the data are named by it:
 - The object display's units, and the organizations in an HQ's places, by their ids, such
   as `object.unit.13402`. What's queued, or on its
   way to a place, has no id yet, so goes by its template, such as
-  `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display.rs) says how
+  `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display/names.rs) says how
   several of one are told apart.
 - Special operations, formations and missions by their ids, such as
   `special_op.assembly-line`, `formation.regiment-column` and `mission.allies01-el-alamein`.
