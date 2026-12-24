@@ -406,7 +406,7 @@ A gift goal is carried out in its place among the goals carried out that think, 
 [[topic.rule]]
 id = "gift-sent-at-once"
 tags = ["code"]
-text = '''A gift is sent the moment its goal is carried out, the way a person's Give Resources is sent, and then goes through the host's step like any order ([host-orders](#host-orders)). It isn't one of the think's spaced-out orders: it isn't delayed by them ([order-spacing](computer-players.toml#order-spacing)) and doesn't count towards `max_ge_commands` ([orders-per-think-cap](computer-players.toml#orders-per-think-cap)). It's cut to the computer's stockpile again when carried out ([give-resources](#give-resources)), since orders sent earlier may have spent some.'''
+text = '''A gift, of money or a building, is sent the moment its goal is carried out, the way a person's Give Resources or Give Building is sent, and then goes through the host's step like any order ([host-orders](#host-orders)). It isn't one of the think's spaced-out orders: it isn't delayed by them ([order-spacing](computer-players.toml#order-spacing)) and doesn't count towards `max_ge_commands` ([orders-per-think-cap](computer-players.toml#orders-per-think-cap)). Money is cut to the computer's stockpile again when the order is carried out ([give-resources](#give-resources)), since orders sent earlier may have spent some.'''
 
 [[topic.rule]]
 id = "gift-frequency"
@@ -420,13 +420,42 @@ text = '''A request is noted against the asking side's goal; a later request fro
 
 [[topic.rule]]
 id = "building-goal"
-tags = ["code", "data", "guess"]
-text = '''A building: the goal exists only once someone has asked for that building, one goal per building and side asking. It lasts until the building is no longer the computer's or the side asking is gone. Its priority is 0 unless the side asking counts the computer's side as an ally; otherwise it is `actor_base_priority` (−100) + my stockpile × `actor_my_stockpile_mult` (1) + their stockpile × `actor_their_stockpile_mult` (−1) + my income × `actor_my_income_mult` (5) + their income × `actor_their_income_mult` (−5) + my building count × `actor_my_building_count_mult` (10) + their building count × `actor_their_building_count_mult` (−10), plus the building's worth to it × `actor_building_value_mult` (0, so unused).'''
+tags = ["code"]
+text = '''
+A building: the goal exists only once someone has asked for a thing, one goal per thing and side asking. A side asking again while its goal lasts changes nothing; once the goal has ended, asking makes a new one. Whatever was asked for gets a goal, a thing that can never be given included ([computer-gives-building](#computer-gives-building)).
+
+The goal lasts until the thing is no longer the computer's or has gone from the map. Packing and unpacking don't end it: it goes on for the truck, and for the building the truck becomes. Nor does the asking side losing the match.
+'''
+
+[[topic.rule]]
+id = "building-goal-priority"
+tags = ["code", "data"]
+text = '''
+The building goal's priority is 0 unless the side asking counts the computer's side as an ally; otherwise it is
+
+`actor_base_priority` (−100)
++ my stockpile × `actor_my_stockpile_mult` (1)
++ their stockpile × `actor_their_stockpile_mult` (−1)
++ my income × `actor_my_income_mult` (5)
++ their income × `actor_their_income_mult` (−5)
++ my building count × `actor_my_building_count_mult` (10)
++ their building count × `actor_their_building_count_mult` (−10)
++ the building's worth to it × `actor_building_value_mult` (0, so unused).
+
+A side's building count is its `BUILDINGS_OWNED` + `STRUCTURES_OWNED` as scoring counts them ([scoring](scoring.toml#owned-counts)). So a town's buildings count, but not the city centre itself, a tech building, one still going up, or one packed into a truck.
+
+It's then weighed as any goal is ([computer players](computer-players.toml#goal-weighing)), under the id `GIVE_ACTOR`, for which AA's moods have no entry.
+'''
 
 [[topic.rule]]
 id = "computer-gives-building"
 tags = ["code"]
-text = '''Taken, it gives the building as Give Building does, if the building still passes Give Building's checks.'''
+text = '''
+Carried out, it gives the building as Give Building does, if the building passes Give Building's checks at that moment ([give-building-tributable](#give-building-tributable)). If it doesn't, nothing is given and nobody is told, and the goal goes on: it's tried again at every planning think in which it comes out above 0, so a building under siege is given once the siege is over, while a regiment, a flare or an HQ never is. If the side asking has lost, the building passes the checks but stays the computer's ([building-given](#building-given)), so both sides get those messages again each time.
+
+Where the thing asked for is one the computer can put to work (a regiment, a lone unit, a building), the goal must first take it from whatever other goal has it ([unit-specific-goals](computer-players.toml#unit-specific-goals)), and is worth 0 without it. So asking for a regiment never gets it, but while the goal holds it, the computer's other goals don't use it.
+'''
+quirk = '''A request for something that can't be given can tie up a computer ally's regiment for as long as the goal comes out above 0. The goal was evidently meant for buildings only.'''
 
 [[topic.rule]]
 id = "no-goal-inertia"
