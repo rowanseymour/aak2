@@ -55,12 +55,10 @@ impl World {
         }
         let o = &self.organizations[r];
         let there = !o.travelling && o.task.resume.is_none();
-        // Exhausted, it's resting unless it's fighting.
-        let spent = o.mind == Mind::Exhausted && o.engaged.is_empty();
         let doing = match () {
             _ if there && o.mind == Mind::Steady && o.guarding() => GUARDING,
-            _ if there && o.task.mending.is_none() && (self.at_rest(r) || spent) => RESTING,
-            _ => match self.carrying_out(r) {
+            _ if there && o.task.mending.is_none() && self.at_rest(r) => RESTING,
+            _ => match self.activity(r) {
                 RESTING | GUARDING => MOVING,
                 doing => doing,
             },

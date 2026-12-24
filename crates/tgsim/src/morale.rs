@@ -38,13 +38,14 @@ pub enum Mind {
 }
 
 impl Mind {
-    /// The property it gives its organization, as the data names it.
+    /// The property its activity gives its organization, as the data names
+    /// it. Exhausted isn't an activity, so gives none here
+    /// ([`World::spent_state`]).
     pub fn property(&self) -> Option<&'static str> {
         match self {
-            Mind::Steady => None,
+            Mind::Steady | Mind::Exhausted => None,
             Mind::Routing { .. } => Some(tgdata::ROUTING),
             Mind::Reforming { .. } => Some(tgdata::REFORMING),
-            Mind::Exhausted => Some(tgdata::EXHAUSTED),
         }
     }
 }
@@ -59,14 +60,9 @@ impl crate::Organization {
         self.morale_max > 0.0 && self.morale <= 0.0
     }
 
-    /// Whether it has no formation: routing, chasing, or Exhausted and
-    /// not fighting.
+    /// Whether it has no formation: routing or chasing.
     pub fn broken(&self) -> bool {
-        match self.mind {
-            Mind::Routing { .. } => true,
-            Mind::Exhausted => self.engaged.is_empty(),
-            _ => self.chasing(),
-        }
+        self.routing() || self.chasing()
     }
 }
 
@@ -84,7 +80,14 @@ impl World {
     /// Whether the organization at `r` is resting: idle with nothing else
     /// to do, neither guarding, bombarding, building, repairing, still
     /// arriving nor keeping up with what it was moved onto as that moves.
+    /// An Exhausted one left alone is, even as its members walk to their
+    /// places ([morale#exhausted-stops]).
+    ///
+    /// [morale#exhausted-stops]: ../../../docs/spec/morale.toml
     pub fn resting(&self, r: usize) -> bool {
+        if self.organizations[r].mind == Mind::Exhausted {
+            return self.at_rest(r);
+        }
         self.at_rest(r)
             && !self.underway(r)
             && self.organizations[r].task.mending.is_none()
@@ -107,11 +110,11 @@ impl World {
     }
 
     /// Whether the organization at `r` is, as a whole, resting, whatever
-    /// its members are doing on their own: steady on no order but to
-    /// stand, out of any fight, with nothing else to do.
+    /// its members are doing on their own: steady or Exhausted, on no order
+    /// but to stand, out of any fight, with nothing else to do.
     pub(crate) fn at_rest(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        organization.mind == Mind::Steady
+        matches!(organization.mind, Mind::Steady | Mind::Exhausted)
             && organization.order == Order::Move
             && organization.engaged.is_empty()
             && organization.task.guard.is_none()
@@ -132,32 +135,24 @@ impl World {
     }
 
     /// The Exhausted property the organization at `r` holds for being out
-    /// of morale, where [`World::state`] doesn't already give it: while it
-    /// routs or fights at 0, say.
+    /// of morale, alongside what [`World::state`] gives it.
     pub fn spent_state(&self, r: usize) -> Option<&'static str> {
         let organization = &self.organizations[r];
-        (organization.spent() && organization.mind != Mind::Exhausted).then_some(tgdata::EXHAUSTED)
+        (organization.spent() || organization.mind == Mind::Exhausted).then_some(tgdata::EXHAUSTED)
     }
 
     /// What the organization at `r` is doing, as the data's actor state id
-    /// for it, e.g. `mind_resting`.
+    /// for it, e.g. `mind_resting`. Being Exhausted isn't one, but holds
+    /// alongside it ([combat#exhausted-settings-unread]).
+    ///
+    /// [combat#exhausted-settings-unread]: ../../../docs/spec/combat.toml
     pub fn activity(&self, r: usize) -> &'static str {
-        match self.organizations[r].mind {
-            // Fighting, it's in its combat formation like any other.
-            Mind::Exhausted if self.organizations[r].engaged.is_empty() => "mind_exhausted",
-            _ => self.carrying_out(r),
-        }
-    }
-
-    /// What the organization at `r` is carrying out, as
-    /// [`World::activity`] has it, but for being Exhausted, which holds
-    /// alongside it.
-    pub(crate) fn carrying_out(&self, r: usize) -> &'static str {
         let organization = &self.organizations[r];
         let mending = organization.task.mending.filter(|_| !self.underway(r));
         match organization.mind {
             Mind::Routing { .. } => "mind_routing",
             _ if !organization.engaged.is_empty() => "mind_engaged",
+            Mind::Exhausted => "mind_resting",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",
             _ if matches!(organization.order, Order::Pursue(_))
@@ -644,12 +639,13 @@ impl World {
             }
             Mind::Exhausted if self.organizations[r].morale > self.breakpoint(r) => {
                 self.organizations[r].mind = Mind::Steady;
-                // With a formation again, it takes up the one it has chosen.
-                if self.organizations[r].engaged.is_empty() {
-                    self.take_places(r);
-                }
             }
             _ => {}
+        }
+        let organization = &self.organizations[r];
+        let there = !organization.travelling && organization.task.resume.is_none();
+        if there && self.at_rest(r) {
+            self.organizations[r].rested_in = self.organizations[r].formation;
         }
     }
 
@@ -659,24 +655,40 @@ impl World {
     fn end_rout(&mut self, r: usize, arrived: bool) {
         let now = self.time;
         let reform = self.rules.morale_rules.reform_time;
-        self.organizations[r].mind = match () {
-            _ if self.organizations[r].morale <= 0.0 => {
-                self.stand_still(r);
-                // Still without a formation, each keeps where it stands.
-                self.break_formation(r);
-                Mind::Exhausted
-            }
-            _ if arrived => {
+        if self.organizations[r].morale <= 0.0 {
+            self.organizations[r].mind = Mind::Exhausted;
+            self.rest_exhausted(r);
+            return;
+        }
+        self.organizations[r].mind = match arrived {
+            true => {
                 self.take_places(r);
                 Mind::Reforming {
                     until: now + reform,
                 }
             }
-            _ => {
+            false => {
                 self.stand_still(r);
                 Mind::Steady
             }
         };
+    }
+
+    /// Has the Exhausted organization at `r`, its rout or fight over, stop
+    /// where it is, its members going to their places only if its chosen
+    /// formation isn't the one it last rested in
+    /// ([morale#exhausted-stops]).
+    ///
+    /// [morale#exhausted-stops]: ../../../docs/spec/morale.toml
+    pub(crate) fn rest_exhausted(&mut self, r: usize) {
+        self.stand_still(r);
+        self.organizations[r].resend_places = false;
+        for u in self.survivors(r).collect::<Vec<_>>() {
+            self.units[u].closing = None;
+        }
+        if self.organizations[r].formation != self.organizations[r].rested_in {
+            self.take_places(r);
+        }
     }
 
     /// Has the organization at `r` give up the way it was going and stand
@@ -729,12 +741,7 @@ impl World {
         if away || self.fighting(r) {
             return false;
         }
-        // Exhausted, it's resting, though some of it walks to its place.
-        let doing = match organization.mind {
-            Mind::Exhausted => crate::states::RESTING,
-            _ => self.carrying_out(r),
-        };
-        self.conduct(doing).morale_replenish
+        self.conduct(self.activity(r)).morale_replenish
     }
 
     /// Whether the organization at `r` takes orders that move or fight it:
@@ -1409,11 +1416,81 @@ mod tests {
         w.rout(0);
         assert_eq!(w.state(0), Some(tgdata::ROUTING));
         assert_eq!(w.spent_state(0), Some(tgdata::EXHAUSTED));
-        // Once Exhausted, its state gives it and nothing more does.
-        w.organizations[0].mind = Mind::Exhausted;
-        assert_eq!(w.state(0), Some(tgdata::EXHAUSTED));
-        assert_eq!(w.spent_state(0), None);
+        // Once Exhausted, it's resting too, whatever morale it regains.
+        w.stand_still(0);
+        (w.organizations[0].mind, w.organizations[0].morale) = (Mind::Exhausted, 1.0);
+        w.organizations[1].engaged.clear();
+        assert_eq!(w.state(0), Some(tgdata::RESTING));
+        assert_eq!(w.spent_state(0), Some(tgdata::EXHAUSTED));
         assert_eq!(w.organizations[0].control(&rules), 15.0);
+        // Fighting, it isn't resting.
+        w.organizations[0].engaged.push(Piece::Organization(1));
+        assert_eq!(w.state(0), None);
+        assert_eq!(w.spent_state(0), Some(tgdata::EXHAUSTED));
+    }
+
+    /// A regiment with two formations and a second man out of his place in
+    /// either, at rest in the first.
+    fn straggling() -> World {
+        let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+        let mut second = w.units[0].clone();
+        second.position = [w.units[0].position[0] + 6.0, w.units[0].position[1]];
+        w.units.push(second);
+        let o = &mut w.organizations[0];
+        o.units.push(1);
+        o.formations[0].offsets = vec![[0.0, 0.0], [2.0, 0.0]];
+        let mut other = o.formations[0].clone();
+        (other.id, other.offsets) = ("other".into(), vec![[0.0, 0.0], [-2.0, 0.0]]);
+        o.formations.push(other);
+        (o.combat, o.morale_max, o.morale) = (None, 100.0, 0.0);
+        w
+    }
+
+    #[test]
+    fn units_exhausted_stop_where_they_are_unless_another_formation_was_chosen() {
+        for chosen in [0, 1] {
+            let mut w = straggling();
+            w.rout(0);
+            let last = w.organizations[0].formations.len() - 1;
+            let formation = if chosen == 0 { 0 } else { last };
+            w.set_formation(1, 0, formation).unwrap();
+            w.end_rout(0, true);
+            assert_eq!(w.organizations[0].mind, Mind::Exhausted);
+            assert_eq!(w.units[1].moving(), chosen == 1);
+            // The same once a fight is over.
+            let mut w = straggling();
+            w.organizations[0].mind = Mind::Exhausted;
+            w.organizations[0].formation = formation;
+            w.rest_exhausted(0);
+            assert_eq!(w.units[1].moving(), chosen == 1);
+            // Nor does a look at its places left from before send them.
+            let mut w = straggling();
+            w.organizations[0].mind = Mind::Exhausted;
+            (
+                w.organizations[0].formation,
+                w.organizations[0].resend_places,
+            ) = (formation, true);
+            w.rest_exhausted(0);
+            let at = w.units[1].position;
+            run(&mut w, 3.0);
+            assert_eq!(w.units[1].position != at, chosen == 1);
+        }
+    }
+
+    #[test]
+    fn a_formation_an_exhausted_regiment_has_rested_in_is_the_one_it_keeps() {
+        let mut w = straggling();
+        w.organizations[0].mind = Mind::Exhausted;
+        let last = w.organizations[0].formations.len() - 1;
+        w.set_formation(1, 0, last).unwrap();
+        w.carry_on(0);
+        assert_eq!(w.organizations[0].rested_in, last);
+        // Nothing sends its units again once it's steady.
+        w.stand_still(0);
+        w.organizations[0].morale = 100.0;
+        w.carry_on(0);
+        assert_eq!(w.organizations[0].mind, Mind::Steady);
+        assert!(!w.units[1].moving());
     }
 
     #[test]
@@ -1446,11 +1523,12 @@ mod tests {
     }
 
     #[test]
-    fn exhausted_regiments_fight_in_their_combat_formation() {
+    fn an_exhausted_regiment_keeps_its_formation_whatever_the_data_sets_for_it() {
         let mut w = standoff();
         (w.rules.formationless_states).insert("mind_exhausted".into());
         w.organizations[0].mind = Mind::Exhausted;
-        assert!(w.formationless(0));
+        assert_eq!(w.activity(0), "mind_resting");
+        assert!(!w.organizations[0].broken() && !w.formationless(0));
         engaged(&mut w);
         assert_eq!(w.activity(0), "mind_engaged");
         assert!(!w.organizations[0].broken() && !w.formationless(0));
@@ -1521,10 +1599,9 @@ mod tests {
         w.rules.broken_effects.insert(template, broken);
         assert_eq!(w.regiment_speed(0), speed);
         w.organizations[0].mind = Mind::Exhausted;
+        assert_eq!(w.regiment_speed(0), speed);
+        w.rout(0);
         assert_eq!(w.regiment_speed(0), speed * 1.25);
-        // Fighting, an Exhausted one is back in its combat formation.
-        w.organizations[0].engaged.push(Piece::Organization(1));
-        assert!(!w.organizations[0].broken());
     }
 
     #[test]

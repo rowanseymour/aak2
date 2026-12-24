@@ -237,8 +237,30 @@ mod tests {
         let mut w = column();
         let template = w.organizations[0].template.clone();
         w.rules.broken_effects.insert(template, efficient(0.25));
-        w.organizations[0].mind = Mind::Exhausted;
+        w.organizations[0].mind = Mind::Routing {
+            to: None,
+            until: 1000.0,
+            retry: 1000.0,
+        };
         assert_eq!(w.efficiency_target(0), 0.25);
+    }
+
+    #[test]
+    fn an_exhausted_regiment_left_alone_is_at_full_strength_as_a_resting_one() {
+        let mut w = column();
+        let full = CombatEffect {
+            efficiency: Efficiency {
+                actual: Some(1.0),
+                desired: None,
+            },
+            ..Default::default()
+        };
+        (w.rules.combat_effects).insert(Id::from(tgdata::RESTING), full);
+        w.organizations[0].mind = Mind::Exhausted;
+        assert_eq!(w.efficiency_target(0), 1.0);
+        // Fighting, it goes by its formation.
+        (w.organizations[0].engaged).push(crate::Piece::Organization(1));
+        assert_eq!(w.efficiency_target(0), 0.5);
     }
 
     #[test]

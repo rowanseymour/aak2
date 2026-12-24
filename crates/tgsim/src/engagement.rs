@@ -115,7 +115,7 @@ impl World {
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         let formation = &organization.formations[organization.formation];
-        (self.conduct(self.carrying_out(r)).aggressive).unwrap_or(formation.aggressive)
+        (self.conduct(self.activity(r)).aggressive).unwrap_or(formation.aggressive)
     }
 
     /// Whether the organization at `r` takes on what hits it: if it's
@@ -350,7 +350,7 @@ impl World {
     /// Whether the organization at `e` is moving, retreating or routing:
     /// one that stands, fights, or is attacking or chasing isn't.
     fn on_the_move(&self, e: usize) -> bool {
-        let doing = self.carrying_out(e);
+        let doing = self.activity(e);
         matches!(doing, "mind_moving" | "mind_retreating" | "mind_routing")
     }
 
@@ -970,6 +970,7 @@ impl World {
         }
         match self.organizations[r].task.resume.take() {
             Some((target, facing)) => self.send(r, target, facing),
+            None if self.organizations[r].mind == crate::Mind::Exhausted => self.rest_exhausted(r),
             None => self.take_places(r),
         }
     }
@@ -1039,7 +1040,7 @@ mod tests {
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 0.5);
         assert!(w.organizations[0].engaged.is_empty());
-        assert_eq!(w.carrying_out(0), "mind_moving");
+        assert_eq!(w.activity(0), "mind_moving");
         assert!(w.on_the_move(0));
         assert!(w.units[0].moving());
         assert!(w.units[0].position[0] > stood[0]);
@@ -1558,7 +1559,7 @@ mod tests {
         // 34, standing.
         w.units[1].position = [10.0, 40.0];
         put_organization(&mut w, 1, [10.0, 40.0]);
-        assert_eq!(w.carrying_out(1), "mind_resting");
+        assert_eq!(w.activity(1), "mind_resting");
         run(&mut w, 1.0);
         assert!(!w.organizations[0].chasing());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);

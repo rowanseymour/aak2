@@ -396,6 +396,7 @@ impl World {
             looks: crate::Looks::default(),
             leader_there: false,
             moving_in: organization.formation,
+            rested_in: organization.formation,
             targeted: false,
             given_speed: f32::INFINITY,
             handed: 0.0,

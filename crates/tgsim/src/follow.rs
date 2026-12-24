@@ -511,7 +511,7 @@ mod tests {
             assert!((-6.5..5.0).contains(&across), "{facing:?}: {across}");
             assert!(!w.underway(0));
             assert_eq!(w.organizations[0].task.follow, None);
-            assert_eq!(w.carrying_out(0), "mind_resting");
+            assert_eq!(w.activity(0), "mind_resting");
             assert!(w.stranded().is_empty(), "{:?}", w.stranded());
         }
     }
@@ -545,7 +545,7 @@ mod tests {
             assert_eq!(w.units[0].position, at, "{from:?}");
             assert!(!w.underway(0));
             assert_eq!(w.organizations[0].task.follow, Some(Piece::Building(0)));
-            assert_eq!(w.carrying_out(0), "mind_moving");
+            assert_eq!(w.activity(0), "mind_moving");
             assert!(w.stranded().is_empty(), "{:?}", w.stranded());
             // A new order moves it off.
             let away = Command::Move {
@@ -556,7 +556,7 @@ mod tests {
             w.apply(7, away).unwrap();
             run(&mut w, 20.0);
             assert!(distance(w.units[0].position, BLOCK) > 15.0);
-            assert_eq!(w.carrying_out(0), "mind_resting");
+            assert_eq!(w.activity(0), "mind_resting");
         }
     }
 

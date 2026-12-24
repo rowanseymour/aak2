@@ -241,7 +241,7 @@ impl World {
         let unit = &self.units[u];
         let r = unit.organization;
         let bombard = self.organizations[r].task.bombard;
-        let regiment = match self.carrying_out(r) {
+        let regiment = match self.activity(r) {
             "mind_bombard" => bombard.is_none_or(|b| !b.moving),
             "mind_engaged" | "mind_building" | "mind_repairing" | "mind_unpacking" => true,
             _ => false,
@@ -370,7 +370,7 @@ impl World {
     fn take_up_returned(&mut self) {
         let (now, step) = (self.time, self.step());
         for r in 0..self.organizations.len() {
-            let still = matches!(self.carrying_out(r), "mind_resting" | "mind_guarding");
+            let still = matches!(self.activity(r), "mind_resting" | "mind_guarding");
             let resting = still && !self.regiment_moving(r);
             if !resting || self.lone(r) || !crate::staggered(now, step, r, 2.0 * crate::BEAT) {
                 continue;
@@ -508,7 +508,7 @@ mod tests {
         w.units[1].position = [11.0, 30.0];
         run_until(&mut w, 20.0, |w| w.units[1].errand == Some(Errand::Rejoin));
         run_until(&mut w, 20.0, |w| w.units[1].errand.is_none());
-        assert_eq!(w.carrying_out(0), "mind_guarding");
+        assert_eq!(w.activity(0), "mind_guarding");
         run(&mut w, 2.0 + 2.0 * crate::TICK);
         let place = w.formation_place(0, 1);
         assert!(place.is_some() && w.units[1].course.goal == place);
