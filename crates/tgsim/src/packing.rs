@@ -440,7 +440,7 @@ mod tests {
         });
         let regiment = &w.organizations[r];
         assert_eq!(regiment.position, [at[0] - 0.25, at[1]]);
-        assert_eq!(w.saved_leader_position(r), regiment.position);
+        assert_eq!(w.saved_regiment_position(r), regiment.position);
         assert!(near(regiment.facing, [-0.6, 0.8]));
         assert_eq!(regiment.experience, 1.75);
         // Its building stays where it is.

@@ -543,6 +543,17 @@ impl Map {
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
             made.explored_things = saved_explored_things(&made.things, &slots);
+            // A regiment's own position trails its leader's
+            // ([saved-state#members-with-regiment-on-load]).
+            //
+            // [saved-state#members-with-regiment-on-load]: ../../../docs/spec/saved-state.toml
+            let regiments: HashMap<u32, [f32; 2]> = (made.things.iter())
+                .filter(|t| t.organization().is_some())
+                .map(|t| (t.head.id, units::ground_position(t)))
+                .collect();
+            for o in &mut made.organizations {
+                o.position = regiments.get(&o.id).copied();
+            }
             made.orders = (made.things.iter())
                 .filter_map(|t| Some((t.head.id, Orders::of(t)?)))
                 .collect();

@@ -476,7 +476,8 @@ impl Saving<'_> {
         let world = self.world;
         let o = &world.organizations[r];
         let domain = (o.units.first()).map_or(Domain::Land, |&u| world.units[u].domain);
-        let at = self.standing_at(world.saved_leader_position(r), domain);
+        let at = self.standing_at(world.saved_regiment_position(r), domain);
+        let facing = world.regiment_facing(r);
         // A lone unit is its own organization.
         let lone = matches!(&o.units[..], [u] if world.units[*u].id == o.id);
         // A lone truck unpacked is the building it unpacked into.
@@ -511,9 +512,9 @@ impl Saving<'_> {
         let record = own(record, &o.template);
         let mut thing = match record {
             Some(record) => record.clone(),
-            None => self.fresh(o.id, &o.template, o.owner, at, o.facing, Vec::new()),
+            None => self.fresh(o.id, &o.template, o.owner, at, facing, Vec::new()),
         };
-        place(&mut thing, at, o.facing, o.owner);
+        place(&mut thing, at, facing, o.owner);
         let actor = thing.actor_mut()?;
         actor.set_experience(o.experience);
         if let State::Decoded { trailer, .. } = &mut actor.state
@@ -555,7 +556,7 @@ impl Saving<'_> {
             fighting.efficiency = o.efficiency;
         }
         if organization.position.is_some() {
-            organization.position = Some(o.position);
+            organization.position = Some([at[0], at[1]]);
         }
         if organization.hq.is_some() {
             organization.hq = Some(o.hq.unwrap_or(0));
