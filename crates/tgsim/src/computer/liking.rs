@@ -522,12 +522,38 @@ pub(super) fn travel_factor(ego: &Ego, seconds: f32) -> f32 {
     libm::powf(share, t.travel_time_exponent)
 }
 
-/// Seconds the organization at `r` takes to reach `to`, over the regions'
-/// travel distances.
-pub(super) fn travel_time(picture: &Picture, r: usize, to: usize) -> f32 {
-    let Some(from) = picture.region_of(r) else {
-        return f32::INFINITY;
-    };
-    let distance = picture.travel(from)[to];
-    distance / picture.world.organizations[r].speed.max(0.1)
+/// How far the organization at `r` is from region `to`, over the regions'
+/// travel distances, or `None` when there's no way there. One already
+/// `held` to a goal there stays on it: it's as far as the region it can
+/// reach nearest there, or no way at all from ground of another kind
+/// ([computer-players#travel-distance]).
+///
+/// [computer-players#travel-distance]: ../../../../docs/spec/computer-players.toml
+pub(super) fn distance_to(picture: &Picture, r: usize, to: usize, held: bool) -> Option<f32> {
+    let from = picture.region_of(r)?;
+    let travel = picture.travel(from);
+    if travel[to].is_finite() {
+        return Some(travel[to]);
+    }
+    if !held {
+        return None;
+    }
+    let regions = &picture.world.regions;
+    if regions.kind(from) != regions.kind(to) {
+        return Some(0.0);
+    }
+    let gap = |g: usize| crate::distance(picture.centre(g), picture.centre(to));
+    (travel.iter().enumerate())
+        .filter(|(_, d)| d.is_finite())
+        .min_by(|&(a, _), &(b, _)| gap(a).total_cmp(&gap(b)))
+        .map(|(_, &d)| d)
+}
+
+/// Seconds the organization at `r` takes over `distance`, or `None` for one
+/// that can't move ([computer-players#travel-speed]).
+///
+/// [computer-players#travel-speed]: ../../../../docs/spec/computer-players.toml
+pub(super) fn travel_time(world: &World, r: usize, distance: f32) -> Option<f32> {
+    let speed = world.unhurried_speed(r);
+    (speed > 0.0).then(|| distance / speed)
 }
