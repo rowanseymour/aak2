@@ -200,7 +200,7 @@ fn pack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Pack(b),
             priority,
             cost: 0.0,
-            work: Work::Order(Command::Pack { building: b }),
+            work: Work::Pack { building: b },
         });
     }
     out

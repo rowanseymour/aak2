@@ -4852,3 +4852,36 @@ fn a_regiment_asked_for_is_never_given_but_tied_up() {
     let key = Key::GiveThing(3, Piece::Organization(r));
     assert_eq!(p.serving_of(r), Some(&key));
 }
+
+#[test]
+fn a_building_asked_for_is_packed_or_given_whichever_is_worth_more() {
+    // One out of supply, asked for by an ally with no money.
+    let orders = |mine: f32, packs_from: f32| {
+        let mut w = depot_at([60.0, 60.0]);
+        let depot = w.rules.packing.get_mut(&Id::from("depot")).unwrap();
+        depot.health_min = packs_from;
+        w.buildings[1].health = 0.5 * w.buildings[1].max_health();
+        w.sides = testing::at_war();
+        w.set_stockpile(1, mine);
+        w.set_stockpile(3, 0.0);
+        w.rules.tributable = ["house", "depot"].map(Id::from).into();
+        for b in &mut w.buildings {
+            b.fighter.targetable = true;
+        }
+        let mut p = planner(vec![gives()]);
+        p.giving.watch(&w, 1);
+        ask_for(&mut w, Piece::Building(1));
+        p.thought(&w, 1)
+    };
+    // Packing it is worth 1000, and giving it what money it has over them.
+    let few = orders(500.0, 0.0);
+    assert_eq!(packs(&few), [&Command::Pack { building: 1 }]);
+    assert_eq!(given_buildings(&few), []);
+    let many = orders(5000.0, 0.0);
+    assert_eq!(packs(&many), Vec::<&Command>::new());
+    assert_eq!(given_buildings(&many), [1]);
+    // One too damaged to pack is left for the ally.
+    let damaged = orders(500.0, 0.9);
+    assert_eq!(packs(&damaged), Vec::<&Command>::new());
+    assert_eq!(given_buildings(&damaged), [1]);
+}

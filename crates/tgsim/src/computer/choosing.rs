@@ -173,17 +173,12 @@ impl<'a> Board<'a> {
         let linked = linked_goals(&goals, &steps, combat);
         let planes = air::planes(picture, &[AirJob::Offensive, AirJob::Recon]);
         let reaches = bombard_reaches(picture);
-        let asked_for: HashSet<Member> = (goals.iter())
-            .filter_map(|goal| match goal.work {
-                Work::GiveThing { member, .. } => member,
-                _ => None,
-            })
-            .collect();
+        let owned: HashSet<Member> = goals.iter().filter_map(|g| g.work.own()).collect();
         let all: Vec<Member> = (picture.organizations.iter())
             .map(|&r| Member::Organization(r))
             .chain(
                 (picture.buildings.iter().map(|&b| Member::Building(b)))
-                    .filter(|m| reaches.contains_key(m) || asked_for.contains(m)),
+                    .filter(|m| reaches.contains_key(m) || owned.contains(m)),
             )
             .chain(
                 planes
@@ -247,7 +242,7 @@ impl<'a> Board<'a> {
             Work::Recover { organization } | Work::Replace { organization, .. } => {
                 Member::Organization(*organization) == r
             }
-            Work::GiveThing { member, .. } => *member == Some(r),
+            work @ (Work::Pack { .. } | Work::GiveThing { .. }) => work.own() == Some(r),
             Work::Force { .. }
             | Work::Sent { .. }
             | Work::Explore { .. }
@@ -288,7 +283,9 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
             Work::GiveThing { member: None, .. } => goal.priority,
-            Work::GiveThing { .. } => self.best_single(g, set, |_| goal.priority),
+            Work::Pack { .. } | Work::GiveThing { .. } => {
+                self.best_single(g, set, |_| goal.priority)
+            }
             Work::Recover { .. } => self.best_single(g, set, |_| 0.0),
             Work::Replace { organization, .. } => {
                 match set.contains(&Member::Organization(*organization)) {
@@ -498,7 +495,9 @@ impl<'a> Board<'a> {
     fn wants_more(&self, g: usize) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
-            Work::GiveThing { member, .. } => member.is_some() && self.members[g].is_empty(),
+            work @ (Work::Pack { .. } | Work::GiveThing { .. }) => {
+                work.own().is_some() && self.members[g].is_empty()
+            }
             Work::Recover { .. }
             | Work::Sent { .. }
             | Work::Replace { .. }
@@ -576,8 +575,7 @@ impl<'a> Board<'a> {
             }
             return;
         }
-        if let Work::GiveThing { member, .. } = self.goals[g].work {
-            let Some(r) = member else { return };
+        if let Some(r) = self.goals[g].work.own() {
             let take = self.worth(g, &[r]) > 0.0
                 && match self.holder.get(&r) {
                     None => true,
@@ -693,6 +691,12 @@ impl<'a> Board<'a> {
                     | Work::Replace {
                         recruit: command, ..
                     } => world.check(self.picture.player, command).is_err(),
+                    Work::Pack { building } => {
+                        let pack = Command::Pack {
+                            building: *building,
+                        };
+                        world.check(self.picture.player, &pack).is_err()
+                    }
                     _ => false,
                 };
                 if full || refused {
@@ -869,6 +873,9 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
+            Work::Pack { building } => given.push(Command::Pack {
+                building: *building,
+            }),
             // Sent apart, a gift once what's left for it is known.
             Work::Gift { .. } | Work::Recover { .. } | Work::GiveThing { .. } => {}
             Work::Sent {
@@ -1428,8 +1435,8 @@ fn goal_fits(
             } => (all.iter())
                 .map(|&m| sent_fit(planner, picture, goal, (*organization, *region), m))
                 .collect(),
-            Work::GiveThing { member, .. } => (all.iter())
-                .map(|&m| match *member == Some(m) {
+            work @ (Work::Pack { .. } | Work::GiveThing { .. }) => (all.iter())
+                .map(|&m| match work.own() == Some(m) {
                     true => own_fit(planner, picture, goal, m),
                     false => Fit::default(),
                 })
