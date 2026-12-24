@@ -9,6 +9,7 @@ use tgrender::Tint;
 use tgsim::{Target, World};
 
 use crate::Sim;
+use crate::fog::{Fog, Look};
 use crate::views::{BuildingView, UnitView};
 
 use super::notice::Seen;
@@ -81,6 +82,7 @@ pub(super) fn tint_things(
     mut commands: Commands,
     sim: Res<Sim>,
     effects: Res<Effects>,
+    fog: Res<Fog>,
     real: Res<Time<Real>>,
     mut views: Query<(
         Entity,
@@ -101,7 +103,12 @@ pub(super) fn tint_things(
             ),
             (None, None) => continue,
         };
-        let tints = effects.tints(sim, me, template, seen);
+        // One out of sight shows none, and starts them again once seen
+        // ([effects](../../../../docs/spec/effects.toml#tint-start-stop)).
+        let tints = match me {
+            Target::Building(b) if fog.building(b) != Look::Shown => Vec::new(),
+            _ => effects.tints(sim, me, template, seen),
+        };
         let tinted = tinting.is_some() || tint.is_some();
         let colour = match tinting {
             Some(mut t) => t.colour(&tints, clocks),

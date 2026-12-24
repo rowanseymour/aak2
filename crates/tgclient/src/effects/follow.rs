@@ -5,12 +5,17 @@ use bevy::prelude::*;
 use tgdata::Decal;
 use tgrender::decals::{DecalMaterial, decal_colour, drape};
 use tgrender::screen::{OnScreen, ScreenTest};
+use tgrender::space::map_point;
+use tgsim::{Seen, Target};
 
+use crate::fog::{Fog, Look};
 use crate::ui::visible;
 use crate::views::BuildingView;
 use crate::{Loaded, Sim};
 
-use super::{Effect, Effects, Follow, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied};
+use super::{
+    Effect, Effects, Follow, InSight, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied,
+};
 
 /// A picture laid on the ground that takes time to show or to go.
 #[derive(Component)]
@@ -105,12 +110,29 @@ pub(super) fn goes_slowly(fade: [f32; 2], shown: Visibility, on_screen: Option<b
     fade[1] > 0.0 && shown != Visibility::Hidden && on_screen != Some(false)
 }
 
+/// Whether a thing shows without being seen: a building as it's
+/// remembered, or scenery on explored ground, `place` being where
+/// scenery is.
+pub(super) fn only_recalled(
+    fog: &Fog,
+    thing: Subject,
+    place: impl Fn(Entity) -> Option<Vec3>,
+) -> bool {
+    match thing {
+        Subject::Thing(Target::Building(b)) => fog.building(b) == Look::Remembered,
+        // Units are never remembered.
+        Subject::Thing(Target::Unit(_)) => false,
+        Subject::Scenery(e) => place(e).is_some_and(|at| fog.at(map_point(at)) == Seen::Explored),
+    }
+}
+
 /// What [`follow`] reads and moves of an effect.
 pub(super) type Playing<'a> = (
     Entity,
     &'a mut Effect,
     Option<&'a Follow>,
     Option<&'a Tied>,
+    Option<&'a InSight>,
     Option<&'a mut Fading>,
     Option<&'a mut Lying>,
     Has<Stopped>,
@@ -127,7 +149,7 @@ pub(super) fn follow(
     (time, real): (Res<Time>, Res<Time<Real>>),
     sim: Res<Sim>,
     mut effects: Query<Playing>,
-    lit: Res<Effects>,
+    (lit, fog): (Res<Effects>, Res<Fog>),
     anchors: Query<(&Transform, &Visibility, Option<&BuildingView>), Without<Effect>>,
     screens: Query<&OnScreen>,
 ) {
@@ -143,6 +165,7 @@ pub(super) fn follow(
         mut effect,
         follow,
         tied,
+        in_sight,
         fading,
         lying,
         stopped,
@@ -152,7 +175,10 @@ pub(super) fn follow(
         mut visibility,
     ) in &mut effects
     {
-        let with = |shown: &Visibility| shown_with(*shown, lit.shows(nightly, unfilmed));
+        let place = |e| anchors.get(e).ok().map(|(t, ..)| t.translation);
+        let recalled = in_sight.is_some_and(|s| only_recalled(&fog, s.0, place));
+        let shows = lit.shows(nightly, unfilmed) && !recalled;
+        let with = |shown: &Visibility| shown_with(*shown, shows);
         let clock = if effect.real {
             real.elapsed_secs_f64()
         } else {
@@ -255,7 +281,7 @@ pub(super) fn show_by_time(effects: Res<Effects>, mut gated: Query<Gated, AtTime
 }
 
 /// How an effect shows with what it's on, `shown` as that is: hidden with
-/// it, and while it isn't to show at this time of day or in this scene.
+/// it, and while it isn't to show `now`, as at this time of day.
 pub(super) fn shown_with(shown: Visibility, now: bool) -> Visibility {
     match shown {
         Visibility::Hidden => Visibility::Hidden,
