@@ -4,15 +4,15 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use tgdata::{CommandId, Id};
+use tgdata::{CommandId, Hot, Id};
 use tgsim::{Lacking, Researchable};
 
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
 use super::{
     AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, DISBAND, ESCORT_OFF, ESCORT_ON, Entry, Face,
-    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT,
-    Target,
+    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, RALLY, SLOTS, Shown,
+    TEAM_CHAT, Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -234,6 +234,10 @@ pub(crate) struct GameHas {
     pub(crate) alone: [bool; ORDERS.len()],
     /// The same for Air Attack, Air Recon and either Escort.
     pub(crate) air_alone: [bool; 3],
+    /// Per [`ORDERS`], what a right click may give it on.
+    pub(crate) hot: [Hot; ORDERS.len()],
+    /// The same for Set Rally Point.
+    pub(crate) hot_rally: Hot,
 }
 
 impl GameHas {
@@ -242,9 +246,12 @@ impl GameHas {
         commands: &HashMap<CommandId, tgdata::Command>,
     ) -> GameHas {
         let alone = |ids: &CommandId| commands.get(ids).is_some_and(|c| c.alone);
+        let hot = |ids: &CommandId| commands.get(ids).map_or(Hot::default(), |c| c.hot);
         GameHas {
             heroes: !rules.heroes.is_empty(),
             alone: ORDERS.map(|(ids, _)| alone(&ids)),
+            hot: ORDERS.map(|(ids, _)| hot(&ids)),
+            hot_rally: hot(&RALLY),
             air_alone: [
                 alone(&AIR_ATTACK),
                 alone(&AIR_RECON),
