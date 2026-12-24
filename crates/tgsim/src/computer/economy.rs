@@ -754,7 +754,8 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// A goal for each region where it builds: the building weighed heaviest
 /// at the spot it finds there that a builder of its own can put up, sent
-/// to a builder not busy; and the builders it asks for.
+/// to a builder not busy, or kept by the one at work on its site; and the
+/// builders it asks for.
 fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let ego = planner.held_ego();
     let c = &ego.goal_engine.construction;
@@ -811,22 +812,39 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         if let Some((template, b)) = kept {
             let piece = Piece::Building(b);
             let priority = weigh(&template, world.buildings[b].position);
-            let Some(&r) = builders
-                .iter()
-                .find(|&&r| world.mend_target(r, piece).is_some())
-            else {
+            let key = Key::Construct(region);
+            let works = |r: usize| {
+                world.organizations[r].task.mending == Some(piece)
+                    && world.mend_target(r, piece).is_some()
+            };
+            // One at work on it stays, unless another goal has it there and
+            // there's one free to join it.
+            let at_work = || has.iter().copied().filter(|&r| works(r));
+            let kept = at_work().find(|&r| planner.serving_of(r).is_none_or(|k| *k == key));
+            let free =
+                || (builders.iter().copied()).find(|&r| world.mend_target(r, piece).is_some());
+            let Some(r) = kept.or_else(free).or_else(|| at_work().next()) else {
                 continue;
             };
-            out.push(Goal {
-                key: Key::Construct(region),
-                priority: priority + c.construct_in_progress_bonus,
-                cost: 0.0,
-                work: Work::Unit {
-                    organization: r,
-                    order: Some(Command::Repair {
+            // computer-players#construct-in-progress
+            let (order, bonus) = match works(r) {
+                true => (None, c.construct_in_progress_bonus),
+                false => {
+                    let repair = Command::Repair {
                         organization: r,
                         piece,
-                    }),
+                    };
+                    (Some(repair), 0.0)
+                }
+            };
+            out.push(Goal {
+                key,
+                priority,
+                cost: 0.0,
+                work: Work::Construct {
+                    organization: r,
+                    order,
+                    bonus,
                 },
             });
             continue;
@@ -871,7 +889,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             key: Key::Construct(region),
             priority: weight + strongest(flared),
             cost: world.site_cost(template),
-            work: Work::Unit {
+            work: Work::Construct {
                 organization: r,
                 order: Some(Command::Build {
                     organization: r,
@@ -879,6 +897,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
                     at,
                     facing: tgmap::UNPACKED_FACING,
                 }),
+                bonus: 0.0,
             },
         });
     }

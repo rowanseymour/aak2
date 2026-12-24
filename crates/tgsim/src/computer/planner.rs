@@ -139,6 +139,13 @@ pub(super) enum Work {
         organization: usize,
         order: Option<Command>,
     },
+    /// The builder `organization`, given this order, or left at the work
+    /// it's already on, which adds `bonus` to the goal's worth.
+    Construct {
+        organization: usize,
+        order: Option<Command>,
+        bonus: f32,
+    },
     /// One particular organization disbanded to make room for what
     /// `recruit` recruits, which is ordered with it.
     Replace {

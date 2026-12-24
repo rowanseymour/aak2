@@ -205,9 +205,9 @@ impl<'a> Board<'a> {
     fn serves(&self, g: usize, r: Member) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
-            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
-                Member::Organization(*organization) == r
-            }
+            Work::Unit { organization, .. }
+            | Work::Construct { organization, .. }
+            | Work::Replace { organization, .. } => Member::Organization(*organization) == r,
             Work::Force { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
@@ -247,17 +247,22 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
             Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
+                match set.contains(&Member::Organization(*organization)) {
+                    true => goal.priority,
+                    false => 0.0,
+                }
+            }
+            Work::Construct {
+                organization,
+                bonus,
+                ..
+            } => {
                 if !set.contains(&Member::Organization(*organization)) {
                     return 0.0;
                 }
-                match goal.key {
-                    // Its builder counts again once the goal holds it.
-                    Key::Construct(_) => {
-                        let most = ego.goal_engine.construction.construct_max_multiplier;
-                        goal.priority * builder_factor(most, self.members[g].len() + 1)
-                    }
-                    _ => goal.priority,
-                }
+                // Its builder counts again once the goal holds it.
+                let most = ego.goal_engine.construction.construct_max_multiplier;
+                goal.priority * builder_factor(most, self.members[g].len() + 1) + bonus
             }
             // Its one bombarder's worth grows with its strength.
             Work::Bombard { .. } => {
@@ -435,6 +440,7 @@ impl<'a> Board<'a> {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
             Work::Unit { .. }
+            | Work::Construct { .. }
             | Work::Replace { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
@@ -492,13 +498,15 @@ impl<'a> Board<'a> {
     /// ranked below it from the lowest up, then those of goals ranked above
     /// it from the nearest up while it gains more than they lose.
     fn fill(&mut self, g: usize) {
-        if let Work::Unit { organization, .. } = self.goals[g].work {
+        if let Work::Unit { organization, .. } | Work::Construct { organization, .. } =
+            self.goals[g].work
+        {
             // It takes its one unit from wherever it is, when it's worth
             // more here than there.
             let r = Member::Organization(organization);
             let take = match self.holder.get(&r) {
                 None => true,
-                Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
+                Some(&h) => h != g && self.worth(g, &[r]) > self.loss(h, r),
             };
             if take {
                 self.take(g, r);
@@ -652,7 +660,9 @@ impl<'a> Board<'a> {
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
             // Sent apart, once what's left for it is known.
             Work::Gift { .. } => {}
-            Work::Unit { order, .. } => given.extend(order.iter().cloned()),
+            Work::Unit { order, .. } | Work::Construct { order, .. } => {
+                given.extend(order.iter().cloned());
+            }
             Work::Replace {
                 organization,
                 recruit,
@@ -858,6 +868,11 @@ pub(super) fn unit_orders(
         Work::Unit {
             organization: o,
             order,
+        }
+        | Work::Construct {
+            organization: o,
+            order,
+            ..
         } if *o == r => order.clone(),
         Work::Force { to, approach, .. } => {
             if matches!(key, Key::Defend(_)) && planner.fighting.retreating(r) {
