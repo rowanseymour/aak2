@@ -7,20 +7,20 @@ title = "Health bars"
 
 [[topic.rule]]
 id = "health-bar-when"
-tags = ["code"]
-text = '''A thing's health bar shows while it's selected. It also shows on the members of a selected regiment and on the buildings of a selected city, under a condition of the interface that is still open. Nothing about the owner matters: a selected enemy shows its bar too.'''
+tags = ["code", "game"]
+text = '''A thing's health bar shows while it's selected, with no ring or outline ([selection](selection.toml#selected-mark)). It also shows on every member of a selected regiment, and on all of a city's buildings when the city or any of them is selected. Pointing at a thing doesn't bring it up. Nothing about the owner matters: a selected enemy shows its bar too.'''
 
 [[topic.rule]]
 id = "bars-hidden-states"
 tags = ["code"]
-text = '''While cutscene mode is on ([triggers](triggers.toml#cutscene-mode)) no bar shows, nor the selection marks shown with them. One other interface-wide state, not yet identified, hides them too. The letterbox alone hides none of them.'''
+text = '''While cutscene mode is on ([triggers](triggers.toml#cutscene-mode)) no bar shows, nor any selected thing's `selected_vfx`. One other interface-wide state, not yet identified, hides them too. The letterbox alone hides none of them.'''
 
 [[topic.rule]]
 id = "banners-in-scenes"
 tags = ["code", "game", "data"]
 text = '''
 The letterbox hides the regiments' banners over the map, every side's alike, along with the interface. Division HQs' banners go too, over the truck or the unpacked building, since a Division HQ is a regiment; a Corps HQ has no banner. None shows while it's on, from when it's switched on until it has gone after it's switched off, as for the interface ([triggers](triggers.toml#letterbox-interface)). Then they're back as they were, decals (rank, badge, engaged, out of supply, entrenched) following the regiment, since the regiments carried on underneath.
-- Cutscene mode doesn't hide them: with the mode on and no letterbox, banners show as usual (fog as usual). What the mode takes from a banner is what it takes from any thing ([above](#bars-hidden-states)): its selection mark and the bars shown with it, back as soon as the mode is off if the regiment is still selected.
+- Cutscene mode doesn't hide them: with the mode on and no letterbox, banners show as usual (fog as usual). What the mode takes from a banner is what it takes from any thing ([above](#bars-hidden-states)): the bars shown while it's selected, back as soon as the mode is off if the regiment is still selected.
 - The focus mark, the brackets `banner_focus_vfx` draws, isn't hidden by cutscene mode (like every effect left at the default `show_in_cutscene = true`), so a trigger's `flash_actor` on a regiment during a scene with no letterbox blinks its brackets as usual ([selection](selection.toml#target-flash)).
 - The player can't point at or click a banner in a scene anyway: cutscene mode takes the player's input ([triggers](triggers.toml#cutscene-mode)), and the letterbox alone takes clicks on the map ([triggers](triggers.toml#letterbox-interface)).
 '''
@@ -43,7 +43,7 @@ text = '''Size is fixed by the model: it isn't scaled by the thing's size (`atta
 [[topic.rule]]
 id = "health-bar-placement"
 tags = ["code", "game"]
-text = '''Placement: the bar hangs straight down from the thing's own position (on the ground at its centre for a thing on land, at the waterline for a ship, [terrain](terrain.toml#snapping-to-ground)) by the larger of its two half-sizes: the numbers of its current look's `ground_size`, or where one is 0, the model's reach that the selection marks are sized from ([effects](effects.toml#decal-oval)). The drop is fixed when the bar is made and doesn't follow later changes of look. A relay's supply stockpile bar ([supply](supply.toml)) hangs from the same point by the same drop. The bar's centre is that far below the ground, and shows there since nothing hides it. So from the usual camera a unit's bar sits just under its selection or focus ring, touching the ring's near edge, and a building's well in front of its middle, towards its near side. A ship's drop is long: the USA battleship (reach 7.79 along) shows its bar about 7.8 below the waterline, which on screen puts it well down from the ship, near its mark on the sea bed.'''
+text = '''Placement: the bar hangs straight down from the thing's own position (on the ground at its centre for a thing on land, at the waterline for a ship, [terrain](terrain.toml#snapping-to-ground)) by the larger of its two half-sizes: the numbers of its current look's `ground_size`, or where one is 0, the model's reach that the selection marks are sized from ([effects](effects.toml#decal-oval)). The drop is fixed when the bar is made and doesn't follow later changes of look. A relay's supply stockpile bar ([supply](supply.toml)) hangs from the same point by the same drop. The bar's centre is that far below the ground, and shows there since nothing hides it. So from the usual camera a unit's bar sits just under its focus ring when both show, touching the ring's near edge, and a building's well in front of its middle, towards its near side. A ship's drop is long: the USA battleship (reach 7.79 along) shows its bar about 7.8 below the waterline, which on screen puts it well down from the ship, near its mark on the sea bed.'''
 
 [[topic.rule]]
 id = "health-bar-fill"
@@ -77,7 +77,7 @@ text = '''The decals (frame, icon, rank, badge, engaged, out of supply, entrench
 [[topic.rule]]
 id = "map-banner-bar"
 tags = ["code", "game", "data"]
-text = '''Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/MoraleBar/MoraleBar.NIF`), above its banner; the efficiency bar is only in the object display. The morale bar is a status bar like the health bars, drawn without depth testing ([health-bar-models](#health-bar-models)), so unlike the banner it isn't hidden by anything in front of it.'''
+text = '''Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/MoraleBar/MoraleBar.NIF`), above its banner, shown only while the regiment is selected; the efficiency bar is only in the object display. The morale bar is a status bar like the health bars, drawn without depth testing ([health-bar-models](#health-bar-models)), so unlike the banner it isn't hidden by anything in front of it.'''
 
 [[topic.rule]]
 id = "map-banner-overlap"
