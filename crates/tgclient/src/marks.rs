@@ -605,8 +605,15 @@ fn bar_drop(ground_size: Option<&GroundSize>) -> f32 {
     ground_size.map_or(0.0, |g| g.0.max_element() / 2.0)
 }
 
-/// Draws a health bar for each unit of the selected organizations, and for
-/// the selected building and the rest of its city
+/// Whether the unit at `u` is one of a selected organization's that the
+/// player sees: someone else's stays selected while any of it is in sight.
+fn shows_bar(sim: &World, fog: &crate::fog::Fog, selection: &Selection, u: usize) -> bool {
+    let unit = &sim.units[u];
+    selection.organizations().contains(&unit.organization) && unit.alive() && fog.shows_unit(u)
+}
+
+/// Draws a health bar for each unit in sight of the selected organizations,
+/// and for the selected building and the rest of its city
 /// ([when](../../../docs/spec/object-display.toml#health-bar-when)): at the
 /// point [`bar_drop`] puts it, the width a bar has there but square to the
 /// screen and over everything
@@ -640,10 +647,7 @@ pub(crate) fn show_health(
         let picked = picked.map_or_else(Vec::new, |b| sim.0.city_buildings(b));
         for (view, ground_size) in &units {
             let unit = &sim.0.units[view.unit];
-            if !selection.organizations().contains(&unit.organization) || !unit.alive() {
-                continue;
-            }
-            if unit.fighter.is_none() {
+            if !shows_bar(&sim.0, &fog, &selection, view.unit) || unit.fighter.is_none() {
                 continue;
             }
             let [x, y] = unit.drawn_at(t);
@@ -776,6 +780,27 @@ mod tests {
         assert_eq!(on(&mut world), [true, true, true, false]);
         world.run_system_once(crate::pointing::unbox).unwrap();
         assert_eq!(on(&mut world), [true, false, false, false]);
+    }
+
+    #[test]
+    fn units_out_of_sight_show_no_bar_though_theyre_selected() {
+        // Each of players 1 and 2 has a lone soldier; player 3 sees neither.
+        let mut world = crate::orders::testing::fresh();
+        world.set_fog(tgdata::FogSetting::Explored);
+        let shown = |player| {
+            let mut app = App::new();
+            app.insert_resource(Sim(world.clone()))
+                .insert_resource(Local(Some(player)))
+                .init_resource::<crate::fog::Fog>()
+                .add_systems(Update, crate::fog::look);
+            app.update();
+            let fog = app.world().resource::<crate::fog::Fog>();
+            let bar = |selection, u| shows_bar(&world, fog, &selection, u);
+            let first = || Selection::Organizations(vec![0]);
+            [bar(first(), 0), bar(first(), 1), bar(Selection::Nothing, 0)]
+        };
+        assert_eq!(shown(1), [true, false, false]);
+        assert_eq!(shown(3), [false; 3]);
     }
 
     #[test]
