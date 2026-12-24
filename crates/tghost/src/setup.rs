@@ -322,6 +322,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         economies: game.economies(),
         sellable: game.sellable(),
         constructed: game.constructed(),
+        untold: game.untold(),
         economy: game.economy_rules(),
         supplies: game.supplies(),
         supply_rules: game.supply_rules(),

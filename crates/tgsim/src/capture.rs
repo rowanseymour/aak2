@@ -33,8 +33,7 @@ impl World {
                 self.credit_fall(b, by, false);
             }
             self.remove(b, State::Destroyed(now));
-            let what = Piece::Building(b);
-            self.notices.push(Notice::Destroyed { owner, what });
+            self.tell_destroyed(owner, Piece::Building(b));
             self.set_off_death(Target::Building(b));
             // What could have been sold pays its owner as if it had been.
             if self.sells(b) {
@@ -324,6 +323,40 @@ mod tests {
             what: Piece::Building(1),
         };
         assert_eq!(w.notices.iter().filter(|&n| *n == destroyed).count(), 1);
+    }
+
+    #[test]
+    fn only_things_that_are_told_of_post_a_notice_as_they_wear_away() {
+        let helper = building_of("helper", 20, 2, [10.0, 24.0]);
+        let mut w = siege(&[helper, building(21, 2, [20.0, 10.0])]);
+        w.rules.untold.insert("helper".into());
+        for template in ["helper", "house"] {
+            w.rules.decays.insert(template.into(), 50.0);
+        }
+        run(&mut w, 5.0);
+        let gone = |b: &crate::Building| matches!(b.state, State::Destroyed(_));
+        assert!(w.buildings.iter().all(gone));
+        let house = Notice::Destroyed {
+            owner: 2,
+            what: Piece::Building(1),
+        };
+        let told = |n: &&Notice| matches!(n, Notice::Destroyed { .. });
+        assert_eq!(w.notices.iter().filter(told).collect::<Vec<_>>(), [&house]);
+    }
+
+    #[test]
+    fn a_lone_unit_is_told_of_by_its_own_template() {
+        for untold in [false, true] {
+            let mut w = siege(&[]);
+            let template = w.units[0].template.clone();
+            w.organizations[0].template = template.clone();
+            assert!(w.lone(0));
+            if untold {
+                w.rules.untold.insert(template);
+            }
+            w.destroy(0);
+            assert_eq!(w.notices.is_empty(), untold);
+        }
     }
 
     #[test]

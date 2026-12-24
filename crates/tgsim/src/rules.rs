@@ -28,6 +28,9 @@ pub struct Rules {
     /// The templates with a construction part: a lone unit of one can't be
     /// disbanded.
     pub constructed: HashSet<Id>,
+    /// The templates whose things are destroyed without anyone being told,
+    /// such as a helper that reveals the map.
+    pub untold: HashSet<Id>,
     pub economy: tgdata::EconomyRules,
     /// How each template gives supply, for those that do, by template.
     pub supplies: HashMap<Id, tgdata::Supply>,
@@ -391,6 +394,7 @@ impl Default for Rules {
             economies: HashMap::new(),
             sellable: HashSet::new(),
             constructed: HashSet::new(),
+            untold: HashSet::new(),
             economy: Default::default(),
             supplies: HashMap::new(),
             supply_rules: Default::default(),

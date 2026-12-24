@@ -175,6 +175,14 @@ impl GameData {
         out
     }
 
+    /// The templates whose things no one's told are destroyed
+    /// ([messages#what-counts]).
+    ///
+    /// [messages#what-counts]: ../../../docs/spec/messages.toml
+    pub fn untold(&self) -> HashSet<Id> {
+        self.templates_where(untold)
+    }
+
     /// The interface's settings: the [user's own](GameData::user_settings)
     /// over those of its [settings files](GameData::settings_files).
     pub fn interface_vars(&self) -> InterfaceVars {
@@ -187,6 +195,16 @@ impl GameData {
         }
         out
     }
+}
+
+/// Whether `t` is no regiment, no building, and nothing that packs or
+/// unpacks, puts out units or carries others.
+fn untold(t: &defs::Thing) -> bool {
+    t.organization_component.is_none()
+        && t.construction_component.is_none()
+        && t.mobile_deployment_component.is_none()
+        && t.denizen_component.is_none()
+        && t.transport_component.is_none()
 }
 
 /// A colour written `r,g, b`.
@@ -210,6 +228,27 @@ mod tests {
         assert_eq!(colour(" 1, 1 ,1"), Some([1.0; 3]));
         assert_eq!(colour("1,0"), None);
         assert_eq!(colour("1,0,1,0"), None);
+    }
+
+    #[test]
+    fn only_regiments_buildings_and_units_that_work_alone_are_told_of() {
+        let is_untold = |components: &str| {
+            let text = format!("[Thing]\n{{\n\tIDS = x\n{components}}}\n");
+            untold(&crate::tests::read(&text, "Thing"))
+        };
+        assert!(is_untold(""));
+        // A helper that reveals the map, and a tank in a regiment.
+        assert!(is_untold("[BodyComponent]\n[DetectionComponent]\n"));
+        assert!(is_untold("[BodyComponent]\n[MoverComponent]\n"));
+        for told in [
+            "Organization",
+            "Construction",
+            "MobileDeployment",
+            "Denizen",
+            "Transport",
+        ] {
+            assert!(!is_untold(&format!("[{told}Component]\n")), "{told}");
+        }
     }
 
     #[test]
