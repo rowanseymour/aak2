@@ -270,7 +270,7 @@ impl World {
     ) -> CombatEffect {
         let table = &self.rules.combat_effects;
         let ids = self.bearing_ids(table, |e| &e.requires, owner, template, held, on, true);
-        let bearing = ids.into_iter().filter_map(|p| table.get(p));
+        let bearing = ids.into_iter().filter_map(|(_, e)| e);
         let more = more.into_iter().filter_map(|p| table.get(p));
         (bearing.chain(more)).fold(CombatEffect::default(), CombatEffect::with)
     }

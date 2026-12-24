@@ -119,8 +119,8 @@ impl World {
                 .collect(),
         };
         for p in more {
-            if !ids.contains(&p) {
-                ids.push(p);
+            if !ids.iter().any(|(q, _)| *q == p) {
+                ids.push((p, effects.get(p)));
             }
         }
         let own = self
@@ -129,8 +129,8 @@ impl World {
             .get(template)
             .map_or(&[][..], |k| &k.properties);
         let borne = (ids.into_iter())
-            .filter(|p| !own.contains(p))
-            .filter_map(|p| effects.get(p));
+            .filter(|(p, _)| !own.contains(p))
+            .filter_map(|(_, e)| e);
         TerrainEffect {
             resists: borne.flat_map(|e| e.resists.iter().cloned()).collect(),
             ..TerrainEffect::default()
