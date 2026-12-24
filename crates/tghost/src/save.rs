@@ -832,6 +832,7 @@ impl Saving<'_> {
         transport.delivered = run.released as u32;
         transport.next_slot = run.released as u32;
         transport.to_deliver = run.members as u32;
+        self.put_cargo_cost(&mut transport, run.cargo_cost.as_ref());
         if transport.version >= 4 {
             transport.last_delivered = Some(run.last.unwrap_or(0));
         }
@@ -903,6 +904,17 @@ impl Saving<'_> {
         Some(thing)
     }
 
+    /// Gives `transport` what its cargo cost and its upkeep, or neither
+    /// once it's started putting it out ([saved-state#cargo-cost-upkeep]).
+    ///
+    /// [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
+    fn put_cargo_cost(&self, transport: &mut Transport, cost: Option<&(f32, tgdata::Amounts)>) {
+        (transport.cargo_cost, transport.cargo_upkeep) = match cost {
+            Some((paid, upkeep)) => cargo_amounts(&self.world.rules().economy, *paid, upkeep),
+            None => (Vec::new(), Vec::new()),
+        };
+    }
+
     /// Writes into `thing`, a boat's unit, the trip it goes on with after
     /// loading ([saved-games#save-boat]): its transport, and its mind
     /// unloading where it's putting out what it brings.
@@ -955,14 +967,7 @@ impl Saving<'_> {
         transport.to_deliver = trip.members as u32;
         transport.delivered = trip.delivered as u32;
         transport.next_slot = next_slot as u32;
-        // Its cargo's cost and upkeep go once it starts putting it out
-        // ([saved-state#cargo-cost-upkeep]).
-        //
-        // [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
-        (transport.cargo_cost, transport.cargo_upkeep) = match &trip.cargo_cost {
-            Some((paid, upkeep)) => cargo_amounts(&self.world.rules().economy, *paid, upkeep),
-            None => (Vec::new(), Vec::new()),
-        };
+        self.put_cargo_cost(&mut transport, trip.cargo_cost.as_ref());
         if transport.version >= 4 {
             transport.last_delivered = Some(trip.regiment.unwrap_or(0));
         }
@@ -1550,7 +1555,7 @@ fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
     }
 }
 
-/// What a boat's cargo cost, `paid` in money, and its `upkeep`, as a
+/// What a transport's cargo cost, `paid` in money, and its `upkeep`, as a
 /// transport holds them: one amount for each resource, in the order the
 /// data defines them ([saved-state#cargo-cost-upkeep]).
 ///
@@ -2116,7 +2121,7 @@ mod tests {
     }
 
     #[test]
-    fn a_boats_cargo_cost_and_upkeep_go_one_for_each_resource_in_order() {
+    fn a_transports_cargo_cost_and_upkeep_go_one_for_each_resource_in_order() {
         // `saved-state#cargo-cost-upkeep`
         let economy = tgdata::EconomyRules {
             resources: vec![

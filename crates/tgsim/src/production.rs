@@ -64,7 +64,7 @@ impl World {
             };
             // One whose transport can't be made is refunded, unheard.
             if let Some(to) = done.to {
-                if !self.dispatch(b, organization, to) {
+                if !self.dispatch(b, organization, done.paid, to) {
                     let owner = self.buildings[b].owner;
                     self.refund(owner, done.paid);
                 }

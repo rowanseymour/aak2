@@ -457,9 +457,7 @@ impl World {
             _ => (true, members, None),
         };
         let cargo_cost = match &boat.aboard {
-            Aboard::Cargo(Cargo::Organization(o)) => {
-                Some((boat.paid, self.commission_ledger(o).upkeep))
-            }
+            Aboard::Cargo(cargo) => Some((boat.paid, self.cargo_upkeep(cargo))),
             _ => None,
         };
         // A sunk ship's wreck isn't saved, so its boat names none.
@@ -626,7 +624,7 @@ impl World {
     /// ([saved-state#cargo-cost-upkeep]).
     ///
     /// [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
-    fn saved_money(&self, amounts: &[f32]) -> f32 {
+    pub(crate) fn saved_money(&self, amounts: &[f32]) -> f32 {
         let economy = &self.rules.economy;
         let money = crate::economy::money(economy);
         (economy.resources.iter())
@@ -1017,9 +1015,7 @@ impl World {
     /// which it costs its owner in its place.
     pub(crate) fn boat_ledger(&self, b: usize) -> crate::Ledger {
         let upkeep = match &self.boats[b].aboard {
-            Aboard::Cargo(Cargo::Organization(o)) if self.boats[b].leg != Leg::Over => {
-                self.commission_ledger(o).upkeep
-            }
+            Aboard::Cargo(cargo) if self.boats[b].leg != Leg::Over => self.cargo_upkeep(cargo),
             _ => Default::default(),
         };
         crate::Ledger {
@@ -1527,13 +1523,6 @@ mod tests {
     /// saves write it.
     fn saved_boat(w: &World, b: usize) -> tgmap::Afloat {
         let trip = w.saved_trip(b);
-        let resources = &w.rules.economy.resources;
-        let money = crate::economy::money(&w.rules.economy);
-        let cargo_cost = (trip.cargo_cost.as_ref()).map_or_else(Vec::new, |(paid, _)| {
-            let each = resources.iter();
-            each.map(|r| if r.id.as_str() == money { *paid } else { 0.0 })
-                .collect()
-        });
         tgmap::Afloat {
             id: w.units[w.boats[b].unit].id,
             transport: tgck::map::Transport {
@@ -1548,7 +1537,7 @@ mod tests {
                 old: None,
                 last_delivered: Some(trip.regiment.unwrap_or(0)),
                 next_slot: 0,
-                cargo_cost,
+                cargo_cost: saved_cost(w, trip.cargo_cost.as_ref()),
                 cargo_upkeep: Vec::new(),
                 summon: Some(trip.from),
                 delivered_name: Some(trip.name.clone()),

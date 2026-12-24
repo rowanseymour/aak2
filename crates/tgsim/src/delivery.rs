@@ -99,6 +99,8 @@ pub struct Delivery {
     /// organization's object id.
     pub hq: Option<u32>,
     load: Load,
+    /// What its load cost its owner, none unless it was recruited.
+    paid: f32,
     /// The game time it left the map.
     pub left: Option<f32>,
     airlift: Airlift,
@@ -153,6 +155,9 @@ pub struct SavedRun {
     pub members: usize,
     /// Whether it has more to let go, rather than heading back out.
     pub dropping: bool,
+    /// While it has yet to let any go, the money its cargo cost and its
+    /// upkeep, as [`SavedTrip::cargo_cost`](crate::SavedTrip::cargo_cost).
+    pub cargo_cost: Option<(f32, tgdata::Amounts)>,
 }
 
 /// An aircraft shot down, falling out of its flight.
@@ -490,22 +495,31 @@ impl World {
     pub(crate) fn delivery_ledger(&self, d: usize) -> crate::Ledger {
         let delivery = &self.deliveries[d];
         let cargo = delivery.carried().filter(|_| delivery.left.is_none());
-        let upkeep = match cargo {
-            Some(Cargo::Organization(o)) => Some(self.commission_ledger(o).upkeep),
-            _ => None,
-        };
         crate::Ledger {
-            upkeep: upkeep.unwrap_or_default(),
+            upkeep: cargo.map(|c| self.cargo_upkeep(c)).unwrap_or_default(),
             ..Default::default()
         }
     }
 
+    /// The upkeep of `cargo`, which what brings it is charged in its place
+    /// ([saved-state#cargo-cost-upkeep]).
+    ///
+    /// [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
+    pub(crate) fn cargo_upkeep(&self, cargo: &Cargo) -> tgdata::Amounts {
+        match cargo {
+            Cargo::Organization(o) => self.commission_ledger(o).upkeep,
+            Cargo::Building(b) => self.economy_of(&b.template).upkeep.clone(),
+        }
+    }
+
     /// Sends an aircraft in to drop `organization`, which the building at `b`
-    /// recruited, at `to`; false for an organization nothing flies.
+    /// recruited for `paid`, at `to`; false for an organization nothing
+    /// flies.
     pub(crate) fn dispatch(
         &mut self,
         b: usize,
         organization: tgmap::Organization,
+        paid: f32,
         to: [f32; 2],
     ) -> bool {
         let building = &self.buildings[b];
@@ -516,6 +530,7 @@ impl World {
         let Some(d) = self.airlift(player, cargo, entry, to, facing, hq) else {
             return false;
         };
+        self.deliveries[d].paid = paid;
         // Heard as it sets off, not as it lands.
         self.happen(crate::triggers::Happening::Recruited { player, template });
         self.notices.push(Notice::Recruited {
@@ -613,6 +628,7 @@ impl World {
             target: to,
             hq,
             load: Load::Cargo(cargo),
+            paid: 0.0,
             left: None,
             entry,
             line,
@@ -697,6 +713,10 @@ impl World {
                 log::warn!("plane {}: what it drops isn't here", plane.id);
                 continue;
             };
+            let paid = match transport.started {
+                true => 0.0,
+                false => self.saved_money(&transport.cargo_cost),
+            };
             let dropping = released < self.carrying(&load);
             let mark = along(run.state.release);
             let level = self.pathing.height(target);
@@ -733,6 +753,7 @@ impl World {
                 target,
                 hq,
                 load,
+                paid,
                 left: None,
                 entry,
                 line,
@@ -774,7 +795,9 @@ impl World {
             Load::Lost => (None, None),
         };
         let members = self.carrying(&delivery.load);
+        let carried = delivery.carried();
         SavedRun {
+            cargo_cost: carried.map(|c| (delivery.paid, self.cargo_upkeep(c))),
             dropping: delivery.released < members,
             members: members.max(delivery.released),
             entry: delivery.entry,
@@ -1361,7 +1384,7 @@ pub(crate) fn spot(at: [f32; 2], facing: [f32; 2], shape: Option<Shape>) -> Obst
 
 crate::hash::digest!(Delivery {
     id, template, owner, position, previous, facing, height, level, attitude, target, hq, load,
-    left, entry, line, mark, leg, homeward, speed, released, held, plane, plunge, down, name,
+    paid, left, entry, line, mark, leg, homeward, speed, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
     airlift,
@@ -1963,7 +1986,7 @@ mod tests {
                 old: None,
                 last_delivered: Some(run.last.unwrap_or(0)),
                 next_slot: run.released as u32,
-                cargo_cost: Vec::new(),
+                cargo_cost: saved_cost(w, run.cargo_cost.as_ref()),
                 cargo_upkeep: Vec::new(),
                 summon: Some(Some(run.entry)),
                 delivered_name: Some(String::new()),
@@ -2101,6 +2124,45 @@ mod tests {
         }
         assert_eq!(w.stockpile(1), money);
         assert!(w.deliveries.is_empty() && w.organizations.is_empty());
+    }
+
+    #[test]
+    fn a_saved_delivery_keeps_its_cargos_cost_and_upkeep_till_it_starts_dropping() {
+        // `saved-state#cargo-cost-upkeep`
+        let mut w = airfield_with_plane();
+        w.rules.economy.resources = vec![tgdata::ResourceKind::stockpiled("money")];
+        w.apply(1, deliver([60.0, 60.0])).unwrap();
+        w.buildings[0].queue[0].paid = 30.0;
+        run_until(&mut w, 60.0, |w| !w.deliveries.is_empty());
+        let (paid, upkeep) = w.saved_run(0).cargo_cost.expect("aboard");
+        assert_eq!((paid, upkeep.get("ammo")), (30.0, 16.0));
+        let saved = saved_plane(&w, 0);
+        w.deliveries.clear();
+        w.resume_deliveries(&[saved]);
+        assert_eq!(w.saved_run(0).cargo_cost, Some((30.0, upkeep)));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released > 0);
+        assert_eq!(w.saved_run(0).cargo_cost, None);
+    }
+
+    #[test]
+    fn a_building_flown_in_unpaid_for_costs_its_own_upkeep_on_the_way() {
+        // `saved-state#cargo-cost-upkeep`
+        let mut w = airfield();
+        let crated = Id::from("crate");
+        let mut dropped = building(9, 1, [0.0, 0.0]);
+        dropped.template = crated.clone();
+        w.rules.drops.insert(crated.clone(), dropped);
+        w.rules.airlifts.insert(crated.clone(), airlift());
+        let economy = tgdata::Economy {
+            upkeep: amounts(&[("oil", 5.0)]),
+            ..Default::default()
+        };
+        w.rules.economies.insert(crated.clone(), economy);
+        let before = w.ledger(1).upkeep.get("oil");
+        assert!(w.fly_in_named(1, &crated, [5.0, 5.0], [60.0, 60.0], ""));
+        let (paid, upkeep) = w.saved_run(0).cargo_cost.expect("aboard");
+        assert_eq!((paid, upkeep.get("oil")), (0.0, 5.0));
+        assert_eq!(w.ledger(1).upkeep.get("oil"), before + 5.0);
     }
 
     #[test]

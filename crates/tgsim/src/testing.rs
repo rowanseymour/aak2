@@ -632,6 +632,18 @@ pub(crate) fn amounts(of: &[(&str, f32)]) -> tgdata::Amounts {
     a
 }
 
+/// What cargo cost, as a save holds it: an amount for each resource, none
+/// once it's being put out.
+pub(crate) fn saved_cost(w: &World, cost: Option<&(f32, tgdata::Amounts)>) -> Vec<f32> {
+    let economy = &w.rules.economy;
+    let money = crate::economy::money(economy);
+    cost.map_or_else(Vec::new, |&(paid, _)| {
+        let each = economy.resources.iter();
+        each.map(|r| if r.id.as_str() == money { paid } else { 0.0 })
+            .collect()
+    })
+}
+
 /// AA's resources: money bought with, ammo and oil kept up, and the
 /// organization and building limits.
 pub(crate) fn aa_resources() -> Vec<tgdata::ResourceKind> {
