@@ -19,6 +19,8 @@ use tgrender::stored::stored;
 use tgsim::Moved;
 
 use crate::marks::tint;
+use crate::pointing::InFocus;
+use crate::selection::Thing;
 use crate::ui::visible;
 use crate::{Drawn, Focus, Leaders, Loaded, Local, Screen, Sim, TINTS};
 
@@ -410,7 +412,7 @@ pub fn show_hq_banners(
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     local: Res<Local>,
-    focus: Res<Focus>,
+    focus: InFocus,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
@@ -466,7 +468,7 @@ pub fn show_hq_banners(
         shown.near = -depth(view, over - Vec3::Y * (HQ_HEIGHT - HEIGHT));
         on_screen.set_if_neq(shown);
         let shown = [banner.plate, banner.shortage, banner.focus];
-        let focused = *focus == Focus::Building(b);
+        let focused = focus.holds(Thing::Building(b));
         let owner = building.owner;
         show_layers(
             &mut layers,
@@ -566,7 +568,7 @@ pub fn show_banners(
     loaded: Res<Loaded>,
     drawn: Res<Drawn>,
     local: Res<Local>,
-    focus: Res<Focus>,
+    focus: InFocus,
     flashes: Res<crate::marks::Flashes>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
@@ -660,7 +662,7 @@ pub fn show_banners(
         }
         // Its owner's colour, whoever that is now.
         let shown = [banner.plate, banner.shortage, banner.focus];
-        let focused = *focus == Focus::Organization(banner.organization);
+        let focused = focus.holds(Thing::Organization(banner.organization));
         let flashed = crate::marks::Flashed::Organization(banner.organization);
         let focused = flashes.marked(flashed, focused, time.elapsed_secs());
         let owner = organization.owner;

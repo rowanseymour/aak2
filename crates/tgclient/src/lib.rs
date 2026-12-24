@@ -399,6 +399,15 @@ impl Focus {
             Focus::Building(b) => Some(tgsim::Piece::Building(b)),
         }
     }
+
+    fn thing(self) -> Option<selection::Thing> {
+        match self {
+            Focus::Nothing => None,
+            Focus::Organization(r) => Some(selection::Thing::Organization(r)),
+            Focus::Building(b) => Some(selection::Thing::Building(b)),
+            Focus::Flare(id) => Some(selection::Thing::Flare(id)),
+        }
+    }
 }
 
 /// Seconds of a match to play before its capture.
@@ -866,6 +875,7 @@ fn plays(app: &mut App) {
                 .run_if(in_state(Screen::Match)),
         )
         .init_per_match::<Focus>()
+        .init_per_match::<pointing::Boxed>()
         .init_per_match::<ghost::Ghost>()
         .init_per_match::<placing::Anchor>()
         .init_per_match::<facing::Dragging>()
@@ -1119,13 +1129,19 @@ fn plays(app: &mut App) {
         )
         .add_systems(
             Update,
+            pointing::unbox
+                .run_if(in_state(Screen::Match))
+                .before(select),
+        )
+        .add_systems(
+            Update,
             // After the step, which may start the scene, and before
             // anything draws what's focused.
             pointing::unfocus
                 .run_if(in_state(Screen::Match))
                 .run_if(not(curtains::input_free))
                 .after(carry_out)
-                .before(show_focus)
+                .before(marks::flash)
                 .before(banners::show_banners)
                 .before(banners::show_hq_banners),
         )
