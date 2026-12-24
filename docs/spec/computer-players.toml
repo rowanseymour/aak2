@@ -397,9 +397,39 @@ Each planning think, for every goal:
 
    - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for repair and construct goals the priority × a factor for the builders on it ([builder-factor](#builder-factor)); for explore goals their own reckoning of the explorer ([explore-worth](#explore-worth)); for other goals the priority itself.
    - S and M come from the `[ActorPreference]` entries of the kind's `[GoalPriority]`. For each entry, a company matches if it or any of its members has the entry's `property_IDS` or is its `actor_IDS`. Its `value` is added to S once for a matching company with `count_value_once_per_company` (the default), else once for the company if it matches plus once for each matching member. Its `multiplier` multiplies M once for the whole goal with `count_multiplier_once_per_goal` (the default), else once per matching company with `count_multiplier_once_per_company`, else once per matching company and member. S is added even when V is 0.
-   - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data). With no such unit t is 0 and the factor 1.
+   - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal's place ([goal-places](#goal-places)) of its units that can move, each unit's being its [distance](#travel-distance) ÷ its [speed](#travel-speed) (300 seconds and 2 in stock data). With no such unit, or a goal that has no place, t is 0 and the factor 1.
+   - No kind of goal is let off S, M or the travel factor: whatever a kind's own rules put into V, bonuses included, is added to S and multiplied by both.
 5. A goal it can't afford ([Money](#money)) is worth 0.
 '''
+
+[[topic.rule]]
+id = "goal-places"
+tags = ["code"]
+text = '''
+A goal's place, for the travel factor, is always a whole region, never a spot in it:
+
+| Goal | Its place |
+|---|---|
+| attack or defend a region | that region |
+| attack or defend a thing | the region the thing really stands in at that moment, seen or not |
+| construct | the region it builds in, wherever in it the spot or site is |
+| unpack | the region chosen this think ([unpack-region](#unpack-region)) |
+| repair | the region the building stands in |
+| recover | the region of the spot its unit is recovering at, if it has one; it makes no difference ([recover-worth](#recover-worth)) |
+| explore, air recon, air attack, bombard, pack, give a building | none |
+
+An explore goal has none because its region is picked only after its explorer is. Attach, destroy, upgrade, recruit and research goals take no units, so nothing travels and no preference applies: they're worth their V alone.
+'''
+
+[[topic.rule]]
+id = "travel-distance"
+tags = ["code"]
+text = '''The distance is the same for every kind of goal: the shortest way from region to region, from the one the unit stands in to the goal's place, summed from region centre to region centre. So it's 0 for a unit already in that region, and where in a region the unit or the target is never matters. The way passes only through regions of the kind (land or water) the unit stands in, as a move's chain of areas does ([movement](movement.toml#no-area-chain)). With no such way the unit can't be put on the goal at all. One already on it, whose target has since gone out of reach, isn't taken off for that: its distance is then to the region it can reach whose centre is nearest the place's, or as good as 0 when the place is a region of the other kind.'''
+
+[[topic.rule]]
+id = "travel-speed"
+tags = ["code"]
+text = '''The speed is the unit's top speed as modifiers leave it just then ([movement](movement.toml#top-speed)), for a regiment the regiment's ([movement](movement.toml#regiment-speed)), whether or not it's moving. Terrain on the way plays no part.'''
 
 [[topic.rule]]
 id = "empty-goal-worth"
@@ -433,7 +463,7 @@ text = '''Each goal keeps a stored worth. It's set at the start of the think, wi
 [[topic.rule]]
 id = "unit-specific-goals"
 tags = ["code"]
-text = '''A goal that concerns one particular unit (that unit's recover goal, say) takes it, from another goal if need be, when its own worth beats the unit's loss there.'''
+text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
 
 [[topic.rule]]
 id = "goal-filling"
@@ -812,7 +842,7 @@ text = '''Once a building is chosen, the goal keeps it and its spot, weighing no
 [[topic.rule]]
 id = "construct-in-progress"
 tags = ["code", "data"]
-text = '''`construct_in_progress_bonus` (2000) is added to the construct goal's worth, not its priority, for a set of units in which one is carrying out its order to work on the site of the chosen building at its spot. A site nobody on the goal is working on gets none. It comes after the builder factor ([builder-factor](#builder-factor)), which doesn't multiply it, and before the escorts' curve ([construct-escorts](#construct-escorts)), which does.'''
+text = '''`construct_in_progress_bonus` (2000) is added to the construct goal's worth, not its priority, for a set of units in which one is carrying out its order to work on the site of the chosen building at its spot. A site nobody on the goal is working on gets none. It comes after the builder factor ([builder-factor](#builder-factor)), which doesn't multiply it, and before the escorts' curve ([construct-escorts](#construct-escorts)), the preferences' multiplier and the travel factor ([goal-weighing](#goal-weighing)), which all do.'''
 
 [[topic.rule]]
 id = "builder-factor"
@@ -906,7 +936,7 @@ text = '''An ally's building is worth what it is to the ally: its economic worth
 [[topic.rule]]
 id = "repair-builder"
 tags = ["code"]
-text = '''It takes one builder, whatever `construct_max_multiplier` says ([builder-factor](#builder-factor)): a thing of its side that can repair (in AA, engineers). The builder is given the repair order on the building, unless its own recover goal outbids the repair.'''
+text = '''It takes one builder, whatever `construct_max_multiplier` says ([builder-factor](#builder-factor)): a thing of its side that can repair (in AA, engineers). The builder is given the repair order on the building, unless it's sent to recover first ([recover-before-defence](#recover-before-defence)).'''
 
 [[topic.rule]]
 id = "repair-settlement-part"
@@ -957,7 +987,7 @@ under = "Building up"
 [[topic.rule]]
 id = "attach-goal"
 tags = ["code"]
-text = '''Each unattached company that isn't fighting (`attach_when_engaged` false) has an attach goal for the first headquarters of its side that can take it; its priority is its combat value × `cv_multiplier` (5) + its `[ActorPriority]`, then the mood's `ATTACH` weights.'''
+text = '''Each unattached company that isn't fighting (`attach_when_engaged` false) has an attach goal for the first headquarters of its side that can take it; its priority is its combat value × `cv_multiplier` (5) + its `[ActorPriority]`, then the mood's `ATTACH` weights. The goal doesn't take the company off whatever goal it serves, and how far the headquarters is doesn't count ([goal-places](#goal-places)).'''
 
 [[topic]]
 title = "Selling and razing"
@@ -1291,7 +1321,12 @@ text = '''A building is taken by fighting it down: attack targets include enemy 
 [[topic.rule]]
 id = "recover-before-defence"
 tags = ["code"]
-text = '''A unit whose recover goal outbids its place on a defence goes to recover first.'''
+text = '''
+When a defend, attack, explore or repair goal gives its orders, a unit on it that's able to recover (as for [retreat](#retreat)) and whose recover goal has a priority above 0 ([recover-priority](#recover-priority)) gets recover orders instead, while staying on the goal, if either:
+- the unit has no orders from its goal yet (it was only just put on it, say) or is already recovering, and it isn't locked onto an attack ([attack-commit-distance](#attack-commit-distance));
+- its recover goal's priority is above its loss to the goal ([goal-worth](#goal-worth)), or for an explore or repair goal above the goal's worth.
+The recover priority is used as it is, with no preferences or travel factor.
+'''
 
 [[topic]]
 title = "Reacting"
@@ -1315,7 +1350,7 @@ At each reacting think a unit on its recover goal is looked at again by the supp
 - none (it stayed where it stood) or the provider is gone: its recover orders are given again, choosing afresh ([recover-place](#recover-place));
 - the provider has no supply zone in place (it has packed up, say): it goes back to the fight ([rejoin-defend-goal](#rejoin-defend-goal)) when its morale isn't critical and its health is above `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
 - the provider still gives supply: nothing, unless it has come to a stop exactly on its chosen spot, or its spot is off the map, when its orders are given again.
-So while its provider stands, a reacting think never sends it back: it leaves its recover goal by planning, when that goal's priority falls ([recover-priority](#recover-priority)) and another goal takes it ([Choosing](#choosing)). A unit that is routing is left alone.
+So while its provider stands, a reacting think never sends it back: it leaves its recover goal at the next planning think, which always lets it go ([recover-worth](#recover-worth)). A unit that is routing is left alone.
 '''
 
 [[topic.rule]]
@@ -1402,6 +1437,11 @@ tags = ["code", "data"]
 text = '''Each unit that has a recover goal ([who-recovers](#who-recovers)) gives it a priority: the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); either keeps counting once the goal is under way, until the unit has healed. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not already recovering it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
 
 [[topic.rule]]
+id = "recover-worth"
+tags = ["code", "data"]
+text = '''A recover goal's V in the [weighing](#goal-weighing) is 0, whatever its priority. S, M and the travel factor apply as for any goal, so it's worth something only with `[ActorPreference]` values under `RECOVER`, which neither game's data has. So planning never puts a unit on its recover goal, and lets go one that reacting put there ([retreat](#retreat)) when it comes to settle that goal. The priority still counts: it sets when the goal is settled, keeps goals settled before it from taking the unit off it, and decides whether whatever goal the unit serves next sends it to recover ([recover-before-defence](#recover-before-defence)). That's how planning sends hurt units back.'''
+
+[[topic.rule]]
 id = "recover-place"
 tags = ["code", "data"]
 text = '''
@@ -1425,7 +1465,7 @@ text = '''It's ordered to retreat there, and to stop once it stands on the spot;
 [[topic.rule]]
 id = "recover-lone-unit"
 tags = ["code"]
-text = '''A lone land unit's retreat and rout orders do nothing: it doesn't offer Run or Rout ([commands](commands.toml#lone-unit-commands)), and an order a thing doesn't offer is dropped, as a player's would be. Its stop order is carried out. So a hurt supply truck given its recover goal stays where it is, and the goal holds it there for as long as it keeps its priority ([recover-priority](#recover-priority)) or until another goal outbids it.'''
+text = '''A lone land unit's retreat and rout orders do nothing: it doesn't offer Run or Rout ([commands](commands.toml#lone-unit-commands)), and an order a thing doesn't offer is dropped, as a player's would be. Its stop order is carried out. So a hurt supply truck given its recover goal stays where it is, and the goal holds it there until the next planning think ([recover-worth](#recover-worth)).'''
 
 [[topic]]
 title = "Exploring"
@@ -1546,8 +1586,8 @@ text = '''What carries it out is an airfield: each plane in its stock whose kind
 
 [[topic.rule]]
 id = "air-attack-worth"
-tags = ["code", "data", "guess"]
-text = '''Its worth with the airfield is its priority × the travel factor ([Weighing goals](#weighing-goals)), the airfield's travel time being its distance to the target at its attack planes' speed. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults and no preferences apply. The `extra_planes_multiplier_*` fields scale the worth by the number of airfields on the goal (× 1 for one, × 1.5 for two, × 1.75 for three with the stock 2 and 0.5), but since it takes only one they change nothing.'''
+tags = ["code", "data"]
+text = '''Its worth with a plane is its priority: how far the target is doesn't count ([goal-places](#goal-places)), and preferences never apply to a plane in stock. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults. The `extra_planes_multiplier_*` fields scale the worth by the number of airfields on the goal (× 1 for one, × 1.5 for two, × 1.75 for three with the stock 2 and 0.5), but since it takes only one they change nothing.'''
 
 [[topic.rule]]
 id = "air-attack-free"
@@ -1586,7 +1626,7 @@ text = '''
 [[topic.rule]]
 id = "bombard-worth"
 tags = ["code", "data"]
-text = '''Its worth with the bombarder: priority × the bombarder's combat value as it stands ([weighed-by-current-value](#weighed-by-current-value); a building's own value × its share of health) ÷ `balancing_constant` (0.001), then the preferences of `BOMBARD` (none in AA's data; a building matches them as any thing does) and the travel factor ([goal-weighing](#goal-weighing)). A thing that can't move, a building among them, or a regiment with a member that can't, leaves the travel factor at 1.'''
+text = '''Its worth with the bombarder: priority × the bombarder's combat value as it stands ([weighed-by-current-value](#weighed-by-current-value); a building's own value × its share of health) ÷ `balancing_constant` (0.001), then the preferences of `BOMBARD` (none in AA's data; a building matches them as any thing does). There's no travel factor ([goal-places](#goal-places)).'''
 
 [[topic.rule]]
 id = "bombard-competition"
@@ -2052,3 +2092,8 @@ asked = 2026-12-17
 q = '''What follows the load error of [filter-unknown-stat](#filter-unknown-stat): whether the game still starts, and with which of the data matched up after it, hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-17
+
+[[open]]
+q = '''Whether the mark of [retreat-mark](#retreat-mark) outlasts a change of goal, as that rule and [rejoin-defend-goal](#rejoin-defend-goal) say: taking a unit off a goal, or putting it on one, looks to clear the mark along with the orders it had. What a unit sent back to a defend goal then does needs tracing again.'''
+by = "analysis"
+asked = 2026-12-24
