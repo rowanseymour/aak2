@@ -239,8 +239,10 @@ impl World {
     pub(crate) fn keep_idling(&mut self) {
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            let in_fight = self.units[u].target.is_some()
-                || self.organizations[unit.organization].task.bombarding;
+            // The rest of a use is his reload, whatever's become of the fight.
+            let in_fight = unit.target.is_some()
+                || self.organizations[unit.organization].task.bombarding
+                || self.time < unit.used_till;
             if !in_fight {
                 self.units[u].fired_in_fight = false;
             }
@@ -283,6 +285,16 @@ impl World {
                 Some(_) => {}
             }
         }
+    }
+
+    /// The ids of the animation the unit at `u` idles with instead of its
+    /// idle, for the weapon it last fired in the fight it's in
+    /// ([stances](../../../docs/spec/stances.toml#attack-idle)).
+    pub fn attack_idle(&self, u: usize) -> Option<&str> {
+        let unit = &self.units[u];
+        let (_, w) = unit.shot.filter(|_| unit.fired_in_fight)?;
+        let weapon = unit.fighter.as_ref()?.weapons.get(w)?;
+        weapon.idle_animation.as_deref()
     }
 
     /// The stance the unit at `u` dies into, and whether it changes to
@@ -504,6 +516,31 @@ mod tests {
         w.keep_idling();
         w.keep_idling();
         assert_eq!(w.units[0].fidget.as_ref().map(|f| f.0), Some(scratched));
+    }
+
+    #[test]
+    fn a_man_idles_to_attack_from_his_shot_till_his_fight_and_reload_are_over() {
+        let mut w = kneeling();
+        let mut gun = rifle(12.0, 30.0);
+        gun.idle_animation = Some("idleattack".into());
+        w.units[0].fighter.as_mut().unwrap().weapons = vec![gun];
+        // Engaged, but yet to fire.
+        w.units[0].target = Some(Target::Unit(1));
+        w.keep_idling();
+        assert_eq!(w.attack_idle(0), None);
+        w.units[0].shot = Some((w.time, 0));
+        w.units[0].fired_in_fight = true;
+        w.units[0].used_till = w.time + 2.0;
+        w.keep_idling();
+        assert_eq!(w.attack_idle(0), Some("idleattack"));
+        // His target's gone, but he's still reloading.
+        w.units[0].target = None;
+        w.time += 1.0;
+        w.keep_idling();
+        assert_eq!(w.attack_idle(0), Some("idleattack"));
+        w.time += 1.0;
+        w.keep_idling();
+        assert_eq!(w.attack_idle(0), None);
     }
 
     #[test]

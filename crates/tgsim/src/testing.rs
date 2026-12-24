@@ -193,6 +193,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         })],
         centred_on_user: false,
         animation: None,
+        idle_animation: None,
         turret_point: None,
         aimed_by: None,
         spawn_position: [0.0; 3],

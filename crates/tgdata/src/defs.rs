@@ -1005,6 +1005,8 @@ pub struct DefenderComponent {
 pub struct Ability {
     /// The ids of the animation its user plays to use it.
     pub animation1: Option<String>,
+    /// The ids of the animation its user idles with once it's used it.
+    pub idle_animation: Option<String>,
     /// The bone of the turret that aims it, if it has one.
     pub turret_ids: Option<String>,
     /// Where its projectiles appear, from its user, forward along -y.

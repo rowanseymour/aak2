@@ -760,6 +760,22 @@ impl<'a> Plays<'a> {
         }
     }
 
+    /// The animations of `list` it can idle with besides `idle`, as it does
+    /// between an attack's shots: none for a model that never moves.
+    fn other_idles<'v>(
+        &self,
+        list: &'v [tgdata::Animation],
+        idle: Option<&tgdata::Animation>,
+    ) -> Vec<&'v tgdata::Animation> {
+        let moves = self.moves;
+        let other = |a: &&tgdata::Animation| {
+            moves
+                && a.kind == AnimationKind::Idle
+                && idle.is_none_or(|i| !a.ids.eq_ignore_ascii_case(&i.ids))
+        };
+        list.iter().filter(other).collect()
+    }
+
     /// The animations of `view`'s it plays once: what a model's cache key
     /// and the clips it loads are both made from.
     fn once_in<'v>(&self, view: &'v View) -> impl Iterator<Item = &'v tgdata::Animation> {
@@ -786,8 +802,13 @@ impl<'a> Plays<'a> {
                     false => Vec::new(),
                 };
                 let own = self.once_in(view).filter(|a| !named(list, a));
+                let idle = idle_in(list).or(self.idle);
+                let plain = self.other_idles(&view.animations, idle);
+                let mut idles = self.other_idles(list, idle);
+                idles.extend(plain.into_iter().filter(|a| !named(list, a)));
                 let plays = LookPlays {
-                    idle: idle_in(list).or(self.idle),
+                    idle,
+                    idles,
                     moving,
                     once: list.iter().filter(|a| once(a)).chain(own).collect(),
                 };
@@ -800,6 +821,8 @@ impl<'a> Plays<'a> {
 /// What a model plays in one of its looks.
 struct LookPlays<'a> {
     idle: Option<&'a tgdata::Animation>,
+    /// The others it can idle with.
+    idles: Vec<&'a tgdata::Animation>,
     moving: Vec<&'a tgdata::Animation>,
     once: Vec<&'a tgdata::Animation>,
 }
@@ -1451,13 +1474,21 @@ impl Models {
             let clips = (l
                 .idle
                 .into_iter()
+                .chain(l.idles.iter().copied())
                 .chain(l.moving.iter().copied())
                 .chain(l.once.iter().copied()))
             .map(clip_key);
             std::iter::once(format!("look {look}")).chain(clips)
         });
         let moving = plays.moving_in(view);
-        let own = (plays.idle.into_iter().chain(moving).chain(once)).map(clip_key);
+        let idles = plays.other_idles(&view.animations, plays.idle);
+        let own = (plays
+            .idle
+            .into_iter()
+            .chain(idles)
+            .chain(moving)
+            .chain(once))
+        .map(clip_key);
         let key = ModelKey::playing(path, own.chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
@@ -1475,6 +1506,7 @@ impl Models {
     fn clips(&mut self, view: &View, plays: Plays) -> Option<Clips> {
         let own = LookPlays {
             idle: plays.idle,
+            idles: plays.other_idles(&view.animations, plays.idle),
             moving: plays.moving_in(view),
             once: plays.once_in(view).collect(),
         };
@@ -1493,6 +1525,9 @@ impl Models {
             idle: Some((self.clip(&idle.kf)?, idle.length)),
             ..Clips::default()
         };
+        clips.idles = (plays.idles.iter())
+            .filter_map(|a| Some((a.ids.clone(), self.clip(&a.kf)?, a.length)))
+            .collect();
         clips.moving = (plays.moving.iter())
             .filter_map(|a| Some((self.clip(&a.kf)?, a.walk_distance?)))
             .collect();

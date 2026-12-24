@@ -489,6 +489,8 @@ impl World {
         if !organization.task.at_work || !self.with_organization(u) {
             return false;
         }
+        // What he works on is his target too, but no fight.
+        self.units[u].fired_in_fight = false;
         let workable = self.mend_target(r, piece);
         if workable.is_none() && self.repairer(u) {
             let unit = &mut self.units[u];
@@ -1377,6 +1379,17 @@ pub(crate) mod tests {
         assert_eq!(w.unit_activity(0), "mind_moving");
         run_until(&mut w, 40.0, |w| w.unit_activity(0) == "mind_repairing");
         assert!(!w.stance_states(0).contains(&"mind_engaged"));
+    }
+
+    #[test]
+    fn an_engineer_back_at_work_after_a_fight_no_longer_idles_to_attack() {
+        let mut w = damaged_house(20.0);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 40.0, |w| w.unit_activity(0) == "mind_repairing");
+        // As a shot at an enemy who's since gone leaves him.
+        w.units[0].fired_in_fight = true;
+        run_until(&mut w, 5.0, |w| !w.units[0].fired_in_fight);
+        assert_eq!(w.units[0].target, Some(Target::Building(0)));
     }
 
     #[test]

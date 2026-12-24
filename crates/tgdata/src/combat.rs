@@ -170,6 +170,8 @@ pub struct Weapon {
     pub centred_on_user: bool,
     /// The ids of the animation its user plays to fire it.
     pub animation: Option<String>,
+    /// The ids of the animation its user idles with between its shots.
+    pub idle_animation: Option<String>,
     /// The id of the model point of the turret it's on, which aims it
     /// without turning its user.
     pub turret_point: Option<Id>,
@@ -910,6 +912,7 @@ fn weapon(
         hits,
         centred_on_user: d.has(|f| f.center_on_source),
         animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
+        idle_animation: (a.idle_animation.clone()).filter(|ids| named(ids).is_some()),
         aimed_by: turret_point.as_ref().and_then(|ids| {
             let found = turrets.iter().position(|t| t.node.as_ref() == Some(ids));
             if found.is_none() {
@@ -1682,6 +1685,7 @@ mod tests {
              \t\t\tlength = 0.75\n\t\t}\n\t}\n\
              \t[PerformerComponent]\n\t{\n\t\tcheck_damage_resistance = true\n\t\tuse_bonus = 2\n\
              \t\t[Ability Template=Gun]\n\t\t{\n\t\t\tanimation1 = charge\n\t\t\treload_time = 0.5\n\
+             \t\t\tidle_animation = idlecharge\n\
              \t\t\tuse_bonus = 110\n\t\t\trequired_properties = tech_napalm, veteran\n\
              \t\t\trequired_experience_min = 1\n\t\t\trequired_experience_max = -1\n\
              \t\t\t[AbilityDefinition]\n\t\t\t{\n\t\t\t\trange = 0.5\n\
@@ -1708,6 +1712,8 @@ mod tests {
         );
         assert_eq!(choice.levels, [Some(1), None]);
         assert_eq!(choice.lasts, 1.25);
+        let idle = man.weapons[0].idle_animation.as_deref();
+        assert_eq!(idle, Some("idlecharge"));
         // It can't recharge before a use is over.
         assert_eq!(man.weapons[0].recharge, 1.25);
     }

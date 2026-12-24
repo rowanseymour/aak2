@@ -799,6 +799,7 @@ pub(crate) fn show_units(
         }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
             playing.set_moving(unit.walking().then(|| unit.travel_speed()));
+            playing.set_idle(sim.0.attack_idle(view.unit));
         }
     }
 }
