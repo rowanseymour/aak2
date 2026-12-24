@@ -145,7 +145,7 @@ use tgrender::models::Models;
 use tgrender::shot::{self, ShotPlugin};
 use tgrender::{Edge, MapRenderPlugin};
 use tgsim::{TICK, World};
-use ticking::{HoldFirstTick, InTouch, Telling, Ticks, carry_out, step};
+use ticking::{HoldFirstTick, InTouch, LateTicks, Telling, Ticks, carry_out, step};
 use ui_scale::{UiScaleSetting, fit_ui, target_map};
 use views::{
     clear_scenery, setup, show_buildings, show_packing, show_trailers, show_units, show_wrecks,
@@ -957,7 +957,7 @@ fn plays(app: &mut App) {
                 .chain()
                 .run_if(in_state(Screen::Match)),
         )
-        .add_plugins((HoldFirstTick, InTouch, perf::Perf))
+        .add_plugins((HoldFirstTick, LateTicks, InTouch, perf::Perf))
         .configure_sets(Update, Telling.after(carry_out).before(messages::show))
         .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(
