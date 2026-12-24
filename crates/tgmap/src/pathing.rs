@@ -35,6 +35,9 @@ const CLOSED_TILE: u8 = 1;
 /// edge lying on a tile's edge doesn't take in the tile beyond.
 const EDGE: f32 = 0.0001;
 
+/// How near a tile's centre a blocking shape has to come to block it.
+const MARGIN: f32 = CELL_SIZE / 4.0;
+
 /// The tiles from the one under a box's low corner to the one just short
 /// of its high corner, which may be off the map.
 pub(crate) fn spanned(bounds: ([f32; 2], [f32; 2])) -> impl Iterator<Item = Tile> {
@@ -503,20 +506,31 @@ impl Pathing {
 /// So a blocking shape reaching no further than that from its middle blocks
 /// none, and one reaching beyond its soft shape's box blocks nothing there.
 pub(crate) fn covered(o: &Obstacle) -> Vec<Tile> {
-    const MARGIN: f32 = CELL_SIZE / 4.0;
     if reach(o.shape) <= MARGIN {
         return Vec::new();
     }
-    // A centre exactly a quarter tile from a circle counts, but not from a
-    // rectangle.
-    let covers = |centre: [f32; 2]| match o.shape {
-        Shape::Point => false,
-        Shape::Circle { .. } => o.distance(centre) <= MARGIN + EDGE,
-        Shape::Rect { .. } => o.distance(centre) < MARGIN,
-    };
     spanned(o.bounds(o.soft))
-        .filter(|tile| covers(tile.centre()))
+        .filter(|&tile| near_centre(o, tile))
         .collect()
+}
+
+/// Whether `tile` is one of those [`covered`] gives, without listing them.
+pub(crate) fn covers(o: &Obstacle, tile: Tile) -> bool {
+    let (low, high) = span(o.bounds(o.soft));
+    (low.x..=high.x).contains(&tile.x)
+        && (low.y..=high.y).contains(&tile.y)
+        && reach(o.shape) > MARGIN
+        && near_centre(o, tile)
+}
+
+/// Whether a tile's centre is within [`MARGIN`] of an obstacle's blocking
+/// shape: exactly that from a circle counts, but not from a rectangle.
+fn near_centre(o: &Obstacle, tile: Tile) -> bool {
+    match o.shape {
+        Shape::Point => false,
+        Shape::Circle { .. } => o.distance(tile.centre()) <= MARGIN + EDGE,
+        Shape::Rect { .. } => o.distance(tile.centre()) < MARGIN,
+    }
 }
 
 /// How far a shape reaches from its centre at most.
@@ -902,6 +916,39 @@ mod tests {
         assert!(!p.passable(Tile::new(5, 5), Domain::Land));
         p.unblock(&b);
         assert!(p.passable(Tile::new(5, 5), Domain::Land));
+    }
+
+    #[test]
+    fn an_obstacle_covers_just_the_tiles_it_blocks() {
+        let circle = |radius| Shape::Circle { radius };
+        let rect = |width, height| Shape::Rect { width, height };
+        // Too small to block any, reaching a tile's margin exactly, and
+        // bigger; with a soft shape of its own, larger or smaller.
+        let shapes = [
+            (Shape::Point, Shape::Point),
+            (circle(0.5), circle(3.0)),
+            (circle(1.5), circle(1.5)),
+            (circle(4.0), circle(2.0)),
+            (rect(0.6, 0.6), rect(6.0, 6.0)),
+            (rect(5.0, 3.0), rect(5.0, 3.0)),
+            (rect(7.0, 2.0), rect(3.0, 3.0)),
+        ];
+        let mut some = 0;
+        for (shape, soft) in shapes {
+            for facing in [[0.0, 1.0], [0.6, 0.8], [-1.0, 0.0]] {
+                // Its edges on tiles' edges and off them, and off the map.
+                for at in [[8.0, 8.0], [9.5, 7.0], [8.3, 9.1], [0.0, -1.0]] {
+                    let mut o = Obstacle::new(at, facing, shape);
+                    o.soft = soft;
+                    let blocked = covered(&o);
+                    some += blocked.len();
+                    for tile in (-6..12).flat_map(|y| (-6..12).map(move |x| Tile::new(x, y))) {
+                        assert_eq!(o.covers(tile), blocked.contains(&tile), "{o:?} {tile:?}");
+                    }
+                }
+            }
+        }
+        assert!(some > 0);
     }
 
     #[test]
