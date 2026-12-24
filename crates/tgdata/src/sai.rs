@@ -575,6 +575,9 @@ pub struct DefendPriority {
     #[default(0.5)]
     pub enemy_influence_multiplier: f32,
     #[default(1.0)]
+    pub friendly_border_influence_exponent: f32,
+    pub friendly_border_influence_multiplier: f32,
+    #[default(1.0)]
     pub enemy_border_influence_exponent: f32,
     #[default(0.2)]
     pub enemy_border_influence_multiplier: f32,
@@ -761,6 +764,10 @@ impl Explore {
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Construction {
+    /// What a construct goal's worth is multiplied by at most, the more
+    /// units it holds.
+    #[default(1.0)]
+    pub construct_max_multiplier: f32,
     #[default(2000.0)]
     pub construct_in_progress_bonus: f32,
     #[default(200.0)]
