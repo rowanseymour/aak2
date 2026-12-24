@@ -1,0 +1,120 @@
+# How each campaign mission's playtests came out, by interface.
+# progress.py records a run here; docs/campaigns.md says what the results mean.
+
+[[campaign]]
+name = "Tutorials"
+
+[[campaign.mission]]
+map = "tutorial01"
+name = "Tutorial 1"
+modern = { result = "won", played = "2026-12-22" }
+original = { result = "won", played = "2026-12-18" }
+
+[[campaign.mission]]
+map = "tutorial02"
+name = "Tutorial 2"
+modern = { result = "won", played = "2026-12-23" }
+original = { result = "won", played = "2026-12-23" }
+
+[[campaign]]
+name = "Allies campaign"
+
+[[campaign.mission]]
+map = "allies01_el_alamein"
+name = "El Alamein"
+modern = { result = "won", played = "2026-12-23" }
+
+[[campaign.mission]]
+map = "allies02_guadalcanal"
+name = "Guadalcanal"
+
+[[campaign.mission]]
+map = "allies03_stalingrad"
+name = "Stalingrad"
+
+[[campaign.mission]]
+map = "allies04_kursk"
+name = "Kursk"
+
+[[campaign.mission]]
+map = "allies05_monte_cassino"
+name = "Monte Cassino"
+
+[[campaign.mission]]
+map = "allies06_normandy"
+name = "Normandy"
+
+[[campaign.mission]]
+map = "allies07_saint_lo"
+name = "Saint-Lô"
+
+[[campaign.mission]]
+map = "allies08_market_garden"
+name = "Market Garden"
+
+[[campaign.mission]]
+map = "allies09_battle_of_the_bulge"
+name = "Battle of the Bulge"
+
+[[campaign.mission]]
+map = "allies10_berlin"
+name = "Berlin"
+
+[[campaign.mission]]
+map = "allies11_iwo_jima"
+name = "Iwo Jima"
+
+[[campaign.mission]]
+map = "allies12_okinawa"
+name = "Okinawa"
+
+[[campaign]]
+name = "Axis campaign"
+
+[[campaign.mission]]
+map = "axis01_crete"
+name = "Crete"
+
+[[campaign.mission]]
+map = "axis02_el_alamein"
+name = "El Alamein"
+
+[[campaign.mission]]
+map = "axis03_suez_canal"
+name = "Suez Canal"
+
+[[campaign.mission]]
+map = "axis04_stalingrad"
+name = "Stalingrad"
+
+[[campaign.mission]]
+map = "axis05_australia"
+name = "Australia"
+
+[[campaign.mission]]
+map = "axis06_kursk"
+name = "Kursk"
+
+[[campaign.mission]]
+map = "axis07_normandy"
+name = "Normandy"
+
+[[campaign.mission]]
+map = "axis08_sealion"
+name = "Sea Lion"
+
+[[campaign.mission]]
+map = "axis09_burma"
+name = "Burma"
+
+[[campaign.mission]]
+map = "axis10_moscow"
+name = "Moscow"
+
+[[campaign.mission]]
+map = "axis11_midway"
+name = "Midway"
+
+[[campaign.mission]]
+map = "axis12_hawaii"
+name = "Hawaii"

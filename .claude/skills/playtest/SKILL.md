@@ -80,6 +80,22 @@ Then put it in the report:
 python3 tools/playtest/playtest.py report RUN
 ```
 
+For one of AA's campaign missions or tutorials, record how it came out, which updates the README
+and `docs/campaigns.md`:
+
+```sh
+python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
+```
+
+- `won`: the debriefing shows the mission won.
+- `blocked`: a finding that's the game's fault stops anyone winning, with the issues it's tracked
+  in. With no issue for it yet, say so and ask before opening one. A run that fell short of what
+  blocked an earlier one is `blocked` too, while that issue is open.
+- `played`: anything else, such as a playtester that gave up, ran out of time or lost.
+  Never call its own mistakes `blocked`.
+
+Don't record a run that was only a check, or that failed for the tools' or the machine's sake.
+
 Then say in the conversation whether the run passed, which objectives were completed, the
 findings you'd keep in a line each, where time was lost, how the playtester did and how the game
 ran, with its average frame rate and worst dips, and link to the run's `report.html` by its full
