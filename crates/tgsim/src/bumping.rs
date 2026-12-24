@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::FRAC_1_SQRT_2;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tgdata::Shape;
 use tgmap::pathing::{CELL_SIZE, tile_square};
@@ -60,13 +61,51 @@ pub(crate) enum Others {
     None,
 }
 
+/// The buildings and scenery that block, buildings first and each by
+/// index, listed by the tiles their shapes' boxes span.
+#[derive(Default)]
+struct Statics {
+    things: Vec<(Blocker, Obstacle)>,
+    /// Places in `things`.
+    by_tile: BTreeMap<Tile, Vec<usize>>,
+}
+
+/// The [`Statics`] last listed, kept as they seldom change from one tick
+/// to the next.
+#[derive(Clone, Default)]
+pub(crate) struct StaticsKept(Arc<Mutex<Arc<Statics>>>);
+
+impl StaticsKept {
+    /// `world`'s statics, listed afresh if any has come, gone or changed.
+    fn of(&self, world: &World) -> Arc<Statics> {
+        let things = || {
+            let buildings = (world.buildings.iter().enumerate())
+                .filter(|(_, b)| !b.gone())
+                .filter_map(|(i, b)| Some((Blocker::Building(i), b.obstacle.as_ref()?)));
+            let scenery = world.scenery.iter().enumerate();
+            buildings.chain(scenery.map(|(i, o)| (Blocker::Scenery(i), o)))
+        };
+        // What's in it is only ever replaced whole.
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !things().eq(kept.things.iter().map(|(b, o)| (*b, o))) {
+            let things: Vec<_> = things().map(|(b, o)| (b, o.clone())).collect();
+            let mut by_tile: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
+            for (i, (_, o)) in things.iter().enumerate() {
+                for tile in o.footprint() {
+                    by_tile.entry(tile).or_default().push(i);
+                }
+            }
+            *kept = Arc::new(Statics { things, by_tile });
+        }
+        kept.clone()
+    }
+}
+
 /// The things standing on the map that can be in a driving unit's way,
 /// listed by the tiles their shapes' boxes span, so a shape is only
 /// tested against those sharing a tile with it.
 pub(crate) struct Surroundings {
-    /// Buildings and scenery, each with what it is.
-    statics: Vec<(Blocker, Obstacle)>,
-    by_tile: BTreeMap<Tile, Vec<usize>>,
+    statics: Arc<Statics>,
     /// The units that take up ground, by the tile each stood on as the
     /// step began: none moves a tile in a step.
     units: BTreeMap<Tile, Vec<usize>>,
@@ -79,18 +118,6 @@ pub(crate) struct Surroundings {
 
 impl Surroundings {
     pub(crate) fn new(world: &World) -> Surroundings {
-        let buildings = (world.buildings.iter().enumerate())
-            .filter(|(_, b)| !b.gone())
-            .filter_map(|(i, b)| Some((Blocker::Building(i), b.obstacle.clone()?)));
-        let scenery =
-            (world.scenery.iter().enumerate()).map(|(i, o)| (Blocker::Scenery(i), o.clone()));
-        let statics: Vec<_> = buildings.chain(scenery).collect();
-        let mut by_tile: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
-        for (i, (_, o)) in statics.iter().enumerate() {
-            for tile in o.footprint() {
-                by_tile.entry(tile).or_default().push(i);
-            }
-        }
         let mut units: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
         for (v, unit) in world.units.iter().enumerate() {
             if in_the_way(unit) {
@@ -110,8 +137,7 @@ impl Surroundings {
             .filter(|&(a, b)| a <= b && world.sides.friendly(a, b))
             .collect();
         Surroundings {
-            statics,
-            by_tile,
+            statics: world.statics.of(world),
             units,
             passing,
             friends,
@@ -120,7 +146,8 @@ impl Surroundings {
 
     /// The building or scenery `b` is, if it's one.
     pub(crate) fn obstacle(&self, b: Blocker) -> Option<&Obstacle> {
-        self.statics.iter().find(|(s, _)| *s == b).map(|(_, o)| o)
+        let things = &self.statics.things;
+        things.iter().find(|(s, _)| *s == b).map(|(_, o)| o)
     }
 
     /// What, if anything, keeps the unit `unit` from standing at `to`
@@ -179,8 +206,8 @@ impl Surroundings {
             near.dedup();
             near
         };
-        let building = near(&self.by_tile, 0.0).into_iter().find_map(|i| {
-            let (b, o) = &self.statics[i];
+        let building = near(&self.statics.by_tile, 0.0).into_iter().find_map(|i| {
+            let (b, o) = &self.statics.things[i];
             (Some(*b) != except && caught(o)).then_some(*b)
         });
         if building.is_some() || others == Others::None {
@@ -871,6 +898,28 @@ mod tests {
             "{next:?}"
         );
         assert!(w.room_at(&around, 1, next, None));
+    }
+
+    #[test]
+    fn what_stands_in_the_way_is_listed_again_only_when_it_changes() {
+        let mut w = housed([10.0, 30.0]);
+        let statics = |w: &World| w.statics.of(w);
+        let all = |w: &World| {
+            statics(w)
+                .things
+                .iter()
+                .map(|(b, _)| *b)
+                .collect::<Vec<_>>()
+        };
+        let first = statics(&w);
+        assert!(Arc::ptr_eq(&first, &statics(&w)));
+        w.scenery.push(first.things[0].1.clone());
+        assert_eq!(all(&w), [Blocker::Building(0), Blocker::Scenery(0)]);
+        let moved = [20.0, 30.0];
+        w.buildings[0].obstacle.as_mut().unwrap().position = moved;
+        assert_eq!(statics(&w).things[0].1.position, moved);
+        w.buildings[0].obstacle = None;
+        assert_eq!(all(&w), [Blocker::Scenery(0)]);
     }
 
     #[test]

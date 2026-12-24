@@ -225,6 +225,7 @@ impl World {
             sorties: Vec::new(),
             next_wave: 0,
             scenery: Vec::new(),
+            statics: Default::default(),
             props: Vec::new(),
             clearable: Vec::new(),
             cleared: Vec::new(),

@@ -964,7 +964,7 @@ fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> 
 }
 
 /// Each city centre standing, with its zone.
-fn city_zones(world: &crate::World) -> Vec<(usize, tgmap::Zone)> {
+fn city_zones(world: &crate::World) -> Vec<(usize, std::sync::Arc<tgmap::Zone>)> {
     (world.buildings.iter().enumerate())
         .filter(|(_, b)| !b.gone())
         .filter_map(|(c, b)| Some((c, world.pathing.zone(b.position, b.zone?))))
@@ -978,7 +978,7 @@ fn city_zones(world: &crate::World) -> Vec<(usize, tgmap::Zone)> {
 fn defence_bonus(
     ego: &Ego,
     picture: &Picture,
-    cities: &[(usize, tgmap::Zone)],
+    cities: &[(usize, std::sync::Arc<tgmap::Zone>)],
     template: &Id,
     at: [f32; 2],
 ) -> f32 {

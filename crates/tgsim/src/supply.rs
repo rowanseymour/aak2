@@ -3,6 +3,7 @@
 //! themselves.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use tgdata::{Id, Supply, SupplyEffect, Weapon};
 use tgmap::{Tile, Zone};
@@ -29,7 +30,7 @@ pub struct Bombarder {
 #[derive(Debug, Clone, Default)]
 pub struct Supplying {
     /// The ground it supplies, while it does.
-    pub zone: Option<Zone>,
+    pub zone: Option<Arc<Zone>>,
     /// For a relay, whether supply reaches it.
     pub connected: bool,
     /// For a relay, the seconds it can go on for once cut off.
@@ -391,7 +392,7 @@ impl World {
     /// Looks at whether the unit at `u` is with its organization, for
     /// [`World::judged_with`], laying its organization's zone into `zones`
     /// if it isn't there yet.
-    pub(crate) fn judge_with(&mut self, u: usize, zones: &mut BTreeMap<usize, Zone>) {
+    pub(crate) fn judge_with(&mut self, u: usize, zones: &mut BTreeMap<usize, Arc<Zone>>) {
         let r = self.units[u].organization;
         let zone = zones.entry(r).or_insert_with(|| self.control_zone(r));
         let with = self.with_organization_in(zone, u);

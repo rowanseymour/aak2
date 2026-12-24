@@ -73,7 +73,7 @@ pub fn show_border(
         return;
     }
     let sim = &sim.0;
-    let zone = |b: usize| sim.buildings[b].supply.zone.as_ref();
+    let zone = |b: usize| sim.buildings[b].supply.zone.as_deref();
     let laid = |b: usize| {
         let (around, reach) = sim.buildings[b].supply.laid()?;
         Some((b, around, reach))

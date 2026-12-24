@@ -5,7 +5,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tgck::map::Terrain;
 use tgdata::{AreaRules, Id, Shape, Variation};
@@ -111,6 +111,31 @@ impl Zone {
     }
 }
 
+/// How many zones are remembered before they're all forgotten: well over
+/// what stands on a map at once, since what moves leaves old ones behind.
+const ZONES_KEPT: usize = 1024;
+
+/// Zones laid so far on one map's terrain, by the tile each is around and
+/// the bits of its radius: what stands still asks for the same one every
+/// tick.
+#[derive(Default)]
+struct Zones(Mutex<HashMap<(Tile, u32), Arc<Zone>>>);
+
+impl Zones {
+    /// The zone `of`, from `lay` if it isn't remembered.
+    fn get(&self, of: (Tile, u32), lay: impl FnOnce() -> Zone) -> Arc<Zone> {
+        // Each is whole once it's in, so a panic elsewhere spoils none.
+        let mut laid = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(zone) = laid.get(&of) {
+            return zone.clone();
+        }
+        if laid.len() >= ZONES_KEPT {
+            laid.clear();
+        }
+        laid.entry(of).or_insert(Arc::new(lay())).clone()
+    }
+}
+
 #[derive(Clone)]
 pub struct Pathing {
     /// Tiles per side.
@@ -131,6 +156,8 @@ pub struct Pathing {
     /// Likewise, the height a floating thing keeps there: the water's
     /// surface where that's above the ground.
     floats: Option<Arc<Vec<f32>>>,
+    /// Shared by copies, which have the same terrain until one's is changed.
+    zones: Arc<Zones>,
 }
 
 impl Pathing {
@@ -175,6 +202,7 @@ impl Pathing {
             tiles,
             heights: None,
             floats: None,
+            zones: Arc::default(),
         }
     }
 
@@ -236,6 +264,7 @@ impl Pathing {
     fn set_bits(&mut self, tile: Tile, bits: u8) {
         if let Some(i) = tile.index(self.side) {
             self.tiles[i] = bits;
+            self.zones = Arc::default();
             self.areas = Arc::new(areas(self.side, &self.tiles));
             self.redraw();
         }
@@ -401,8 +430,15 @@ impl Pathing {
     /// costing as much further. The walk keeps to land if it starts on
     /// land, and off it otherwise, whatever stands on the tiles; a centre
     /// nothing can stand on has no zone.
-    pub fn zone(&self, centre: [f32; 2], radius: f32) -> Zone {
+    pub fn zone(&self, centre: [f32; 2], radius: f32) -> Arc<Zone> {
         let centre = Tile::at(centre);
+        let of = (centre, radius.to_bits());
+        self.zones.get(of, || self.lay_zone(centre, radius))
+    }
+
+    /// Lays a [`zone`](Self::zone) afresh. It has to go by nothing but the
+    /// terrain, as that's all that has [`Zones`] forgotten.
+    fn lay_zone(&self, centre: Tile, radius: f32) -> Zone {
         let reach = (radius / CELL_SIZE).ceil().max(0.0) as i32;
         let side = (2 * reach + 1) as usize;
         let mut zone = Zone {
@@ -564,6 +600,18 @@ mod tests {
         assert!(zone.has(Tile::new(26, 26)) && !zone.has(Tile::new(27, 27)));
         assert!(zone.has(Tile::new(28, 22)) && !zone.has(Tile::new(28, 23)));
         assert!(zone.holds([40.5, 25.9]) && !zone.holds([40.5, 23.9]));
+    }
+
+    #[test]
+    fn a_zone_is_laid_again_once_its_terrain_changes() {
+        let mut p = Pathing::uniform(40, Domain::Land);
+        let near = Tile::new(22, 20);
+        assert!(p.zone([41.0, 41.0], 18.0).has(near));
+        assert!(!p.zone([41.0, 41.0], 3.0).has(near));
+        let before = p.clone();
+        p.set(near, Domain::Naval);
+        assert!(!p.zone([41.0, 41.0], 18.0).has(near));
+        assert!(before.zone([41.0, 41.0], 18.0).has(near));
     }
 
     #[test]
