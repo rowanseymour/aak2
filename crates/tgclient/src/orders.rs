@@ -662,6 +662,12 @@ impl Orders {
         }
     }
 
+    /// Has `piece`, clicked for a command that may yet be refused, flash as
+    /// what an order's aimed at does.
+    pub(crate) fn flash(&mut self, piece: tgsim::Piece) {
+        self.aimed.push(tgsim::Shelled::Thing(piece));
+    }
+
     /// Takes what the orders asked for since last called are aimed at.
     pub(crate) fn take_aimed(&mut self) -> Vec<tgsim::Shelled> {
         std::mem::take(&mut self.aimed)

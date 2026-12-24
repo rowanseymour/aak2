@@ -324,6 +324,27 @@ mod tests {
     }
 
     #[test]
+    fn a_building_asked_for_is_told_to_both_by_the_askers_name() {
+        let mut sim = allied_sides();
+        sim.add_buildings(&[crate::orders::testing::house(9, 2)]);
+        let (look, leaders) = (look(&[]), Leaders::default());
+        let asked = Notice::RequestedBuilding {
+            player: 1,
+            to: 2,
+            asked: tgsim::Asked::Thing(tgsim::Piece::Building(0)),
+        };
+        let told = |local| told(&sim, Some(local), &leaders, &look, asked.clone());
+        let event = |told| match told {
+            Some(Told::Event(event, with, place)) => (event, with[0].clone(), place.is_some()),
+            _ => panic!("a request is an event"),
+        };
+        let mine = event(told(1));
+        assert_eq!((mine.0, mine.2), ("actor_request_received", true));
+        assert_eq!(event(told(2)), mine);
+        assert!(told(3).is_none());
+    }
+
+    #[test]
     fn money_asked_for_is_told_to_the_asker_and_the_ally_alone() {
         let sim = allied_sides();
         let (look, leaders) = (look(&[]), Leaders::default());

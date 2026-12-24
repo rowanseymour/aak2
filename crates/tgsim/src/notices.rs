@@ -217,7 +217,8 @@ pub enum Notice {
     /// It gave `amount` money to its ally `to`: theirs both to tell.
     Given { player: u32, to: u32, amount: f32 },
     /// It gave a building, by index into [`World::buildings`], to its ally
-    /// `to`: theirs both to tell.
+    /// `to`: theirs both to tell. It's told of though `to` has lost and so
+    /// got nothing.
     GivenBuilding {
         player: u32,
         to: u32,
@@ -225,6 +226,13 @@ pub enum Notice {
     },
     /// It asked its ally `to` for `amount` money: theirs both to tell.
     Requested { player: u32, to: u32, amount: f32 },
+    /// It asked its ally `to` for something of theirs: theirs both to
+    /// tell.
+    RequestedBuilding {
+        player: u32,
+        to: u32,
+        asked: crate::Asked,
+    },
     /// It holds, with its team, the share of the map's cities that wins
     /// the match: this many.
     CitiesHeld { player: u32, cities: usize },

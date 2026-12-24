@@ -8,9 +8,9 @@ use tgdata::{Id, Statistic};
 use tgmap::{Region, Regions};
 
 use super::fighting::Told;
-use super::planner::{Key, Member, Wanted, Work};
+use super::planner::{Goal, Key, Member, Wanted, Work};
 use crate::testing::{self, kind, rate};
-use crate::{Command, ComputerPlayer, Planner, Turns, World};
+use crate::{Command, ComputerPlayer, Piece, Planner, Turns, World};
 
 /// Two regions, the left half of the map and the right, next to each
 /// other.
@@ -4706,4 +4706,149 @@ fn a_request_is_held_over_only_when_theres_no_money_left() {
     assert!(!p.carried_out(&Key::Give(3)));
     w.time += 1000.0;
     assert_eq!(gifts(&p.thought(&w, 1)), Vec::<&Command>::new());
+}
+
+/// [`base`] with player 1 holding three tributable houses and `mine`, and
+/// its ally, player 3, nothing.
+fn asked_for_a_house(mine: f32) -> (World, Planner) {
+    let houses = [10.0, 20.0, 30.0].map(|x| testing::building(x as u32, 1, [x, 10.0]));
+    let mut w = testing::siege(&houses);
+    halves(&mut w);
+    w.sides = testing::at_war();
+    w.set_stockpile(1, mine);
+    w.rules.tributable.insert(Id::from("house"));
+    for b in &mut w.buildings {
+        b.fighter.targetable = true;
+    }
+    (w, planner(vec![gives()]))
+}
+
+fn ask_for(w: &mut World, piece: Piece) {
+    let asked = crate::Asked::Thing(piece);
+    let ask = Command::RequestBuilding { to: 1, asked };
+    assert_eq!(w.apply(3, ask), Ok(()));
+}
+
+fn given_buildings(orders: &[Command]) -> Vec<usize> {
+    (orders.iter())
+        .filter_map(|o| match o {
+            Command::GiveBuilding { to: 3, building } => Some(*building),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The priority and work of `p`'s goals to give things in `w`.
+fn thing_goals(p: &mut Planner, w: &World) -> Vec<Goal> {
+    p.giving.watch(w, 1);
+    let mut known = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut known);
+    (super::giving::goals(p, &picture).into_iter())
+        .filter(|g| matches!(g.key, Key::GiveThing(..)))
+        .collect()
+}
+
+#[test]
+fn it_gives_an_ally_the_building_it_asks_for() {
+    let (mut w, mut p) = asked_for_a_house(1000.0);
+    assert_eq!(given_buildings(&p.thought(&w, 1)), []);
+    ask_for(&mut w, Piece::Building(2));
+    w.time += 1000.0;
+    let orders = p.thought(&w, 1);
+    assert_eq!(given_buildings(&orders), [2]);
+    w.apply(1, Command::GiveBuilding { to: 3, building: 2 })
+        .unwrap();
+    // It's done with.
+    assert!(thing_goals(&mut p, &w).is_empty());
+}
+
+#[test]
+fn a_building_that_cant_be_given_yet_is_given_once_it_can() {
+    let (mut w, mut p) = asked_for_a_house(1000.0);
+    p.giving.watch(&w, 1);
+    ask_for(&mut w, Piece::Building(2));
+    w.buildings[2].besieged = Some(f32::INFINITY);
+    assert_eq!(given_buildings(&p.thought(&w, 1)), []);
+    w.buildings[2].besieged = None;
+    w.time += 1000.0;
+    assert_eq!(given_buildings(&p.thought(&w, 1)), [2]);
+}
+
+#[test]
+fn it_keeps_a_building_from_an_ally_better_off() {
+    let (mut w, mut p) = asked_for_a_house(0.0);
+    w.set_stockpile(3, 1000.0);
+    p.giving.watch(&w, 1);
+    ask_for(&mut w, Piece::Building(2));
+    assert_eq!(given_buildings(&p.thought(&w, 1)), []);
+}
+
+#[test]
+fn a_building_asked_for_is_weighed_by_what_each_side_has() {
+    let (mut w, mut p) = asked_for_a_house(300.0);
+    w.set_stockpile(3, 50.0);
+    p.giving.watch(&w, 1);
+    ask_for(&mut w, Piece::Building(2));
+    let priority = |p: &mut Planner, w: &World| thing_goals(p, w)[0].priority;
+    // -100 + 300 - 50, with neither earning and no building counted.
+    assert_eq!(priority(&mut p, &w), 150.0);
+    w.rules.counted_buildings.insert(Id::from("house"));
+    assert_eq!(priority(&mut p, &w), 180.0);
+    // One still going up doesn't count, and theirs count against it.
+    w.buildings[0].constructing = true;
+    assert_eq!(priority(&mut p, &w), 170.0);
+    w.buildings[1].owner = 3;
+    assert_eq!(priority(&mut p, &w), 150.0);
+}
+
+#[test]
+fn asking_again_changes_nothing_while_the_goal_lasts() {
+    let (mut w, mut p) = asked_for_a_house(300.0);
+    p.giving.watch(&w, 1);
+    for piece in [2, 2, 1] {
+        ask_for(&mut w, Piece::Building(piece));
+        p.giving.watch(&w, 1);
+    }
+    assert_eq!(thing_goals(&mut p, &w).len(), 2);
+    // It ends once the thing isn't its own, and asking makes another.
+    w.buildings[2].owner = 2;
+    assert_eq!(thing_goals(&mut p, &w).len(), 1);
+    w.buildings[2].owner = 1;
+    assert_eq!(thing_goals(&mut p, &w).len(), 1);
+    ask_for(&mut w, Piece::Building(2));
+    assert_eq!(thing_goals(&mut p, &w).len(), 2);
+}
+
+#[test]
+fn a_building_asked_for_is_followed_as_it_packs_and_unpacks() {
+    let (mut w, mut p) = asked_for_a_house(300.0);
+    let r = testing::company(&mut w, 1);
+    p.giving.watch(&w, 1);
+    ask_for(&mut w, Piece::Building(1));
+    p.giving.watch(&w, 1);
+    let thing = |p: &mut Planner, w: &World| match thing_goals(p, w)[..] {
+        [
+            Goal {
+                work: Work::GiveThing { piece, .. },
+                ..
+            },
+        ] => piece,
+        ref goals => panic!("{goals:?}"),
+    };
+    w.buildings[1].state = crate::State::Packed(0.0, r);
+    assert_eq!(thing(&mut p, &w), Piece::Organization(r));
+    w.organizations[r].unpacked_into = Some(2);
+    assert_eq!(thing(&mut p, &w), Piece::Building(2));
+}
+
+#[test]
+fn a_regiment_asked_for_is_never_given_but_tied_up() {
+    let (mut w, mut p) = asked_for_a_house(1000.0);
+    let r = testing::company(&mut w, 1);
+    p.giving.watch(&w, 1);
+    ask_for(&mut w, Piece::Organization(r));
+    let orders = p.thought(&w, 1);
+    assert_eq!(given_buildings(&orders), []);
+    let key = Key::GiveThing(3, Piece::Organization(r));
+    assert_eq!(p.serving_of(r), Some(&key));
 }

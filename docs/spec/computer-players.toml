@@ -368,7 +368,7 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | research (`RESEARCH`) | each technology it could start | researches it |
 | attach (`ATTACH`) | each unattached company | attaches it to a headquarters |
 | destroy (`DESTROY`) | each thing it could sell or raze | sells or razes it |
-| give money, give a building | each other side; each building asked for | [team commands](team-commands.toml#computer-allies-giving) |
+| give money (`GIVE_RESOURCES`), give a building (`GIVE_ACTOR`) | each other side; each thing asked for, for each side asking | [team commands](team-commands.toml#computer-allies-giving) |
 | special operations (`GENERAL_POWER`) | one | uses the general's operations |
 | attach or move a hero | each hero (Kohan II) | |
 '''

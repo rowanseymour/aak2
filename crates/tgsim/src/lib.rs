@@ -115,6 +115,7 @@ pub use experience::{Commander, Operated, SpecialOp};
 pub use explore::Explore;
 pub use flares::{Flare, FlareAim, TEAM_FLARES};
 pub use fog::{Fog, Seen};
+pub use giving::Asked;
 pub use groups::Group;
 use hash::{Digest, Hasher, digest};
 pub use heroes::Pooled;
@@ -362,6 +363,10 @@ pub struct World {
     /// The last request for money each side made of each ally, by the ally
     /// asked and then the side asking: see [`World::requests_of`].
     pub(crate) requests: BTreeMap<(u32, u32), giving::Request>,
+    /// The number of the last request each side made for each thing, by
+    /// the ally asked and then the side asking: see
+    /// [`World::things_asked_of`].
+    pub(crate) things_asked: BTreeMap<(u32, u32, Piece), u64>,
     /// What each side sees of the map.
     pub fog: Fog,
     /// How long its ticks have taken, for finding what's slow.
@@ -1838,6 +1843,9 @@ pub enum Command {
     /// Gives the ally `to` a building, by index into [`World::buildings`].
     /// Refused as [`World::may_give_building`] says.
     GiveBuilding { to: u32, building: usize },
+    /// Asks the ally `to` for something of theirs, which moves nothing.
+    /// Refused as [`World::may_request_building`] says.
+    RequestBuilding { to: u32, asked: Asked },
 }
 
 impl Building {
@@ -2233,7 +2241,7 @@ digest!(World {
     // Taken by whatever shows them, whenever it does.
     notices,
     // Read by computer players, which only the host runs.
-    deaths, deaths_before, requests,
+    deaths, deaths_before, requests, things_asked,
     // Only shown, and follows from the health hashed already.
     dealt, dealt_before,
     // How long this copy took to play, which others needn't share.

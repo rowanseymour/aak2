@@ -466,6 +466,9 @@ fn prompted(
         (None, Page::AirRecon) => prompt("Left click where to scout"),
         (None, Page::Delivering(_)) => prompt("Left click where to deploy"),
         (None, Page::Flaring(i, _)) if looks.gives_building(i) => prompt("Left click what to give"),
+        (None, Page::Flaring(i, _)) if looks.requests_building(i) => {
+            prompt("Left click what to ask for")
+        }
         (None, Page::Flaring(..)) => prompt("Left click what or where to flare"),
         (None, Page::Placing(i)) => {
             let built = builds(sim, selected).into_iter().nth(i);

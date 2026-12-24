@@ -173,11 +173,17 @@ impl<'a> Board<'a> {
         let linked = linked_goals(&goals, &steps, combat);
         let planes = air::planes(picture, &[AirJob::Offensive, AirJob::Recon]);
         let reaches = bombard_reaches(picture);
+        let asked_for: HashSet<Member> = (goals.iter())
+            .filter_map(|goal| match goal.work {
+                Work::GiveThing { member, .. } => member,
+                _ => None,
+            })
+            .collect();
         let all: Vec<Member> = (picture.organizations.iter())
             .map(|&r| Member::Organization(r))
             .chain(
                 (picture.buildings.iter().map(|&b| Member::Building(b)))
-                    .filter(|m| reaches.contains_key(m)),
+                    .filter(|m| reaches.contains_key(m) || asked_for.contains(m)),
             )
             .chain(
                 planes
@@ -241,6 +247,7 @@ impl<'a> Board<'a> {
             Work::Recover { organization } | Work::Replace { organization, .. } => {
                 Member::Organization(*organization) == r
             }
+            Work::GiveThing { member, .. } => *member == Some(r),
             Work::Force { .. }
             | Work::Sent { .. }
             | Work::Explore { .. }
@@ -280,6 +287,8 @@ impl<'a> Board<'a> {
         let ego = self.planner.ego();
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
+            Work::GiveThing { member: None, .. } => goal.priority,
+            Work::GiveThing { .. } => self.best_single(g, set, |_| goal.priority),
             Work::Recover { .. } => self.best_single(g, set, |_| 0.0),
             Work::Replace { organization, .. } => {
                 match set.contains(&Member::Organization(*organization)) {
@@ -489,6 +498,7 @@ impl<'a> Board<'a> {
     fn wants_more(&self, g: usize) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
+            Work::GiveThing { member, .. } => member.is_some() && self.members[g].is_empty(),
             Work::Recover { .. }
             | Work::Sent { .. }
             | Work::Replace { .. }
@@ -560,6 +570,19 @@ impl<'a> Board<'a> {
                 && match self.holder.get(&r) {
                     None => true,
                     Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
+                };
+            if take {
+                self.take(g, r);
+            }
+            return;
+        }
+        if let Work::GiveThing { member, .. } = self.goals[g].work {
+            let Some(r) = member else { return };
+            let take = self.worth(g, &[r]) > 0.0
+                && match self.holder.get(&r) {
+                    None => true,
+                    Some(&h) if h == g || self.held_to(h, r) => false,
+                    Some(&h) => self.goals[g].priority > self.loss(h, r),
                 };
             if take {
                 self.take(g, r);
@@ -846,8 +869,8 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
-            // Sent apart, once what's left for it is known.
-            Work::Gift { .. } | Work::Recover { .. } => {}
+            // Sent apart, a gift once what's left for it is known.
+            Work::Gift { .. } | Work::Recover { .. } | Work::GiveThing { .. } => {}
             Work::Sent {
                 organization,
                 order,
@@ -989,6 +1012,17 @@ impl<'a> Board<'a> {
                     unpaid.push((to, amount));
                 }
                 gifts.extend(gift);
+            }
+            // team-commands#computer-gives-building: what can't be given
+            // now is tried again next think.
+            if let Work::GiveThing {
+                to,
+                piece: Piece::Building(building),
+                ..
+            } = goal.work
+            {
+                let give = Command::GiveBuilding { to, building };
+                gifts.extend((picture.world.check(picture.player, &give).is_ok()).then_some(give));
             }
             // An explore goal finding nowhere gives no orders, lets its
             // explorer go and doesn't count as carried out
@@ -1394,9 +1428,30 @@ fn goal_fits(
             } => (all.iter())
                 .map(|&m| sent_fit(planner, picture, goal, (*organization, *region), m))
                 .collect(),
+            Work::GiveThing { member, .. } => (all.iter())
+                .map(|&m| match *member == Some(m) {
+                    true => own_fit(planner, picture, goal, m),
+                    false => Fit::default(),
+                })
+                .collect(),
             _ => Vec::new(),
         })
         .collect()
+}
+
+/// How unit `m` fits `goal`, which concerns it alone and has no place.
+fn own_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit {
+    let (ego, world, kind) = (planner.ego(), picture.world, goal.key.kind());
+    let preference = match m {
+        Member::Organization(r) => liking::preference(ego, world, kind, r),
+        Member::Building(b) => liking::building_preference(ego, world, kind, b),
+        Member::Plane { .. } => return Fit::default(),
+    };
+    Fit {
+        serves: true,
+        preference,
+        ..Fit::default()
+    }
 }
 
 /// How unit `m` fits `goal`, which sends the organization at `sent` to

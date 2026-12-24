@@ -1,4 +1,5 @@
-//! The goals that give money to allies, whether they asked for it or not
+//! The goals that give money to allies, whether they asked for it or not,
+//! and the buildings they ask for
 //! ([team-commands#computer-allies-giving]).
 //!
 //! [team-commands#computer-allies-giving]: ../../../../docs/spec/team-commands.toml
@@ -8,13 +9,15 @@ use std::collections::BTreeMap;
 use tgmap::Relation;
 
 use super::picture::Picture;
-use super::planner::{Goal, Key, Planner, Work};
+use super::planner::{Goal, Key, Member, Planner, Work};
 use crate::economy::money;
-use crate::{Command, World};
+use crate::{Command, Piece, World};
 
 /// The requests for money a computer player has yet to weigh
-/// ([team-commands#gift-requests]).
+/// ([team-commands#gift-requests]), and those for things it goes on
+/// weighing ([team-commands#building-goal]).
 ///
+/// [team-commands#building-goal]: ../../../../docs/spec/team-commands.toml
 /// [team-commands#gift-requests]: ../../../../docs/spec/team-commands.toml
 #[derive(Debug, Default)]
 pub(super) struct Memory {
@@ -22,6 +25,22 @@ pub(super) struct Memory {
     read: Option<u64>,
     /// How much each side asked for.
     asked: BTreeMap<u32, f32>,
+    /// What's become of each thing asked for, by the side asking and what
+    /// it was when asked for.
+    things: BTreeMap<(u32, Piece), Piece>,
+}
+
+impl World {
+    /// How many buildings `player` counts as owning
+    /// ([scoring#owned-counts]).
+    ///
+    /// [scoring#owned-counts]: ../../../../docs/spec/scoring.toml
+    fn buildings_counted(&self, player: u32) -> usize {
+        (self.buildings.iter())
+            .filter(|b| b.owner == player && !b.gone() && !b.constructing)
+            .filter(|b| self.rules.counted_buildings.contains(&b.template))
+            .count()
+    }
 }
 
 impl Memory {
@@ -33,6 +52,18 @@ impl Memory {
         let read = self.read.replace(last).unwrap_or(last);
         let new = (world.requests_of(player)).filter(|(_, r)| r.number > read);
         self.asked.extend(new.map(|(from, r)| (from, r.amount)));
+        self.things.retain(|_, piece| {
+            *piece = world.become_of(*piece);
+            !world.left(*piece) && world.piece_owner(*piece) == player
+        });
+        for (from, asked, number) in world.things_asked_of(player) {
+            let piece = world.become_of(asked);
+            let known = (self.things.iter()).any(|(&(f, _), &p)| f == from && p == piece);
+            let there = !world.left(piece) && world.piece_owner(piece) == player;
+            if number > read && !known && there {
+                self.things.insert((from, asked), piece);
+            }
+        }
     }
 
     /// Holds over to the next think the requests, by the side asking, that
@@ -96,7 +127,44 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             },
         });
     }
+    out.extend(things(planner, picture));
     out
+}
+
+/// The goals to give allies what they asked for
+/// ([team-commands#building-goal-priority]).
+///
+/// [team-commands#building-goal-priority]: ../../../../docs/spec/team-commands.toml
+fn things<'a>(planner: &'a Planner, picture: &'a Picture) -> impl Iterator<Item = Goal> + 'a {
+    let give = &planner.ego().goal_engine.give;
+    let (world, me) = (picture.world, picture.player);
+    let money = money(&world.rules.economy);
+    let income = |side| picture.balance_of(side).net.get(money);
+    (planner.giving.things.iter())
+        .filter(move |((to, _), _)| world.sides.relation(*to, me) == Relation::Ally)
+        .map(move |(&(to, asked), &piece)| {
+            let priority = give.actor_base_priority
+                + world.stockpile(me) * give.actor_my_stockpile_mult
+                + world.stockpile(to) * give.actor_their_stockpile_mult
+                + income(me) * give.actor_my_income_mult
+                + income(to) * give.actor_their_income_mult
+                + world.buildings_counted(me) as f32 * give.actor_my_building_count_mult
+                + world.buildings_counted(to) as f32 * give.actor_their_building_count_mult;
+            let member = match piece {
+                Piece::Organization(r) => {
+                    (picture.organizations.contains(&r)).then_some(Member::Organization(r))
+                }
+                Piece::Building(b) => {
+                    (picture.buildings.contains(&b)).then_some(Member::Building(b))
+                }
+            };
+            Goal {
+                key: Key::GiveThing(to, asked),
+                priority,
+                cost: 0.0,
+                work: Work::GiveThing { to, piece, member },
+            }
+        })
 }
 
 /// The gift a goal carried out gives, with `left` the money not paid

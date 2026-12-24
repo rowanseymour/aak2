@@ -27,6 +27,8 @@ pub struct Rules {
     pub sellable: HashSet<Id>,
     /// The templates whose things their owner can give an ally.
     pub tributable: HashSet<Id>,
+    /// The templates whose things count among the buildings a side owns.
+    pub counted_buildings: HashSet<Id>,
     /// The templates with a construction part: a lone unit of one can't be
     /// disbanded.
     pub constructed: HashSet<Id>,
@@ -396,6 +398,7 @@ impl Default for Rules {
             economies: HashMap::new(),
             sellable: HashSet::new(),
             tributable: HashSet::new(),
+            counted_buildings: HashSet::new(),
             constructed: HashSet::new(),
             untold: HashSet::new(),
             economy: Default::default(),

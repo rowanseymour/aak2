@@ -50,6 +50,9 @@ pub(super) enum Key {
     Destroy(Piece),
     /// Giving money to the side with this id.
     Give(u32),
+    /// Giving the side with this id the thing it asked for, as that was
+    /// when it asked.
+    GiveThing(u32, Piece),
 }
 
 impl Key {
@@ -74,6 +77,7 @@ impl Key {
             Key::Pack(_) => "PACK",
             Key::Destroy(_) => "DESTROY",
             Key::Give(_) => "GIVE_RESOURCES",
+            Key::GiveThing(..) => "GIVE_ACTOR",
         }
     }
 
@@ -107,7 +111,7 @@ impl Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Member {
     Organization(usize),
-    /// The building at this index itself, as a bombarder.
+    /// The building at this index itself, as a bombarder or to give away.
     Building(usize),
     /// The plane in this place in the stock of this airfield or carrier.
     Plane {
@@ -179,6 +183,14 @@ pub(super) enum Work {
         to: u32,
         amount: f32,
         requested: bool,
+    },
+    /// What the ally `to` asked for, given if it's a building that can be.
+    /// It takes `member`, the thing itself, where that's something the
+    /// player puts to work.
+    GiveThing {
+        to: u32,
+        piece: Piece,
+        member: Option<Member>,
     },
     /// The explore goal's explorer, sent to explore the best of `places`
     /// for it: an organization, or `by_air` a plane its recon groups fly.

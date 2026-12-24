@@ -383,6 +383,24 @@ impl GameData {
         self.templates_where(|t| t.construction_component.is_some())
     }
 
+    /// The templates whose things count among the buildings a side owns:
+    /// those with a construction part but for city and settlement centres
+    /// and tech buildings, which are counted apart
+    /// ([scoring#building-kinds]).
+    ///
+    /// [scoring#building-kinds]: ../../../docs/spec/scoring.toml
+    pub fn counted_buildings(&self) -> HashSet<Id> {
+        // What a settlement builds is no tech building, whatever it offers.
+        let upgrades = self.upgrades();
+        let built: HashSet<Id> = (self.definitions().things.iter())
+            .filter_map(|t| t.thing.settlement_component.as_ref())
+            .flat_map(|s| crate::companies::possible_structures(s, &upgrades))
+            .collect();
+        let mut counted = self.templates_where(counts_as_building);
+        counted.extend(built);
+        counted
+    }
+
     /// The properties that make what holds them indispensable, so it can't
     /// be sold, packed or disbanded, each with the properties a thing needs
     /// for it to bear on it.
@@ -606,6 +624,15 @@ fn resource_kinds<P: Borrow<tgi::Parsed>>(
     out
 }
 
+/// Whether a side counts what's in no settlement among its buildings.
+fn counts_as_building(t: &defs::Thing) -> bool {
+    let offers = |s: &defs::StructureComponent| !s.technology_property.is_empty();
+    t.construction_component.is_some()
+        && t.city_component.is_none()
+        && t.settlement_component.is_none()
+        && !t.structure_component.as_ref().is_some_and(offers)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -817,5 +844,23 @@ mod tests {
     fn a_resource_of_no_known_type_isnt_one() {
         let found = kinds("[Resource template=Resource]\n{\n\tIDS = mana\n\ttype = HOARDED\n}\n");
         assert_eq!(found, []);
+    }
+
+    #[test]
+    fn a_side_counts_what_it_builds_but_for_centres_and_tech_buildings() {
+        let counts = |parts: &str| {
+            let text = format!("[Thing]\n{{\n\tIDS = a\n{parts}}}\n");
+            let things: Vec<defs::Thing> = crate::tests::read_all(&text, "Thing");
+            counts_as_building(&things[0])
+        };
+        let built = "\t[ConstructionComponent]\n\t{\n\t\tcan_sell = true\n\t}\n";
+        let structure = |holds: &str| format!("{built}\t[StructureComponent]\n\t{{\n{holds}\t}}\n");
+        assert!(counts(built));
+        assert!(counts(&structure("")));
+        assert!(!counts(""), "never built");
+        let tech = "\t\t[TechnologyProperty]\n\t\tproperty_ids = steel\n";
+        assert!(!counts(&structure(tech)), "a tech building");
+        let city = format!("{built}\t[CityComponent]\n\t{{\n\t\tzone_radius = 40\n\t}}\n");
+        assert!(!counts(&city), "a city's centre");
     }
 }

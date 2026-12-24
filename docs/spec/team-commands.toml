@@ -90,6 +90,17 @@ id = "back-after-use"
 tags = ["code"]
 text = '''Using an entry goes back to the selection's commands as soon as it's done: after the click that places a flare or names a building (or is refused), after Chat opens the chat bar, after Report, and after the amount box is accepted. While the amount box is open the menu stays, and cancelling the box, or accepting it with nothing above 0, leaves the menu up.'''
 
+[[topic.rule]]
+id = "thing-clicked"
+tags = ["code"]
+text = '''
+For the entries that take a thing (Attack, Defend, Build, Give Building, Request Building):
+- The thing is what a selecting click would pick there ([selection](selection.toml#what-click-selects)), so a regiment's member (a soldier, a vehicle, a Division HQ's building) stands for its regiment: the regiment is what's judged, what the messages name and what the command is about.
+- A thing that isn't `targetable` doesn't catch the click, which goes through to whatever is beneath it. That includes anything seen dying, since a thing stops being targetable the moment it dies. A picture remembered under the fog ([fog](fog.toml#remembered-things)) goes by what the player remembers, so it still catches the click, but what's judged is the thing as it really is now: one destroyed since is refused, and one that has changed hands counts as its new owner's. A click that catches no thing is a click on the place.
+- Whoever owns them, two sorts of thing are always refused, as a thing of the wrong side is: a transport on a delivery, and a mover in no regiment that can't unpack, recruit or house denizens.
+- The thing clicked flashes, accepted or refused ([selection](selection.toml#target-flash)).
+'''
+
 [[topic]]
 title = "Flares: Attack, Defend, Build, Explore"
 
@@ -111,7 +122,7 @@ What each accepts:
 | Build | yes | yes | yours or nobody's |
 | Explore | yes | no | |
 
-A thing counts only if it's `targetable`. Clicking a thing that fails posts "%s is not a valid target" (`ui_error_team_command_target_invalid`) at the thing, with its name, and ends the targeting; it doesn't fall back to the place beneath. A click on a place has to be on the map; one off it does nothing and the cursor stays armed. Explore ignores things and always takes the place. The thing clicked is whatever a selecting click would pick there ([Clicking near a flare](#clicking-near-a-flare)), so it can be another flare: a Defend or Build on one of your own flares is accepted, an Attack on it refused.
+Clicking a thing ([thing-clicked](#thing-clicked)) that fails posts "%s is not a valid target" (`ui_error_team_command_target_invalid`) at the thing, with its name, and ends the targeting; it doesn't fall back to the place beneath. A click on a place has to be on the map; one off it does nothing and the cursor stays armed. Explore ignores things and always takes the place. The thing clicked can be another flare ([Clicking near a flare](#clicking-near-a-flare)): a Defend or Build on one of your own flares is accepted, an Attack on it refused.
 '''
 
 [[topic.rule]]
@@ -305,32 +316,37 @@ title = "Giving and asking for buildings"
 [[topic.rule]]
 id = "building-targeting"
 tags = ["code", "data"]
-text = '''Give Building and Request Building arm the cursor (`move`) and take a thing; clicking a place does nothing and the cursor stays armed.'''
+text = '''Give Building and Request Building arm the cursor (`move`) and take a thing ([thing-clicked](#thing-clicked)); clicking a place does nothing and the cursor stays armed. A click on a thing always ends the targeting, whether it's accepted or refused.'''
 
 [[topic.rule]]
 id = "give-building-tributable"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''
-Give Building takes a thing of yours that is `tributable` (in the shipped data, buildings, `Templates/template_building*.tgi`). Refusals, posted at the thing with its name, end the targeting:
-- "%s is not tributable" (`ui_error_tribute_not_tributable`): the thing isn't yours, isn't targetable or isn't tributable;
-- "%s is not currently tributable" (`ui_error_tribute_not_tributable_currently`): it's under siege, under construction, dead, upgrading or being razed, or it's the last tributable thing you have;
-- "Insufficient unit limit to tribute %s" (`ui_error_tribute_not_tributable_resource_production`): the building provides unit limit (`unit_limit_provided`) and giving it away would leave you, or the ally, using more unit limit (`unit_limit_consumed`) than provided. The regiments attached to it count with it.
+Give Building takes a thing of yours that is `tributable` (in the shipped data, only buildings, and not all of them: `Templates/template_building*.tgi`). Refusals are posted at the thing with its name:
+- "%s is not tributable" (`ui_error_tribute_not_tributable`): the thing isn't yours or isn't tributable;
+- "%s is not currently tributable" (`ui_error_tribute_not_tributable_currently`): it's under siege, under construction, upgrading or being razed, or it's the last tributable thing you have;
+- "Insufficient unit limit to tribute %s" (`ui_error_tribute_not_tributable_resource_production`): the building provides unit limit (`unit_limit_provided`) and without it you'd be using more (`unit_limit_consumed`) than your things provide, counted before the cap on unit limit; or it uses unit limit itself and with it the ally would be using more than they have. No AA building uses any, so there only your own side of it matters.
 '''
 
 [[topic.rule]]
 id = "tribute-confirmation"
 tags = ["code", "data"]
-text = '''With "Confirmation Dialogs" on (`UIMessageBoxConfirmation`), a valid click first asks "Tribute %s to %s" (`ui_message_tribute_actor_to_kingdom`, the building and the ally) with an OK button; otherwise it's sent at once.'''
+text = '''With "Confirmation Dialogs" on (`UIMessageBoxConfirmation`), a valid click first asks "Tribute %s to %s" (`ui_message_tribute_actor_to_kingdom`, the building and the ally) with an OK button; otherwise it's sent at once. That's for Give Building alone: a valid Request Building click is always sent at once.'''
 
 [[topic.rule]]
 id = "building-given"
 tags = ["code", "data"]
-text = '''When it's carried out, the building becomes the ally's, and you get `actor_given` ("%s given to %s"), the ally `actor_received` ("%s received from %s"). Nothing is given to a side that has lost.'''
+text = '''When it's carried out, the building becomes the ally's, and you get `actor_given` ("%s given to %s"), the ally `actor_received` ("%s received from %s"), both posted at the building ([game events](game-events.toml#unseen-thing-dropped)). A side that has lost is given nothing: the building stays yours, but both messages are posted all the same.'''
+quirk = '''The messages say a building changed hands when it didn't. Giving money to a side that has lost posts nothing, which is evidently what was meant here too.'''
 
 [[topic.rule]]
 id = "request-building"
 tags = ["code", "data"]
-text = '''Request Building takes a thing that belongs to the chosen ally (any targetable thing of theirs; tributability isn't checked). It moves nothing: you and the ally both get `actor_request_received` ("%s is requesting %s", your side's name and the thing). A computer ally weighs it as below.'''
+text = '''
+Request Building takes anything a click can take ([thing-clicked](#thing-clicked)) that belongs to the chosen ally: a building, a regiment, even a flare they placed. Nothing else about it matters: not whether it's `tributable`, under siege, under construction or the last they have, nor whether the ally has already lost. Anything not the chosen ally's (yours, another ally's, an enemy's, nobody's) is refused with "%s is not a valid target" (`ui_error_team_command_target_invalid`), posted at the thing with its name.
+
+It moves nothing: you and the ally both get `actor_request_received` ("%s is requesting %s", your side's name and the thing), posted at the thing ([game events](game-events.toml#unseen-thing-dropped)). A computer ally weighs it as below, and gives only what Give Building would let it ([computer-gives-building](#computer-gives-building)), so it never gives a regiment.
+'''
 
 [[topic]]
 title = "Computer allies giving"
@@ -390,7 +406,7 @@ A gift goal is carried out in its place among the goals carried out that think, 
 [[topic.rule]]
 id = "gift-sent-at-once"
 tags = ["code"]
-text = '''A gift is sent the moment its goal is carried out, the way a person's Give Resources is sent, and then goes through the host's step like any order ([host-orders](#host-orders)). It isn't one of the think's spaced-out orders: it isn't delayed by them ([order-spacing](computer-players.toml#order-spacing)) and doesn't count towards `max_ge_commands` ([orders-per-think-cap](computer-players.toml#orders-per-think-cap)). It's cut to the computer's stockpile again when carried out ([give-resources](#give-resources)), since orders sent earlier may have spent some.'''
+text = '''A gift, of money or a building, is sent the moment its goal is carried out, the way a person's Give Resources or Give Building is sent, and then goes through the host's step like any order ([host-orders](#host-orders)). It isn't one of the think's spaced-out orders: it isn't delayed by them ([order-spacing](computer-players.toml#order-spacing)) and doesn't count towards `max_ge_commands` ([orders-per-think-cap](computer-players.toml#orders-per-think-cap)). Money is cut to the computer's stockpile again when the order is carried out ([give-resources](#give-resources)), since orders sent earlier may have spent some.'''
 
 [[topic.rule]]
 id = "gift-frequency"
@@ -404,13 +420,42 @@ text = '''A request is noted against the asking side's goal; a later request fro
 
 [[topic.rule]]
 id = "building-goal"
-tags = ["code", "data", "guess"]
-text = '''A building: the goal exists only once someone has asked for that building, one goal per building and side asking. It lasts until the building is no longer the computer's or the side asking is gone. Its priority is 0 unless the side asking counts the computer's side as an ally; otherwise it is `actor_base_priority` (−100) + my stockpile × `actor_my_stockpile_mult` (1) + their stockpile × `actor_their_stockpile_mult` (−1) + my income × `actor_my_income_mult` (5) + their income × `actor_their_income_mult` (−5) + my building count × `actor_my_building_count_mult` (10) + their building count × `actor_their_building_count_mult` (−10), plus the building's worth to it × `actor_building_value_mult` (0, so unused).'''
+tags = ["code"]
+text = '''
+A building: the goal exists only once someone has asked for a thing, one goal per thing and side asking. A side asking again while its goal lasts changes nothing; once the goal has ended, asking makes a new one. Whatever was asked for gets a goal, a thing that can never be given included ([computer-gives-building](#computer-gives-building)).
+
+The goal lasts until the thing is no longer the computer's or has gone from the map. Packing and unpacking don't end it: it goes on for the truck, and for the building the truck becomes. Nor does the asking side losing the match.
+'''
+
+[[topic.rule]]
+id = "building-goal-priority"
+tags = ["code", "data"]
+text = '''
+The building goal's priority is 0 unless the side asking counts the computer's side as an ally; otherwise it is
+
+`actor_base_priority` (−100)
++ my stockpile × `actor_my_stockpile_mult` (1)
++ their stockpile × `actor_their_stockpile_mult` (−1)
++ my income × `actor_my_income_mult` (5)
++ their income × `actor_their_income_mult` (−5)
++ my building count × `actor_my_building_count_mult` (10)
++ their building count × `actor_their_building_count_mult` (−10)
++ the building's worth to it × `actor_building_value_mult` (0, so unused).
+
+A side's building count is its `BUILDINGS_OWNED` + `STRUCTURES_OWNED` as scoring counts them ([scoring](scoring.toml#owned-counts)). So a town's buildings count, but not the city centre itself, a tech building, one still going up, or one packed into a truck.
+
+It's then weighed as any goal is ([computer players](computer-players.toml#goal-weighing)), under the id `GIVE_ACTOR`, for which AA's moods have no entry.
+'''
 
 [[topic.rule]]
 id = "computer-gives-building"
 tags = ["code"]
-text = '''Taken, it gives the building as Give Building does, if the building still passes Give Building's checks.'''
+text = '''
+Carried out, it gives the building as Give Building does, if the building passes Give Building's checks at that moment ([give-building-tributable](#give-building-tributable)). If it doesn't, nothing is given and nobody is told, and the goal goes on: it's tried again at every planning think in which it comes out above 0, so a building under siege is given once the siege is over, while a regiment, a flare or an HQ never is. If the side asking has lost, the building passes the checks but stays the computer's ([building-given](#building-given)), so both sides get those messages again each time.
+
+Where the thing asked for is one the computer can put to work (a regiment, a lone unit, a building), the goal must first take it from whatever other goal has it ([unit-specific-goals](computer-players.toml#unit-specific-goals)), and is worth 0 without it. So asking for a regiment never gets it, but while the goal holds it, the computer's other goals don't use it.
+'''
+quirk = '''A request for something that can't be given can tie up a computer ally's regiment for as long as the goal comes out above 0. The goal was evidently meant for buildings only.'''
 
 [[topic.rule]]
 id = "no-goal-inertia"

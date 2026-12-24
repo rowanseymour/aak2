@@ -96,7 +96,10 @@ impl World {
         };
         let suits = match aimed {
             FlareAim::Place(_) => true,
-            FlareAim::Thing(piece) => self.flare_suits(player, &order, self.piece_owner(piece)),
+            FlareAim::Thing(piece) => {
+                self.team_command_takes(piece)
+                    && self.flare_suits(player, &order, self.piece_owner(piece))
+            }
             FlareAim::Flare(id) => self
                 .flare(id)
                 .is_some_and(|f| self.flare_suits(player, &order, f.owner)),

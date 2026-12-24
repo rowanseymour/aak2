@@ -2528,7 +2528,7 @@ impl World {
     }
 
     /// What `piece` is now, following it through packing and unpacking.
-    fn become_of(&self, mut piece: Piece) -> Piece {
+    pub(crate) fn become_of(&self, mut piece: Piece) -> Piece {
         for _ in 0..4 {
             piece = match piece {
                 Piece::Building(b) => match self.buildings[b].state {
