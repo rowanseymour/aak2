@@ -529,11 +529,7 @@ impl Saving<'_> {
             Some(stored) => stored,
             None => self.fresh_organization(r, arrangement.as_ref())?,
         };
-        let layout_places = arrangement.as_ref().map(|a| {
-            (a.places.iter())
-                .map(|&slot| a.slots.get(slot).is_some_and(|s| !s.is_empty()))
-                .collect::<Vec<_>>()
-        });
+        let layout_places = (arrangement.as_ref()).map(|a| a.filled().collect::<Vec<_>>());
         let old_positions: Vec<Option<&Position>> =
             organization.positions.iter().map(Some).collect();
         let (positions, records, leader) =
@@ -825,16 +821,15 @@ impl Saving<'_> {
             hq: Some(0),
         });
         if let Some(cargo) = &run.cargo {
-            transport.template = cargo.to_string();
+            self.put_cargo(&mut transport, cargo, run.released);
         }
         transport.destination = target;
         (transport.started, transport.assigned) = (started, true);
         transport.delivered = run.released as u32;
-        transport.next_slot = run.released as u32;
         transport.to_deliver = run.members as u32;
         self.put_cargo_cost(&mut transport, run.cargo_cost.as_ref());
         if transport.version >= 4 {
-            transport.last_delivered = Some(run.last.unwrap_or(0));
+            transport.last_delivered = Some(run.regiment.unwrap_or(0));
         }
         if transport.version >= 3 {
             transport.summon = Some(Some(run.entry));
@@ -843,7 +838,8 @@ impl Saving<'_> {
             transport.delivered_name = Some(delivery.name.clone());
         }
         if transport.version >= 6 {
-            transport.hq = Some(delivery.hq.unwrap_or(0));
+            // Its regiment takes the place over as it appears.
+            transport.hq = Some(delivery.hq.filter(|_| !started).unwrap_or(0));
         }
         let drop = DropRun {
             started,
@@ -904,15 +900,32 @@ impl Saving<'_> {
         Some(thing)
     }
 
-    /// Gives `transport` what its cargo cost and its upkeep, or neither
-    /// once it's started putting it out ([saved-state#cargo-cost-upkeep]).
+    /// Gives `transport` the `cargo` it brings, with its layout where it's
+    /// a regiment, and the place of that to look from for the next, `out`
+    /// of them put out ([saved-state#last-delivered-next-slot]).
+    ///
+    /// [saved-state#last-delivered-next-slot]: ../../../docs/spec/saved-state.toml
+    fn put_cargo(&self, transport: &mut Transport, cargo: &Id, out: usize) {
+        let arrangement = self.raising.arrangement(cargo.as_str());
+        transport.template = cargo.to_string();
+        transport.next_slot =
+            (arrangement.as_ref()).map_or(0, |a| next_place(a.filled(), out) as u32);
+        transport.layout = arrangement.map(|a| Layout {
+            id: a.layout.to_string(),
+            layout: a.layout.to_string(),
+            slots: a.slots,
+        });
+    }
+
+    /// Gives `transport` what its cargo cost and its upkeep, or none of
+    /// either once it's started putting it out ([saved-state#cargo-cost-upkeep]).
     ///
     /// [saved-state#cargo-cost-upkeep]: ../../../docs/spec/saved-state.toml
     fn put_cargo_cost(&self, transport: &mut Transport, cost: Option<&(f32, tgdata::Amounts)>) {
-        (transport.cargo_cost, transport.cargo_upkeep) = match cost {
-            Some((paid, upkeep)) => cargo_amounts(&self.world.rules().economy, *paid, upkeep),
-            None => (Vec::new(), Vec::new()),
-        };
+        let none = (0.0, tgdata::Amounts::default());
+        let (paid, upkeep) = cost.unwrap_or(&none);
+        (transport.cargo_cost, transport.cargo_upkeep) =
+            cargo_amounts(&self.world.rules().economy, *paid, upkeep);
     }
 
     /// Writes into `thing`, a boat's unit, the trip it goes on with after
@@ -926,21 +939,6 @@ impl Saving<'_> {
             return;
         };
         mark(actor, Actor::UNLOADING, trip.holding);
-        let arrangement = self.raising.arrangement(trip.cargo.as_str());
-        // Empty slots are passed over, so the next is one past the slot
-        // of the last put out.
-        let next_slot = match (&arrangement, trip.started) {
-            (Some(a), true) => (a.slots.iter().enumerate())
-                .filter(|(_, slot)| !slot.is_empty())
-                .nth(trip.delivered.wrapping_sub(1))
-                .map_or(0, |(i, _)| i + 1),
-            _ => 0,
-        };
-        let layout = arrangement.map(|a| Layout {
-            id: a.layout.to_string(),
-            layout: a.layout.to_string(),
-            slots: a.slots,
-        });
         let stored = actor.transport().cloned();
         let mut transport = stored.unwrap_or_else(|| Transport {
             version: TRANSPORT_VERSION,
@@ -960,13 +958,13 @@ impl Saving<'_> {
             delivered_name: Some(String::new()),
             hq: Some(0),
         });
-        transport.template = trip.cargo.to_string();
-        transport.layout = layout;
+        // One stranded has put none out, whatever it counts.
+        let out = if trip.started { trip.delivered } else { 0 };
+        self.put_cargo(&mut transport, &trip.cargo, out);
         transport.destination = trip.landing;
         (transport.started, transport.assigned) = (trip.started, true);
         transport.to_deliver = trip.members as u32;
         transport.delivered = trip.delivered as u32;
-        transport.next_slot = next_slot as u32;
         self.put_cargo_cost(&mut transport, trip.cargo_cost.as_ref());
         if transport.version >= 4 {
             transport.last_delivered = Some(trip.regiment.unwrap_or(0));
@@ -1555,6 +1553,16 @@ fn mark_walking(thing: &mut Thing, was: bool, walking: bool) {
     }
 }
 
+/// One past the place of the last of `out` members put out, in turn, into
+/// the `filled` places of a layout; 0 for none out.
+fn next_place(filled: impl Iterator<Item = bool>, out: usize) -> usize {
+    (filled.enumerate())
+        .filter(|&(_, filled)| filled)
+        .take(out)
+        .last()
+        .map_or(0, |(i, _)| i + 1)
+}
+
 /// What a transport's cargo cost, `paid` in money, and its `upkeep`, as a
 /// transport holds them: one amount for each resource, in the order the
 /// data defines them ([saved-state#cargo-cost-upkeep]).
@@ -2136,6 +2144,16 @@ mod tests {
         let (cost, upkeep) = cargo_amounts(&economy, 100.0, &upkeep);
         assert_eq!(cost, [100.0, 0.0, 0.0]);
         assert_eq!(upkeep, [0.0, 0.0, 10.0]);
+    }
+
+    #[test]
+    fn the_next_place_counts_every_place_up_to_the_last_filled() {
+        // `saved-state#last-delivered-next-slot`
+        let next = |filled: &[bool], out| next_place(filled.iter().copied(), out);
+        let whole = [true; 9];
+        assert_eq!([0, 2, 9].map(|out| next(&whole, out)), [0, 2, 9]);
+        let gaps = [false, true, true, false, true, false];
+        assert_eq!([0, 1, 2, 3].map(|out| next(&gaps, out)), [0, 2, 3, 5]);
     }
 
     #[test]

@@ -674,9 +674,9 @@ record! {
         to_deliver: u32,
         delivered: u32,
         old: Vec<u32> where v == 0,
-        /// The thing id of the last one it delivered.
+        /// The thing id of the regiment it's delivering, 0 for a single thing.
         last_delivered: u32 where v >= 4,
-        /// The next layout slot to deliver.
+        /// The place in the layout to look from for the next to deliver.
         next_slot: u32,
         /// What the cargo cost, and its upkeep: one amount for each resource.
         cargo_cost: Vec<f32> = (resource_amounts, |w, a| write_resource_amounts(w, a)),

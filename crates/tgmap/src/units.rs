@@ -413,6 +413,14 @@ pub struct Arrangement {
     pub places: Vec<usize>,
 }
 
+impl Arrangement {
+    /// Whether each place of the starting formation holds a member, in
+    /// order.
+    pub fn filled(&self) -> impl Iterator<Item = bool> + '_ {
+        (self.places.iter()).map(|&slot| self.slots.get(slot).is_some_and(|s| !s.is_empty()))
+    }
+}
+
 /// What a packed building unpacks into.
 #[derive(Debug, Clone)]
 pub struct Unpacks {

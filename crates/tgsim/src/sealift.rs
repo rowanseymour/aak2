@@ -546,7 +546,8 @@ impl World {
                 // no more to come.
                 let (aboard, released) = match regiment {
                     Some(r) if !all_out => {
-                        (Aboard::Organization(r), self.refill_aboard(r, &template))
+                        let released = self.refill_aboard(r, &template, transport.delivered);
+                        (Aboard::Organization(r), released)
                     }
                     Some(r) => (Aboard::Organization(r), self.organizations[r].units.len()),
                     None => (Aboard::Lost, transport.delivered as usize),

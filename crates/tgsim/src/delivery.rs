@@ -148,9 +148,10 @@ pub struct SavedRun {
     pub circling: bool,
     /// The template of what it brings, if it hasn't lost it.
     pub cargo: Option<Id>,
-    /// How many it has let go, and the thing id of the last.
+    /// How many it has let go.
     pub released: usize,
-    pub last: Option<u32>,
+    /// The thing id of the regiment it's dropping, or has.
+    pub regiment: Option<u32>,
     /// How many it brings in all.
     pub members: usize,
     /// Whether it has more to let go, rather than heading back out.
@@ -703,11 +704,16 @@ impl World {
                 None => flight.map_or(1.0, |f| f.speed) * top,
             }
             .max(CREEP);
-            let last = transport.last_delivered.filter(|_| transport.started);
-            let all_out = transport.started && transport.delivered >= transport.to_deliver;
-            let resumed = match all_out {
-                true => Some(self.all_let_go(last, transport.delivered as usize)),
-                false => self.resumed_load(last, &cargo, owner),
+            let delivered = transport.delivered;
+            let all_out = transport.started && delivered >= transport.to_deliver;
+            let resumed = match transport.started {
+                true => {
+                    let regiment = transport.last_delivered.filter(|&id| id != 0);
+                    Some(self.resumed_drop(regiment, &cargo, delivered, all_out))
+                }
+                false => self
+                    .resumed_cargo(&cargo, owner)
+                    .map(|c| (Load::Cargo(c), 0)),
             };
             let Some((load, released)) = resumed else {
                 log::warn!("plane {}: what it drops isn't here", plane.id);
@@ -727,7 +733,10 @@ impl World {
                 false => crate::normalised(plane.facing).unwrap_or(line),
             };
             let flying = level_flight(&airlift, level, top);
-            let leg = match path {
+            // One with no more to drop, its regiment gone, turns for home
+            // from its run in.
+            let turning = !dropping && !all_out;
+            let leg = match path.filter(|_| !turning) {
                 Some((path, _)) => path,
                 None if dropping => {
                     let asked = states.map(|s| s.fly.state.speed * top);
@@ -779,21 +788,16 @@ impl World {
     /// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
     pub fn saved_run(&self, d: usize) -> SavedRun {
         let delivery = &self.deliveries[d];
-        let (cargo, last) = match &delivery.load {
-            Load::Cargo(cargo) => (Some(cargo.template().clone()), None),
-            &Load::Organization(r) => {
-                let organization = &self.organizations[r];
-                let last = (delivery.released.checked_sub(1))
-                    .and_then(|i| organization.units.get(i))
-                    .map(|&u| self.units[u].id);
-                (Some(organization.template.clone()), last)
-            }
-            &Load::Building(b, _) => {
-                let building = &self.buildings[b];
-                (Some(building.template.clone()), Some(building.id))
-            }
-            Load::Lost => (None, None),
+        let cargo = match &delivery.load {
+            Load::Cargo(cargo) => Some(cargo.template().clone()),
+            &Load::Organization(r) => Some(self.organizations[r].template.clone()),
+            &Load::Building(b, _) => Some(self.buildings[b].template.clone()),
+            Load::Lost => None,
         };
+        // A single thing is no regiment to put more into.
+        let regiment = (delivery.organization())
+            .filter(|&r| !self.lone(r))
+            .map(|r| self.organizations[r].id);
         let members = self.carrying(&delivery.load);
         let carried = delivery.carried();
         SavedRun {
@@ -808,7 +812,7 @@ impl World {
             circling: delivery.leg.circles(),
             cargo,
             released: delivery.released,
-            last,
+            regiment,
         }
     }
 
@@ -822,68 +826,58 @@ impl World {
         }
     }
 
-    /// What a saved delivery's plane that had let go all `delivered` of
-    /// what it brought has to do with it, the last of them `last`, and
-    /// how many it's let go: none still to come, whichever have died.
-    fn all_let_go(&self, last: Option<u32>, delivered: usize) -> (Load, usize) {
-        let named = |id: u32| last == Some(id);
-        if let Some(unit) = self.units.iter().find(|u| named(u.id)) {
-            let r = unit.organization;
+    /// What a saved delivery's plane that has begun dropping has to do with
+    /// what it brought, and how many it's let go: the `regiment` its
+    /// transport names, any still aboard, unless it's `all_out`, made again
+    /// from `cargo`, its template. With that gone, or a single thing let
+    /// go, there's no more to come ([saved-games#save-plane-transport]).
+    ///
+    /// [saved-games#save-plane-transport]: ../../../docs/spec/saved-games.toml
+    fn resumed_drop(
+        &mut self,
+        regiment: Option<u32>,
+        cargo: &Id,
+        delivered: u32,
+        all_out: bool,
+    ) -> (Load, usize) {
+        let regiment = regiment.and_then(|id| self.organizations.iter().position(|o| o.id == id));
+        let Some(r) = regiment else {
+            return (Load::Lost, delivered as usize);
+        };
+        // Whichever have died, none is let go again.
+        if all_out {
             return (Load::Organization(r), self.organizations[r].units.len());
         }
-        match self.buildings.iter().position(|b| named(b.id)) {
-            Some(b) => (Load::Building(b, None), 1),
-            None => (Load::Lost, delivered),
-        }
-    }
-
-    /// What a saved delivery's plane still carries, and how many of its
-    /// members it has let go: all of `cargo` if it's yet to start, or,
-    /// given the id of the `last` it let go, the organization it's
-    /// dropping, its members still aboard made again.
-    fn resumed_load(&mut self, last: Option<u32>, cargo: &Id, owner: u32) -> Option<(Load, usize)> {
-        let organization = self.rules.raisable.get(cargo).cloned();
-        let Some(last) = last else {
-            let load = match organization {
-                Some(mut organization) => {
-                    organization.owner = owner;
-                    Cargo::Organization(Box::new(organization))
-                }
-                None => {
-                    let made = self.rules.drops.get(cargo);
-                    let mut building = made
-                        .or_else(|| self.rules.made_buildings.get(cargo))?
-                        .clone();
-                    building.id = self.take_ids(1);
-                    Cargo::Building(Box::new(building))
-                }
-            };
-            return Some((Load::Cargo(load), 0));
-        };
-        let Some(u) = self.units.iter().position(|u| u.id == last) else {
-            // A building let go is all it brought.
-            let b = self.buildings.iter().position(|b| b.id == last)?;
-            return Some((Load::Building(b, None), 1));
-        };
-        let r = self.units[u].organization;
-        let released = self.refill_aboard(r, cargo);
+        let released = self.refill_aboard(r, cargo, delivered);
         // With its aircraft, so out of supply, as one let go in play is.
         self.organizations[r].in_supply = false;
-        Some((Load::Organization(r), released))
+        (Load::Organization(r), released)
+    }
+
+    /// What a saved delivery's plane yet to begin dropping carries, of
+    /// template `cargo` for `owner`; none for what can't be made.
+    fn resumed_cargo(&mut self, cargo: &Id, owner: u32) -> Option<Cargo> {
+        if let Some(mut organization) = self.rules.raisable.get(cargo).cloned() {
+            organization.owner = owner;
+            return Some(Cargo::Organization(Box::new(organization)));
+        }
+        let made = self.rules.drops.get(cargo);
+        let made = made.or_else(|| self.rules.made_buildings.get(cargo));
+        let mut building = made?.clone();
+        building.id = self.take_ids(1);
+        Some(Cargo::Building(Box::new(building)))
     }
 
     /// Makes again the members of the organization at `r`, of template
     /// `cargo`, that a transport saved partway through letting them go
-    /// still has aboard, and marks it arriving; how many it has let go.
+    /// still has aboard, and marks it arriving; how many it has let go,
+    /// `delivered` as the transport counts them, the dead and those who
+    /// found nowhere to land included.
     /// Those still aboard are its places yet to fill, after those let go:
     /// waiting in it as a save of this project's keeps them, else made
     /// again from its template.
-    pub(crate) fn refill_aboard(&mut self, r: usize, cargo: &Id) -> usize {
-        let units = &self.organizations[r].units;
-        let released = (units.iter())
-            .take_while(|&&u| !self.units[u].awaited)
-            .count();
-        let had = units.len();
+    pub(crate) fn refill_aboard(&mut self, r: usize, cargo: &Id, delivered: u32) -> usize {
+        let had = self.organizations[r].units.len();
         let organization = self.rules.raisable.get(cargo);
         let aboard = organization.map(|o| o.members.clone()).unwrap_or_default();
         for mut member in aboard.into_iter().skip(had) {
@@ -894,7 +888,7 @@ impl World {
             self.units.push(unit);
         }
         self.organizations[r].arriving = true;
-        released
+        (delivered as usize).min(self.organizations[r].units.len())
     }
 
     /// Whether the organization at `r` is an aircraft a delivery flies,
@@ -1171,7 +1165,7 @@ impl World {
             }
             self.deliveries[d].load = Load::Organization(r);
             // Only a regiment takes the name, not a single thing.
-            let name = std::mem::take(&mut self.deliveries[d].name);
+            let name = self.deliveries[d].name.clone();
             if !name.is_empty() && !self.lone(r) {
                 let id = self.organizations[r].id;
                 self.triggers.names.push((name, id));
@@ -1231,8 +1225,6 @@ impl World {
         // Its zone waits for its own beat.
         self.buildings[b].supply.judged = true;
         self.buildings[b].descent = Some(Descent::new(from, at, lands));
-        // A single thing doesn't take the name it was brought under.
-        self.deliveries[d].name.clear();
         let delivery = &mut self.deliveries[d];
         delivery.load = Load::Building(b, footprint);
         log::debug!(
@@ -1984,7 +1976,7 @@ mod tests {
                 to_deliver: run.members as u32,
                 delivered: run.released as u32,
                 old: None,
-                last_delivered: Some(run.last.unwrap_or(0)),
+                last_delivered: Some(run.regiment.unwrap_or(0)),
                 next_slot: run.released as u32,
                 cargo_cost: saved_cost(w, run.cargo_cost.as_ref()),
                 cargo_upkeep: Vec::new(),
@@ -2062,6 +2054,46 @@ mod tests {
             assert!(w.units[u].awaited, "{dead}");
             assert!(distance(w.deliveries[0].position, entry) < 0.5);
         }
+    }
+
+    #[test]
+    fn a_delivery_saved_mid_drop_drops_none_again_when_one_out_has_died() {
+        // `saved-state#delivery-progress`
+        let mut w = airfield_with_plane();
+        let company = Id::from("company");
+        assert!(w.fly_in_named(1, &company, [5.0, 5.0], [60.0, 60.0], ""));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 2);
+        let saved = saved_plane(&w, 0);
+        // A lost man's place loads waiting to be filled.
+        let r = w.deliveries[0].organization().unwrap();
+        let dead = w.organizations[r].units[0];
+        w.units[dead].awaited = true;
+        w.deliveries.clear();
+        w.resume_deliveries(&[saved]);
+        assert_eq!(w.deliveries[0].released, 2);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+        assert!(w.units[dead].awaited);
+        assert!(!w.units[w.organizations[r].units[2]].awaited);
+    }
+
+    #[test]
+    fn a_delivery_saved_mid_drop_goes_home_with_its_regiment_gone() {
+        // `saved-games#save-plane-transport`
+        let mut w = airfield_with_plane();
+        let (company, entry) = (Id::from("company"), [5.0, 5.0]);
+        assert!(w.fly_in_named(1, &company, entry, [60.0, 60.0], ""));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 1);
+        let mut saved = saved_plane(&w, 0);
+        let r = w.deliveries[0].organization().unwrap();
+        let transport = saved.transport.as_mut().unwrap();
+        assert_eq!(transport.last_delivered, Some(w.organizations[r].id));
+        transport.last_delivered = Some(9999);
+        w.deliveries.clear();
+        w.resume_deliveries(&[saved]);
+        assert!(w.deliveries[0].homeward);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+        assert_eq!(w.deliveries[0].released, 1);
+        assert!(distance(w.deliveries[0].position, entry) < 0.5);
     }
 
     #[test]
