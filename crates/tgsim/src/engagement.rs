@@ -37,7 +37,8 @@ const SHORT_PLANS: u8 = 3;
 impl World {
     /// Ends the engagements whose enemies are gone, then engages organizations
     /// with what `fired_on` says fired on them, by organization, where it's in
-    /// their operational range, [`World::aggressive`] ones with enemies
+    /// their operational range and they [answer it](World::answers_fire),
+    /// [`World::aggressive`] ones with enemies
     /// that come within their control range and enemies their moving
     /// units run into, any with the enemy its attack order names coming
     /// within its control range, and those on [`Order::Pursue`] with their enemy once
@@ -117,6 +118,18 @@ impl World {
         (self.conduct(self.carrying_out(r)).aggressive).unwrap_or(formation.aggressive)
     }
 
+    /// Whether the organization at `r` takes on what hits it: if it's
+    /// [`World::aggressive`], or stands and isn't unpacking
+    /// ([combat#engagement-triggers]).
+    ///
+    /// [combat#engagement-triggers]: ../../../docs/spec/combat.toml
+    fn answers_fire(&self, r: usize) -> bool {
+        // A move it's yet to plan has it on its way already.
+        let walking = self.organizations[r].task.pending.is_some() || self.regiment_moving(r);
+        let unpacking = self.unpacking(r) || self.carrying_out(r) == "mind_unpacking";
+        self.aggressive(r) || !(walking || unpacking)
+    }
+
     /// Has the organization at `r` give up or keep chasing what it pursues,
     /// go back to moving once it's done fighting and standing, and end its
     /// engagements with what's gone out of its reach.
@@ -165,8 +178,8 @@ impl World {
         }
     }
 
-    /// Each organization and what it meets: what fired on it within its
-    /// operational range, what its moving units run into, and what's
+    /// Each organization and what it meets: what fired on it, if it answers
+    /// fire, what its moving units run into, and what's
     /// within an aggressive one's control. Its units note what they ran
     /// into. A lone unit meets nothing: it has no engagement, and fights
     /// as [`decide_lone`](World::decide_lone) has it.
@@ -175,7 +188,7 @@ impl World {
         // [`join_fights`](World::join_fights) has it: the shooter itself
         // may stand further off.
         let mut meetings: Vec<(usize, Piece)> = (fired_on.iter())
-            .filter(|&&(r, _)| !self.lone(r))
+            .filter(|&&(r, _)| !self.lone(r) && self.answers_fire(r))
             .map(|&(r, from)| (r, self.piece(from)))
             .collect();
         let mut run_into = Vec::new();
@@ -993,6 +1006,7 @@ mod tests {
     #[test]
     fn moving_organizations_stop_to_fight_what_fires_on_them_then_carry_on() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         // Engaged by the enemy within its control range, which comes on to
         // fire.
@@ -1091,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn a_column_moved_out_of_a_fight_is_drawn_back_only_by_hits() {
+    fn a_column_moved_out_of_a_fight_is_drawn_back_by_hits_only_once_it_stops() {
         let mut w = left_fight();
         w.organizations[0].formations[0].aggressive = false;
         move_to(&mut w, 1, 0, [20.0, 10.0]);
@@ -1100,10 +1114,46 @@ mod tests {
         run(&mut w, 0.5);
         assert!(w.organizations[0].engaged.is_empty());
         // Armed, the enemy fires on it as it goes.
-        w.units[1].fighter_mut().weapons = vec![rifle(12.0, 1.0)];
+        w.units[1].fighter_mut().weapons = vec![rifle(30.0, 1.0)];
         engage(&mut w, 1, vec![Piece::Organization(0)]);
-        run_until(&mut w, 3.0, |w| !w.organizations[0].engaged.is_empty());
+        let health = w.units[0].health;
+        run_until(&mut w, 3.0, |w| w.units[0].health < health);
+        assert!(w.units[0].health < health && w.regiment_moving(0));
+        assert!(w.organizations[0].engaged.is_empty());
+        run_until(&mut w, 10.0, |w| !w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        assert!(near(w.organizations[0].position, [20.0, 10.0]));
+    }
+
+    #[test]
+    fn only_a_passive_regiment_walking_or_unpacking_ignores_hits() {
+        let enemy = Piece::Organization(1);
+        let hit = [(0, Target::Unit(1))];
+        let answers = |w: &mut crate::World| w.meetings(&hit).contains(&(0, enemy));
+        let mut w = skirmish();
+        // Out of its control zone, so only the hit can bring it in.
+        shift(&mut w, 1, [10.0, 38.0]);
+        w.tick();
+        assert!(!w.aggressive(0) && answers(&mut w));
+        // Building or repairing on the spot, it still does.
+        w.organizations[0].task.mending = Some(Piece::Organization(0));
+        assert!(!w.aggressive(0) && answers(&mut w));
+        w.organizations[0].task.mending = None;
+        // From the order on, planned or not.
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
+        assert!(!answers(&mut w));
+        w.plan_pending();
+        run(&mut w, 0.5);
+        assert!(w.regiment_moving(0) && !answers(&mut w));
+        w.organizations[0].formations[0].aggressive = true;
+        assert!(answers(&mut w));
+        w.organizations[0].formations[0].aggressive = false;
+        run_until(&mut w, 20.0, |w| !w.underway(0) && !w.regiment_moving(0));
+        assert!(answers(&mut w));
+        w.organizations[0].task.unpack_again = Some(1);
+        assert!(!answers(&mut w));
+        w.organizations[0].formations[0].aggressive = true;
+        assert!(answers(&mut w));
     }
 
     #[test]
@@ -2322,6 +2372,7 @@ mod tests {
     #[test]
     fn running_organizations_break_off_and_ignore_enemies() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         // Too slow to keep after it.
         for u in w.organizations[1].units.clone() {
             w.units[u].speed_max = 0.5;
@@ -2351,6 +2402,7 @@ mod tests {
     #[test]
     fn a_run_dragged_out_turns_to_its_facing_once_there() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert!(!w.organizations[0].engaged.is_empty());
@@ -2429,6 +2481,7 @@ mod tests {
     #[test]
     fn fighting_on_the_way_keeps_the_destination() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
@@ -2462,11 +2515,12 @@ mod tests {
     #[test]
     fn stopped_organizations_stay_put_after_fighting() {
         let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        let held = w.organizations[0].position;
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
+        let held = w.destination(0);
         // It drops the fight, though engaging afresh may start another.
         assert!(w.organizations[0].engaged.is_empty());
         w.destroy(1);
