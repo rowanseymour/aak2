@@ -111,7 +111,7 @@ impl GameData {
                 continue;
             }
             let kind = match rule.kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
-                Some("enum") => RuleKind::Choice(choices(&rule.enum_value)),
+                Some("enum" | "enumeration") => RuleKind::Choice(choices(&rule.enum_value)),
                 Some("enum_specified") => RuleKind::Choice(choices(&self.rule_values(&id))),
                 Some("fixed" | "int") if rule.use_slider == Some(true) => {
                     // A bound not given is the default, and a slider with
@@ -242,7 +242,7 @@ impl GameData {
                     false => n.to_string(),
                 },
             ),
-            "enum" | "enum_specified" => {
+            "enum" | "enumeration" | "enum_specified" => {
                 let value_id = Some(Id::from(value));
                 let choices = self.choices_of(rule);
                 let chosen = (choices.iter()).find(|c| c.ids == value_id);
