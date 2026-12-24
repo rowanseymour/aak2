@@ -107,7 +107,7 @@ pub struct FormationChoices;
 pub struct ObjectDisplay;
 
 /// The line saying what an organization or building counts for in its side's
-/// economy, with what it says now: see [`economy`](crate::object_display::economy).
+/// economy, with what it says now: see [`economy_line`](crate::object_display::economy_line).
 #[derive(Component, Default)]
 pub struct EconomyLine(Vec<(Id, String)>);
 
