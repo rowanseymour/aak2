@@ -1,12 +1,13 @@
 //! How one planning think shares its units out among its goals, and
 //! which goals it carries out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tgdata::AirJob;
 
+use super::fighting::Told;
 use super::picture::{Picture, combat_value};
-use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work};
+use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
 use super::{air, fighting, giving, liking, route};
 use crate::{Command, Order, Piece, Shelled};
 
@@ -36,6 +37,29 @@ pub(super) struct Chosen {
     pub works: HashMap<Key, Work>,
     /// The region each explore goal carried out chose.
     pub explored: HashMap<Key, usize>,
+    /// The units sent to recover, in turn.
+    pub recover: Vec<Recovery>,
+    /// What each organization has had on its goal once these orders are
+    /// given.
+    pub told: HashMap<usize, Told>,
+}
+
+/// An organization sent to recover, whose place is yet to be chosen.
+pub(super) struct Recovery {
+    pub organization: usize,
+    /// The middle of the region of the goal that sends it while it stays on
+    /// it, or `None` on its recover goal.
+    pub from: Option<[f32; 2]>,
+    /// How many of the think's other orders go before its own.
+    pub after: usize,
+}
+
+/// The units a goal sends to recover before it gives its orders.
+#[derive(Default)]
+struct SentBack {
+    units: Vec<usize>,
+    /// Whether that's the whole goal called back, which gives no orders.
+    whole: bool,
 }
 
 /// Shares the units out among `goals`, highest first, and carries out
@@ -69,6 +93,8 @@ struct Board<'a> {
     members: Vec<Vec<Member>>,
     /// The goal holding each unit.
     holder: HashMap<Member, usize>,
+    /// The units on the goal they served before the think all through it.
+    kept: HashSet<Member>,
     /// Each goal's stored worth: with the units it held at the start of
     /// the think, then with those it ends up with once it's settled.
     stored: Vec<f32>,
@@ -166,6 +192,7 @@ impl<'a> Board<'a> {
             rank: goals.iter().map(|g| g.priority).collect(),
             members: vec![Vec::new(); n],
             holder: HashMap::new(),
+            kept: HashSet::new(),
             stored: vec![0.0; n],
             steps,
             linked,
@@ -198,6 +225,7 @@ impl<'a> Board<'a> {
                 board.take(g, m);
             }
         }
+        board.kept = board.holder.keys().copied().collect();
         for g in 0..n {
             board.stored[g] = board.worth(g, &board.members[g]);
         }
@@ -208,7 +236,7 @@ impl<'a> Board<'a> {
     fn serves(&self, g: usize, r: Member) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
-            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
+            Work::Recover { organization } | Work::Replace { organization, .. } => {
                 Member::Organization(*organization) == r
             }
             Work::Force { .. }
@@ -250,7 +278,8 @@ impl<'a> Board<'a> {
         let ego = self.planner.ego();
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
-            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
+            Work::Recover { .. } => self.best_single(g, set, |_| 0.0),
+            Work::Replace { organization, .. } => {
                 match set.contains(&Member::Organization(*organization)) {
                     true => goal.priority,
                     false => 0.0,
@@ -405,8 +434,17 @@ impl<'a> Board<'a> {
         Some(i)
     }
 
-    /// Whether unit `r` is held to goal `h`: it's an attack, and the unit
-    /// is near enough to have locked on to it.
+    /// Whether no other goal can take unit `r` from goal `h`: it has locked
+    /// on to it, or it's its recover goal
+    /// ([computer-players#recover-worth]).
+    ///
+    /// [computer-players#recover-worth]: ../../../../docs/spec/computer-players.toml
+    fn held_to(&self, h: usize, r: Member) -> bool {
+        matches!(self.goals[h].work, Work::Recover { .. }) || self.locked(h, r)
+    }
+
+    /// Whether goal `h` is an attack unit `r` is near enough to have locked
+    /// on to.
     fn locked(&self, h: usize, r: Member) -> bool {
         let Work::Force { attack: true, .. } = self.goals[h].work else {
             return false;
@@ -449,7 +487,7 @@ impl<'a> Board<'a> {
     fn wants_more(&self, g: usize) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
-            Work::Unit { .. }
+            Work::Recover { .. }
             | Work::Sent { .. }
             | Work::Replace { .. }
             | Work::Explore { .. }
@@ -466,6 +504,7 @@ impl<'a> Board<'a> {
     /// Moves unit `r` to goal `g`, from the goal holding it, which is met
     /// again if it was settled.
     fn take(&mut self, g: usize, r: Member) {
+        self.kept.remove(&r);
         let Some(h) = self.holder.insert(r, g) else {
             self.members[g].push(r);
             return;
@@ -501,6 +540,7 @@ impl<'a> Board<'a> {
     fn release(&mut self, g: usize) {
         for r in std::mem::take(&mut self.members[g]) {
             self.holder.remove(&r);
+            self.kept.remove(&r);
         }
     }
 
@@ -508,14 +548,17 @@ impl<'a> Board<'a> {
     /// ranked below it from the lowest up, then those of goals ranked above
     /// it from the nearest up while it gains more than they lose.
     fn fill(&mut self, g: usize) {
-        if let Work::Unit { organization, .. } = self.goals[g].work {
-            // It takes its one unit from wherever it is, when it's worth
-            // more here than there.
+        // It takes its one unit only when it's worth something with it,
+        // then by its priority ([computer-players#unit-specific-goals]).
+        //
+        // [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
+        if let Work::Recover { organization } = self.goals[g].work {
             let r = Member::Organization(organization);
-            let take = match self.holder.get(&r) {
-                None => true,
-                Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
-            };
+            let take = self.worth(g, &[r]) > 0.0
+                && match self.holder.get(&r) {
+                    None => true,
+                    Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
+                };
             if take {
                 self.take(g, r);
             }
@@ -549,7 +592,7 @@ impl<'a> Board<'a> {
                 return;
             }
             let theirs: Vec<Member> = (self.members[h].iter().copied())
-                .filter(|&r| self.serves(g, r) && !self.locked(h, r))
+                .filter(|&r| self.serves(g, r) && !self.held_to(h, r))
                 .collect();
             self.take_any(g, theirs);
         }
@@ -560,7 +603,7 @@ impl<'a> Board<'a> {
                 if !self.wants_more(g) {
                     return;
                 }
-                if !self.serves(g, r) || self.locked(h, r) {
+                if !self.serves(g, r) || self.held_to(h, r) {
                     continue;
                 }
                 let loss = match linked {
@@ -655,10 +698,145 @@ impl<'a> Board<'a> {
         }
     }
 
+    /// What organization `r` has had on the goal that holds it, nothing if
+    /// it was put on it this think.
+    fn had(&self, r: usize) -> Option<&Told> {
+        let kept = self.kept.contains(&Member::Organization(r));
+        self.planner.fighting.had(r).filter(|_| kept)
+    }
+
+    /// The priority of organization `r`'s recover goal as goal `g` goes by
+    /// it ([computer-players#recover-priority-compared]).
+    ///
+    /// [computer-players#recover-priority-compared]: ../../../../docs/spec/computer-players.toml
+    fn recover_priority(&self, g: usize, r: usize) -> f32 {
+        let key = Key::Recover(r);
+        if !self.goals[g].key.unmarks() {
+            return (self.goals.iter())
+                .find(|goal| goal.key == key)
+                .map_or(0.0, |goal| goal.priority);
+        }
+        let marked = matches!(self.had(r), Some(Told::Recover(_)));
+        let priority = fighting::recover_priority(self.planner, self.picture, r, marked);
+        if priority <= 0.0 {
+            return 0.0;
+        }
+        match weighted(self.planner.ego(), key.kind(), priority) {
+            p if p > 0.0 => p + self.planner.random(&key),
+            _ => 0.0,
+        }
+    }
+
+    /// The units goal `g`, whose place is `region`, sends to recover before
+    /// it gives its orders ([computer-players#recover-before-defence],
+    /// [computer-players#recover-whole-goal]).
+    ///
+    /// [computer-players#recover-before-defence]: ../../../../docs/spec/computer-players.toml
+    /// [computer-players#recover-whole-goal]: ../../../../docs/spec/computer-players.toml
+    fn sent_back(&mut self, g: usize, region: Option<usize>) -> SentBack {
+        let (picture, world) = (self.picture, self.picture.world);
+        let key = self.goals[g].key.clone();
+        let sends = matches!(
+            key,
+            Key::Defend(_) | Key::DefendThing(_) | Key::Explore(_) | Key::Repair(_)
+        );
+        if !sends && !key.unmarks() {
+            return SentBack::default();
+        }
+        // The builder of a site already placed.
+        let placed = match &self.goals[g].work {
+            Work::Sent {
+                organization,
+                order,
+                ..
+            } if matches!(key, Key::Construct(_))
+                && !matches!(order, Some(Command::Build { .. })) =>
+            {
+                Some(*organization)
+            }
+            _ => None,
+        };
+        let on: Vec<(Member, usize)> = organizations(&self.members[g]).collect();
+        let mut held = false;
+        let mut units = Vec::new();
+        for &(m, r) in &on {
+            if placed == Some(r) || self.locked(g, m) {
+                held = true;
+                continue;
+            }
+            let priority = self.recover_priority(g, r);
+            if priority <= 0.0 || !fighting::can_recover(self.planner, world, picture.player, r) {
+                continue;
+            }
+            let sent = match self.had(r) {
+                None | Some(Told::Recover(_)) => true,
+                // Its order there again straight after would undo it.
+                Some(Told::Orders) if matches!(key, Key::Defend(_)) => false,
+                Some(_) => {
+                    priority
+                        > match key {
+                            Key::Explore(_) | Key::Repair(_) => self.worth(g, &self.members[g]),
+                            _ => self.loss(g, m),
+                        }
+                }
+            };
+            if sent {
+                units.push(r);
+            }
+        }
+        if units.is_empty() || held || !key.unmarks() {
+            return SentBack {
+                units,
+                whole: false,
+            };
+        }
+        let able = |r: usize| fighting::recovers(world, r);
+        let left: f32 = (on.iter())
+            .filter(|&&(_, r)| able(r) && !units.contains(&r))
+            .map(|&(_, r)| combat_value(world, Piece::Organization(r)))
+            .sum();
+        let enemy = region.map_or(0.0, |at| picture.enemy[at] + picture.enemy_static[at]);
+        let advantage = (self.planner.ego().goal_engine.offensive_cv).cv_advantage_target;
+        let whole = left < enemy * advantage;
+        if whole {
+            units = on.iter().map(|&(_, r)| r).filter(|&r| able(r)).collect();
+        }
+        SentBack { units, whole }
+    }
+
+    /// What each organization on goal `g` has had on it, once it has sent
+    /// `back` those units and given the rest its orders.
+    fn told(&self, g: usize, back: &SentBack) -> Vec<(usize, Told)> {
+        let world = self.picture.world;
+        let key = &self.goals[g].key;
+        let told = |r: usize| {
+            let had = self.had(r).cloned();
+            let sent = back.units.contains(&r) || matches!(key, Key::Recover(_));
+            match (had, key) {
+                (None, _) if sent => Some(fighting::recovering(world, r)),
+                (had, _) if sent || back.whole => had,
+                (None, Key::Defend(_)) => Some(Told::Orders),
+                (_, key) if key.unmarks() => Some(Told::Orders),
+                (had, _) => had,
+            }
+        };
+        organizations(&self.members[g])
+            .filter_map(|(_, r)| Some((r, told(r)?)))
+            .collect()
+    }
+
     /// The orders that carry out goal `g`, an explore goal's at `explore`,
     /// those the match would take, and what it sends an air attack on, if
-    /// it does.
-    fn orders_for(&self, g: usize, explore: Option<usize>) -> (Vec<Command>, Option<Piece>) {
+    /// it does. Those it sends `back` to recover are given theirs apart.
+    fn orders_for(
+        &self,
+        g: usize,
+        explore: Option<usize>,
+        back: &SentBack,
+    ) -> (Vec<Command>, Option<Piece>) {
+        if back.whole {
+            return (Vec::new(), None);
+        }
         let (picture, goal) = (self.picture, &self.goals[g]);
         let world = picture.world;
         let mut given: Vec<Command> = Vec::new();
@@ -667,9 +845,14 @@ impl<'a> Board<'a> {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
             // Sent apart, once what's left for it is known.
-            Work::Gift { .. } => {}
-            Work::Unit { order, .. } | Work::Sent { order, .. } => {
-                given.extend(order.iter().cloned());
+            Work::Gift { .. } | Work::Recover { .. } => {}
+            Work::Sent {
+                organization,
+                order,
+                ..
+            } => {
+                let order = (order.iter()).filter(|_| !back.units.contains(organization));
+                given.extend(order.cloned());
             }
             Work::Replace {
                 organization,
@@ -682,6 +865,13 @@ impl<'a> Board<'a> {
             }
             Work::Force { .. } | Work::Bombard { .. } | Work::Repair { .. } => {
                 for (_, r) in organizations(&self.members[g]) {
+                    // A region's defence orders neither one marked as
+                    // retreating nor one reacting gave a target.
+                    let otherwise = matches!(goal.key, Key::Defend(_))
+                        && matches!(self.had(r), Some(Told::Recover(_) | Told::Target));
+                    if otherwise || back.units.contains(&r) {
+                        continue;
+                    }
                     given.extend(unit_orders(
                         self.planner,
                         world,
@@ -709,6 +899,9 @@ impl<'a> Board<'a> {
                     }
                 }
                 for (_, r) in organizations(&self.members[g]) {
+                    if back.units.contains(&r) {
+                        continue;
+                    }
                     let to = Some(*to);
                     given.extend(unit_orders(
                         self.planner,
@@ -757,7 +950,7 @@ impl<'a> Board<'a> {
     }
 
     /// The orders of the goals carried out, highest-ranked first.
-    fn carry_out(self) -> Chosen {
+    fn carry_out(mut self) -> Chosen {
         let picture = self.picture;
         let mut order: Vec<usize> = (0..self.goals.len())
             .filter(|&g| self.rank[g] > 0.0)
@@ -770,6 +963,8 @@ impl<'a> Board<'a> {
         let mut gifts = Vec::new();
         let mut explored = HashMap::new();
         let mut works = HashMap::new();
+        let mut recover = Vec::new();
+        let mut told = HashMap::new();
         // What the goals carried out so far were paid, which a gift
         // can't give away.
         let mut paid = 0.0;
@@ -811,16 +1006,38 @@ impl<'a> Board<'a> {
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
             }
-            let (given, sent_at) = self.orders_for(g, explore);
+            let place = match &goal.work {
+                &Work::Force { region, .. } | &Work::Sent { region, .. } => Some(region),
+                &Work::Repair { at, .. } => picture.region(at),
+                _ => explore,
+            };
+            let back = self.sent_back(g, place);
+            let from = place.map(|region| picture.centre(region));
+            let goal = &self.goals[g];
+            recover.extend(back.units.iter().map(|&organization| Recovery {
+                organization,
+                from,
+                after: orders.len(),
+            }));
+            if let Work::Recover { organization } = goal.work {
+                recover.push(Recovery {
+                    organization,
+                    from: None,
+                    after: orders.len(),
+                });
+            }
+            told.extend(self.told(g, &back));
+            let (given, sent_at) = self.orders_for(g, explore, &back);
             log::debug!(
-                "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders",
+                "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders, recovering {:?}",
                 picture.player,
                 goal.key.kind(),
                 goal.key,
                 self.rank[g],
                 goal.cost,
                 self.members[g],
-                given.len()
+                given.len(),
+                back.units
             );
             carried.push(goal.key.clone());
             works.insert(goal.key.clone(), goal.work.clone());
@@ -836,6 +1053,8 @@ impl<'a> Board<'a> {
             gifts,
             works,
             explored,
+            recover,
+            told,
         }
     }
 }
@@ -858,10 +1077,7 @@ fn queue_at(goal: &Goal) -> Option<usize> {
 
 /// The orders goal `key`, set to `work`, gives the organization at `r`
 /// among its units, an explore goal's sending it to `explore` or else
-/// stopping it. A region's defend goal gives one marked as retreating
-/// none ([computer-players#retreat-mark]).
-///
-/// [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
+/// stopping it.
 pub(super) fn unit_orders(
     planner: &Planner,
     world: &crate::World,
@@ -873,19 +1089,12 @@ pub(super) fn unit_orders(
     let organization = &world.organizations[r];
     let served = planner.served(Member::Organization(r)) == Some(key);
     let order = match work {
-        Work::Unit {
-            organization: o,
-            order,
-        }
-        | Work::Sent {
+        Work::Sent {
             organization: o,
             order,
             ..
         } if *o == r => order.clone(),
         Work::Force { to, approach, .. } => {
-            if matches!(key, Key::Defend(_)) && planner.fighting.retreating(r) {
-                return Vec::new();
-            }
             let headed = match *approach {
                 Approach::Onto(piece) => {
                     organization.order == Order::Pursue(piece)
@@ -1156,6 +1365,9 @@ fn goal_fits(
             Work::Repair { piece, at } => (all.iter())
                 .map(|&m| repair_fit(planner, picture, goal, *piece, *at, m))
                 .collect(),
+            Work::Recover { organization } => (all.iter())
+                .map(|&m| recover_fit(planner, picture, goal, *organization, m))
+                .collect(),
             Work::Sent {
                 organization,
                 region,
@@ -1188,6 +1400,25 @@ fn sent_fit(
     Fit {
         serves: true,
         seconds: liking::travel_time(world, sent, distance),
+        preference: liking::preference(planner.ego(), world, goal.key.kind(), sent),
+        combat: 0.0,
+        explorer: 0.0,
+    }
+}
+
+/// How unit `m` fits recover `goal`, which takes the organization at `sent`
+/// alone.
+fn recover_fit(planner: &Planner, picture: &Picture, goal: &Goal, sent: usize, m: Member) -> Fit {
+    if m != Member::Organization(sent) {
+        return Fit::default();
+    }
+    let world = picture.world;
+    let distance = (planner.fighting.recovering_at(sent))
+        .and_then(|at| picture.region(at))
+        .and_then(|region| liking::distance_to(picture, sent, region, true));
+    Fit {
+        serves: true,
+        seconds: distance.and_then(|d| liking::travel_time(world, sent, d)),
         preference: liking::preference(planner.ego(), world, goal.key.kind(), sent),
         combat: 0.0,
         explorer: 0.0,

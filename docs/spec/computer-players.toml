@@ -471,7 +471,7 @@ tags = ["code"]
 text = '''
 Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
-2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there;
+2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there, but never a unit on its recover goal while that has a priority above 0 ([recover-worth](#recover-worth));
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
 '''
 
@@ -1322,14 +1322,57 @@ text = '''A building is taken by fighting it down: attack targets include enemy 
 id = "recover-before-defence"
 tags = ["code"]
 text = '''
-When a goal of one of these kinds gives its orders at a planning think, it first looks for units of its own to send to recover: defend, attack, construct, unpack, explore and repair. The unit must be able to recover (as for [retreat](#retreat)) and its recover goal's priority must be above 0 ([recover-priority](#recover-priority)). It then gets recover orders ([recover-orders](#recover-orders)) and stays on the goal, if either:
-- it's marked as retreating, or has had no orders since it was put on the goal. Only orders from a region's defend goal or from an attack, construct or unpack goal, and targets from reacting, count here: on a thing's defend goal, an explore goal or a repair goal a unit that reacting has given no target always passes. The unit is marked as retreating from then on ([retreat-mark](#retreat-mark));
-- its recover goal's priority is above its loss to the goal ([goal-worth](#goal-worth)), or for an explore or repair goal above the goal's worth. This doesn't mark it. A region's defend goal that has already ordered the unit to the region gives it that order again straight after the recover order, so there it comes to nothing.
+When a goal of one of these kinds gives its orders at a planning think (and at some reacting thinks, [recover-while-reacting](#recover-while-reacting)), it first looks for units of its own to send to recover: defend, attack, construct, unpack, explore and repair. The unit must be able to recover (as for [retreat](#retreat)) and its recover goal's priority must be above 0 ([recover-priority](#recover-priority)). It then gets recover orders ([recover-orders](#recover-orders)) and stays on the goal, if either:
+- it's marked as retreating, or has had no orders since it was put on the goal. What counts as orders is in [recover-orders-counted](#recover-orders-counted). The unit is marked as retreating from then on ([retreat-mark](#retreat-mark));
+- its recover goal's priority is above its loss to the goal ([goal-worth](#goal-worth)), or for an explore or repair goal above the goal's worth. This doesn't mark it.
 
-The recover priority is used as it is, with no preferences or travel factor. A unit locked onto an attack ([attack-commit-distance](#attack-commit-distance)), or a builder on a construct goal whose site has already been placed, is never sent.
-
-When an attack, construct or unpack goal sends a unit to recover, none of its units is locked on or such a builder, and the combat value of the units left is below the enemy's influence in the goal's region × `[OffensiveCV]` `cv_advantage_target`, it sends all of them to recover and gives no other orders.
+A unit locked onto an attack ([attack-commit-distance](#attack-commit-distance)), or a builder on a construct goal whose site has already been placed, is never sent.
 '''
+
+[[topic.rule]]
+id = "recover-orders-counted"
+tags = ["code"]
+text = '''
+Orders a unit has had since it was put on its goal, for [recover-before-defence](#recover-before-defence):
+- the orders of a region's defend goal, or of an attack, construct or unpack goal. A thing's defend goal, an explore goal and a repair goal give orders that don't count, so on those a unit reacting has given no target always passes the first test;
+- a target given by reacting;
+- on a region's defend goal, or as an escort on a construct or unpack goal, being one of the free units left over once reacting has shared out the targets ([reaction-targets](#reaction-targets)), whether or not it then needs to move. From then on it's a unit ordered to the region.
+
+A region's defend goal orders every unit that's ordered to the region there again at each planning think, straight after any recover order, so sending such a unit to recover on its priority comes to nothing. One whose latest orders are a target from reacting gets no such order, and its recover order stands. Not being marked, it can be given a target at the next reacting think like any other, or be left over and so ordered to the region from then on. A unit whose target is gone by the end of a reacting think also goes back to being ordered to the region.
+'''
+
+[[topic.rule]]
+id = "recover-whole-goal"
+tags = ["code"]
+text = '''
+When an attack, construct or unpack goal sends any unit to recover under [recover-before-defence](#recover-before-defence), it calls the rest back too if they're too weak: the combat value of its units not being sent is below the enemy's influence in the goal's region × `[OffensiveCV]` `cv_advantage_target`. It doesn't if any of its units is locked onto the attack or is a builder whose site has already been placed.
+- Every unit of the goal that has a recover goal ([who-recovers](#who-recovers)) gets recover orders, whatever its recover priority and whether or not it's able to recover. One with nowhere to go is ordered to stop, or to rout if something is fighting it ([recover-orders](#recover-orders)).
+- A unit with no recover goal, such as a ship, gets no orders at all and goes on with what it was doing. Its combat value isn't counted among the units left.
+- Only those that have had no orders since they were put on the goal ([recover-orders-counted](#recover-orders-counted)) become marked as retreating, and those already marked stay so.
+- All of them stay on the goal, and it gives no other orders at that think.
+'''
+
+[[topic.rule]]
+id = "recover-while-reacting"
+tags = ["code"]
+text = '''Once a new member has ended the mark of a unit on an attack, construct or unpack goal ([retreat-mark](#retreat-mark)), that goal also looks for units to send to recover at every reacting think while it's being carried out, for as long as the goal exists, before its targets are shared out. It goes by the same rules as when planning, calling the whole goal back included ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)). If it calls them all back, it shares out no targets at that think. Otherwise a unit it has just sent on its priority, not being marked, can still be given a target at that same think. Attack, construct and unpack goals where this hasn't happened, and every other kind of goal, look only when planning.'''
+
+[[topic.rule]]
+id = "recover-priority-compared"
+tags = ["code"]
+text = '''
+The recover priority that [recover-before-defence](#recover-before-defence) tests and compares has been through steps 2 and 3 of [goal-weighing](#goal-weighing): the mood's multiplier, bonus and minimum, then the random amount. No preferences or travel factor apply. Which moment it's from depends on the goal giving the orders:
+- for a defend, explore or repair goal it's the one from the start of the think, with the inertia on top if the unit was on its recover goal then;
+- an attack, construct or unpack goal has it worked out again when it gives its orders, with the same random amount. There's no inertia, and a unit that has come off its recover goal is no longer marked, so its priority is 0 unless its health is below `max_hp` or its morale below `max_morale` ([recover-priority](#recover-priority)).
+'''
+
+[[topic.rule.example]]
+given = { health = 0.6, morale = 1, was_on = "its recover goal, marked", taken_by = "an attack goal" }
+then = "Not sent to recover: worked out again, its priority is 0."
+
+[[topic.rule.example]]
+given = { health = 0.6, morale = 1, was_on = "its recover goal, marked", taken_by = "a region's defend goal" }
+then = "Sent to recover: the priority from the start of the think is above 0."
 
 [[topic]]
 title = "Reacting"
@@ -1374,7 +1417,7 @@ A unit is marked as retreating when it goes over to its recover goal (from a los
 The mark ends when:
 - it leaves its goal or is put on one, whichever they are and whatever moved it, planning or reacting. So it never carries a mark from one goal to the next;
 - an attack, construct or unpack goal gives it its orders, which it does at the first planning think that doesn't send it to recover;
-- a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack, construct or unpack goal, that's all. On any other goal, such as a defend or explore goal, the goal gives it its orders there and then: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)).
+- a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack, construct or unpack goal it gets no orders for it, but the goal looks for hurt units more often from then on ([recover-while-reacting](#recover-while-reacting)). On any other goal, such as a defend or explore goal, the goal gives it its orders there and then: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)).
 
 Healing alone doesn't end it. On a thing's defend goal, an explore goal or a repair goal a healed unit gets the goal's orders at planning thinks all the same, still marked.
 '''
@@ -1449,16 +1492,16 @@ text = '''Each unit that has a recover goal ([who-recovers](#who-recovers)) give
 [[topic.rule]]
 id = "recover-worth"
 tags = ["code", "data"]
-text = '''A recover goal's V in the [weighing](#goal-weighing) is 0, whatever its priority. S, M and the travel factor apply as for any goal, so it's worth something only with `[ActorPreference]` values under `RECOVER`, which neither game's data has. So planning never puts a unit on its recover goal, and lets go one that reacting put there ([retreat](#retreat)) when it comes to settle that goal. The priority still counts: it sets when the goal is settled, keeps goals settled before it from taking the unit off it, and decides whether whatever goal the unit serves next sends it to recover ([recover-before-defence](#recover-before-defence)). That's how planning sends hurt units back.'''
+text = '''A recover goal's V in the [weighing](#goal-weighing) is 0, whatever its priority. S, M and the travel factor apply as for any goal, so it's worth something only with `[ActorPreference]` values under `RECOVER`, which neither game's data has. So planning never puts a unit on its recover goal, and lets go one that reacting put there ([retreat](#retreat)): when it comes to settle that goal or, if the goal's priority is 0, before any goal is settled. The unit is then free for goals settled later. The priority still counts: it sets when the goal is settled, keeps any goal from taking the unit off it until then, however the two rank, and decides whether whatever goal the unit serves next sends it to recover ([recover-before-defence](#recover-before-defence)). That's how planning sends hurt units back.'''
 
 [[topic.rule]]
 id = "recover-place"
 tags = ["code", "data"]
 text = '''
 Where it goes:
-- a unit that nothing is fighting and that stands in its side's supply stays where it is;
+- a unit with no place chosen yet, that nothing is fighting and that stands in its side's supply, stays where it is, unless it's a goal other than its recover goal that's sending it ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)): then it chooses a place all the same;
 - a place it has chosen is kept while nothing is fighting the unit and the place is still in supply; otherwise it chooses again, so a unit under attack chooses afresh each time its orders are given;
-- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. When it's leaving a fighting goal, the distance is measured from that goal's region centre rather than from the unit;
+- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. The distance is measured from the unit, except when a goal it stays on sends it to recover (any of the six kinds in [recover-before-defence](#recover-before-defence)): then it's from the centre of that goal's region ([goal-places](#goal-places); an explore goal's is the region just picked). Orders that reacting gives, on going over to its recover goal or given again later, measure from the unit, whatever goal it's on;
 - the best point wins if it scores above 0, which rules out any point in an enemy's zone.
 '''
 
@@ -1551,7 +1594,7 @@ The highest score above 0 wins, the first in the map's order of regions on a tie
 [[topic.rule]]
 id = "explore-no-region"
 tags = ["code"]
-text = '''A goal with no explorer is worth 0 and isn't carried out ([explore-worth](#explore-worth)). One with an explorer is, but when it comes to give its orders and no region scores above 0, it gives none: its explorer is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. A unit sent back to its explore goal between planning thinks, which happens only when it's made up to strength still marked as retreating ([retreat-mark](#retreat-mark)), is sent to the region the goal picked at the last planning think; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops. A region found this way becomes the goal's region until the next planning think.'''
+text = '''A goal with no explorer is worth 0 and isn't carried out ([explore-worth](#explore-worth)). One with an explorer is, but when it comes to give its orders and no region scores above 0, it gives none: its explorer is let go, free from the next think, and the goal counts as not carried out, so it gets no inertia next think. The region of a think before isn't kept for this. The region is picked before the explorer is looked at for recovery ([recover-before-defence](#recover-before-defence)): with none, a hurt explorer is let go like any other and gets no recover orders; with one, it's sent to recover and stays on the goal. A unit sent back to its explore goal between planning thinks, which happens only when it's made up to strength still marked as retreating ([retreat-mark](#retreat-mark)), is sent to the region the goal picked at the last planning think; should the goal have none just then, a region is picked for it as above, failing that its own region, and failing that it stops. A region found this way becomes the goal's region until the next planning think.'''
 
 [[topic.rule]]
 id = "explore-time-since-scouted"

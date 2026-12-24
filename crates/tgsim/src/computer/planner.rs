@@ -84,6 +84,17 @@ impl Key {
         !matches!(self, Key::Destroy(_) | Key::Give(_))
     }
 
+    /// Whether the goal's orders end the mark of a unit retreating
+    /// ([computer-players#retreat-mark]).
+    ///
+    /// [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
+    pub(super) fn unmarks(&self) -> bool {
+        matches!(
+            self,
+            Key::Attack(_) | Key::AttackThing(_) | Key::Construct(_) | Key::Unpack(_)
+        )
+    }
+
     /// Whether a change of mood replaces the goal with a new one, made
     /// from the new mood's numbers ([computer-players#mood-change]).
     ///
@@ -134,11 +145,11 @@ pub(super) enum Work {
     Order(Command),
     /// Orders for no unit of its own, such as to use operations.
     Orders(Vec<Command>),
-    /// One particular organization, given this order, or held where it is.
-    Unit {
-        organization: usize,
-        order: Option<Command>,
-    },
+    /// One particular organization, given its recover orders. Its priority
+    /// is no part of its worth ([computer-players#recover-worth]).
+    ///
+    /// [computer-players#recover-worth]: ../../../../docs/spec/computer-players.toml
+    Recover { organization: usize },
     /// The builder or truck `organization` sent to `region` with this order,
     /// or left at the work it's already on, which adds `bonus` to the goal's
     /// worth.
@@ -222,6 +233,18 @@ impl Wanted {
         } else {
             1.0 + (self.over - 1.0) * (c - self.target) / (self.enough - self.target)
         }
+    }
+}
+
+/// `priority` as `ego` weights goals of `kind`: 0 if that's below their
+/// minimum.
+pub(super) fn weighted(ego: &Ego, kind: &str, priority: f32) -> f32 {
+    let Some(w) = ego.goal_engine.weights(kind) else {
+        return priority;
+    };
+    match priority * w.multiplier + w.bonus {
+        p if p < w.minimum => 0.0,
+        p => p,
     }
 }
 
@@ -381,6 +404,11 @@ impl Planner {
 
     /// Has `m` serve `key`, as though it had last think.
     pub(super) fn serve(&mut self, m: Member, key: Key) {
+        if self.served(m) != Some(&key)
+            && let Member::Organization(r) = m
+        {
+            self.fighting.forget(r);
+        }
         self.serving.insert(m, key);
     }
 
@@ -494,7 +522,11 @@ impl Planner {
     /// Replaces the goals a change of mood remakes: they start with no
     /// units, no region explored last and no inertia.
     fn new_mood(&mut self) {
-        self.serving.retain(|_, k| !k.remade_by_mood());
+        for (m, _) in self.serving.extract_if(|_, k| k.remade_by_mood()) {
+            if let Member::Organization(r) = m {
+                self.fighting.forget(r);
+            }
+        }
         self.carried.retain(|k, _| !k.remade_by_mood());
         self.fighting.new_mood();
     }
@@ -517,7 +549,7 @@ impl Planner {
         let since = self.since.unwrap_or(world.time);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
-        self.fighting.keep_retreating(&picture.organizations);
+        self.fighting.keep_told(&picture.organizations);
         self.fighting.remember_strength(&picture);
         log::debug!(
             "{player}: plans in {:?}, with {:.0} and {:.0} a minute",
@@ -548,13 +580,9 @@ impl Planner {
         let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
         goals.retain(|g| g.priority > 0.0);
         for goal in goals.iter_mut() {
-            let weights = engine.weights(goal.key.kind());
             let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
-            if let Some(w) = weights {
-                goal.priority = goal.priority * w.multiplier + w.bonus;
-                if goal.priority < w.minimum {
-                    goal.priority = 0.0;
-                }
+            goal.priority = weighted(&ego, goal.key.kind(), goal.priority);
+            if let Some(w) = engine.weights(goal.key.kind()) {
                 if w.fuzziness >= 0.0 {
                     fuzziness = w.fuzziness;
                 }
@@ -581,7 +609,11 @@ impl Planner {
 
     /// Shares units out among the goals and carries out those that come
     /// out best: the orders they give.
-    fn choose(&mut self, picture: &Picture, goals: Vec<Goal>) -> (Vec<Command>, Vec<Command>) {
+    pub(super) fn choose(
+        &mut self,
+        picture: &Picture,
+        goals: Vec<Goal>,
+    ) -> (Vec<Command>, Vec<Command>) {
         let chosen = choosing::choose(self, picture, goals);
         self.carried = (chosen.carried.into_iter())
             .filter_map(|k| Some((k.clone(), *self.pending.get(&k)?)))
@@ -590,18 +622,26 @@ impl Planner {
         self.serving = chosen.serving;
         self.works = chosen.works;
         self.fighting.explored(chosen.explored);
-        // Each carried out on its recover goal has been given its recover
-        // orders ([computer-players#retreat-mark]).
-        //
-        // [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
-        for key in self.works.keys() {
-            if let &Key::Recover(r) = key {
-                self.fighting.mark(picture.world, r);
+        self.fighting.told(chosen.told);
+        // Where each unit recovers is chosen as its orders come up, those of
+        // the goals above having gone first.
+        let mut orders = Vec::new();
+        let mut recover = chosen.recover.into_iter().peekable();
+        // How many orders go out up to each of those chosen.
+        let mut up_to = vec![0];
+        for (i, order) in chosen.orders.into_iter().enumerate() {
+            while let Some(recovery) = recover.next_if(|r| r.after <= i) {
+                orders.extend(self.recovery_order(picture, &recovery));
             }
+            orders.push(order);
+            up_to.push(orders.len());
+        }
+        for recovery in recover {
+            orders.extend(self.recovery_order(picture, &recovery));
         }
         // What's cut from the orders given wasn't sent.
         let given = self.profile.max_ge_commands;
-        let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
+        let struck = (chosen.struck.into_iter()).filter(|&(_, n)| up_to[n] <= given);
         let ego = self.held_ego();
         (self.air).sent(&ego, picture.world.time, struck.map(|(p, _)| p));
         for region in chosen.blocked {
@@ -609,7 +649,25 @@ impl Planner {
             log::debug!("{}: way blocked at region {region}", picture.player);
             self.flares.place(flare, picture.world.time);
         }
-        (chosen.orders, chosen.gifts)
+        (orders, chosen.gifts)
+    }
+
+    /// The order carrying out `recovery`, if it takes one the match would
+    /// accept.
+    fn recovery_order(
+        &mut self,
+        picture: &Picture,
+        recovery: &choosing::Recovery,
+    ) -> Option<Command> {
+        let (world, player) = (picture.world, picture.player);
+        let r = recovery.organization;
+        fighting::recover_order(self, world, player, r, false, recovery.from)
+            .filter(|c| world.check(player, c).is_ok())
+    }
+
+    /// The random amount goal `key` has in the think under way.
+    pub(super) fn random(&self, key: &Key) -> f32 {
+        self.pending.get(key).copied().unwrap_or(0.0)
     }
 
     /// Its own flare to attack `region`, which blocks a way to an attack:
