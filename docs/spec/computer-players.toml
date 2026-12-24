@@ -1322,7 +1322,7 @@ text = '''A building is taken by fighting it down: attack targets include enemy 
 id = "recover-before-defence"
 tags = ["code"]
 text = '''
-When a goal of one of these kinds gives its orders at a planning think, it first looks for units of its own to send to recover: defend, attack, construct, unpack, explore and repair. The unit must be able to recover (as for [retreat](#retreat)) and its recover goal's priority must be above 0 ([recover-priority](#recover-priority)). It then gets recover orders ([recover-orders](#recover-orders)) and stays on the goal, if either:
+When a goal of one of these kinds gives its orders at a planning think (and at some reacting thinks, [recover-while-reacting](#recover-while-reacting)), it first looks for units of its own to send to recover: defend, attack, construct, unpack, explore and repair. The unit must be able to recover (as for [retreat](#retreat)) and its recover goal's priority must be above 0 ([recover-priority](#recover-priority)). It then gets recover orders ([recover-orders](#recover-orders)) and stays on the goal, if either:
 - it's marked as retreating, or has had no orders since it was put on the goal. What counts as orders is in [recover-orders-counted](#recover-orders-counted). The unit is marked as retreating from then on ([retreat-mark](#retreat-mark));
 - its recover goal's priority is above its loss to the goal ([goal-worth](#goal-worth)), or for an explore or repair goal above the goal's worth. This doesn't mark it.
 
@@ -1336,7 +1336,7 @@ text = '''
 Orders a unit has had since it was put on its goal, for [recover-before-defence](#recover-before-defence):
 - the orders of a region's defend goal, or of an attack, construct or unpack goal. A thing's defend goal, an explore goal and a repair goal give orders that don't count, so on those a unit reacting has given no target always passes the first test;
 - a target given by reacting;
-- on a region's defend goal, being one of the free units left over once reacting has shared out the targets ([reaction-targets](#reaction-targets)), whether or not it then needs to move. From then on it's a unit ordered to the region.
+- on a region's defend goal, or as an escort on a construct or unpack goal, being one of the free units left over once reacting has shared out the targets ([reaction-targets](#reaction-targets)), whether or not it then needs to move. From then on it's a unit ordered to the region.
 
 A region's defend goal orders every unit that's ordered to the region there again at each planning think, straight after any recover order, so sending such a unit to recover on its priority comes to nothing. One whose latest orders are a target from reacting gets no such order, and its recover order stands. Not being marked, it can be given a target at the next reacting think like any other, or be left over and so ordered to the region from then on. A unit whose target is gone by the end of a reacting think also goes back to being ordered to the region.
 '''
@@ -1351,6 +1351,11 @@ When an attack, construct or unpack goal sends any unit to recover under [recove
 - Only those that have had no orders since they were put on the goal ([recover-orders-counted](#recover-orders-counted)) become marked as retreating, and those already marked stay so.
 - All of them stay on the goal, and it gives no other orders at that think.
 '''
+
+[[topic.rule]]
+id = "recover-while-reacting"
+tags = ["code"]
+text = '''Once a new member has ended the mark of a unit on an attack, construct or unpack goal ([retreat-mark](#retreat-mark)), that goal also looks for units to send to recover at every reacting think while it's being carried out, for as long as the goal exists, before its targets are shared out. It goes by the same rules as when planning, calling the whole goal back included ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)). If it calls them all back, it shares out no targets at that think. Otherwise a unit it has just sent on its priority, not being marked, can still be given a target at that same think. Attack, construct and unpack goals where this hasn't happened, and every other kind of goal, look only when planning.'''
 
 [[topic.rule]]
 id = "recover-priority-compared"
@@ -1412,7 +1417,7 @@ A unit is marked as retreating when it goes over to its recover goal (from a los
 The mark ends when:
 - it leaves its goal or is put on one, whichever they are and whatever moved it, planning or reacting. So it never carries a mark from one goal to the next;
 - an attack, construct or unpack goal gives it its orders, which it does at the first planning think that doesn't send it to recover;
-- a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack, construct or unpack goal, that's all. On any other goal, such as a defend or explore goal, the goal gives it its orders there and then: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)).
+- a new member joins its regiment (a replacement, say) and every member then has full health (its average health is 1), while it's on a goal other than its recover goal. On an attack, construct or unpack goal it gets no orders for it, but the goal looks for hurt units more often from then on ([recover-while-reacting](#recover-while-reacting)). On any other goal, such as a defend or explore goal, the goal gives it its orders there and then: so this is how a unit is sent back to its explore goal between planning thinks ([explore-no-region](#explore-no-region)).
 
 Healing alone doesn't end it. On a thing's defend goal, an explore goal or a repair goal a healed unit gets the goal's orders at planning thinks all the same, still marked.
 '''
