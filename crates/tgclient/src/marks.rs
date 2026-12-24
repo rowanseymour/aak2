@@ -218,12 +218,16 @@ fn aimed_things(sim: &World, aimed: tgsim::Shelled) -> Vec<Flashed> {
     }
 }
 
-/// Whether `focus` is on `thing`, a unit counting as its organization.
+/// Whether `focus` is on `thing`, a unit counting as its organization and a
+/// city's building as its city.
 fn focuses(sim: &World, focus: Focus, thing: Flashed) -> bool {
     match thing {
         Flashed::Organization(r) => focus == Focus::Organization(r),
         Flashed::Unit(u) => focus == Focus::Organization(sim.units[u].organization),
-        Flashed::Building(b) => focus == Focus::Building(b),
+        Flashed::Building(b) => match focus {
+            Focus::Building(f) => f == b || sim.city_buildings(f).contains(&b),
+            _ => false,
+        },
     }
 }
 
@@ -386,7 +390,11 @@ pub(crate) fn show_focus(
     let mut boxed: Vec<usize> = Vec::new();
     match focus {
         Focus::Organization(r) => ringed.extend(&sim.0.organizations[r].units),
-        Focus::Building(b) => boxed.push(b),
+        // With the rest of its city, as far as the player knows of it.
+        Focus::Building(b) => boxed.extend(
+            (sim.0.city_buildings(b).into_iter())
+                .filter(|&o| o == b || fog.building(o) != crate::fog::Look::Hidden),
+        ),
         Focus::Nothing | Focus::Flare(_) => {}
     }
     for thing in flashed {
@@ -429,7 +437,7 @@ pub(crate) fn show_focus(
     let picked = selection.building().filter(|b| !boxed.contains(b));
     for b in boxed.iter().copied().chain(picked) {
         let thing = Marked::Building(b);
-        let focused = focus == Focus::Building(b);
+        let focused = focuses(&sim.0, focus, Flashed::Building(b));
         let focused = boxed.contains(&b) && flashes.marked(Flashed::Building(b), focused, now);
         let building = &sim.0.buildings[b];
         let view = viewed.building(b).and_then(|e| buildings.get(e).ok());
@@ -438,6 +446,7 @@ pub(crate) fn show_focus(
         };
         let [fx, fy, _] = object.0.head.facing;
         let [x, y] = building.position;
+        let owner = fog.owner(&sim.0, b).unwrap_or(building.owner);
         for vfx in marks.on(&building.template, selected(thing), focused) {
             wanted.push(Wanted {
                 thing,
@@ -446,7 +455,7 @@ pub(crate) fn show_focus(
                 facing: [fx, fy],
                 reach: reach(ground_size),
                 stands: world(x, y, view.placed.y),
-                tint: tint(&sim.0, local.0, building.owner),
+                tint: tint(&sim.0, local.0, owner),
             });
         }
     }
@@ -586,16 +595,17 @@ fn bar_drop(ground_size: Option<&GroundSize>) -> f32 {
     ground_size.map_or(0.0, |g| g.0.max_element() / 2.0)
 }
 
-/// Draws a health bar for each unit of the selected organizations and the
-/// one under the cursor, and for the selected building and the one under
-/// the cursor, whoever's they are: at the point [`bar_drop`] puts it, the
-/// width a bar has there but square to the screen and over everything.
-/// See [object display](../../../docs/spec/object-display.toml#health-bar-placement).
+/// Draws a health bar for each unit of the selected organizations, and for
+/// the selected building and the rest of its city
+/// ([when](../../../docs/spec/object-display.toml#health-bar-when)): at the
+/// point [`bar_drop`] puts it, the width a bar has there but square to the
+/// screen and over everything
+/// ([where](../../../docs/spec/object-display.toml#health-bar-placement)).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_health(
     mut commands: Commands,
-    (selection, focus): (Res<Selection>, Res<Focus>),
-    sim: Res<Sim>,
+    selection: Res<Selection>,
+    (sim, fog): (Res<Sim>, Res<crate::fog::Fog>),
     loaded: Res<Loaded>,
     (marks, drawn_bars): (Res<Marks>, Res<Bars>),
     fixed: Res<Time<Fixed>>,
@@ -616,13 +626,11 @@ pub(crate) fn show_health(
         // Where each bar's middle goes, the effect it is, the share it shows
         // and how many bars it's below that point.
         let mut shown = Vec::new();
-        let organization_shown =
-            |r: usize| selection.organizations().contains(&r) || *focus == Focus::Organization(r);
-        let building_shown =
-            |b: usize| selection.building() == Some(b) || *focus == Focus::Building(b);
+        let picked = selection.building();
+        let picked = picked.map_or_else(Vec::new, |b| sim.0.city_buildings(b));
         for (view, ground_size) in &units {
             let unit = &sim.0.units[view.unit];
-            if !organization_shown(unit.organization) || !unit.alive() {
+            if !selection.organizations().contains(&unit.organization) || !unit.alive() {
                 continue;
             }
             if unit.fighter.is_none() {
@@ -638,19 +646,28 @@ pub(crate) fn show_health(
             let b = view.building;
             let building = &sim.0.buildings[b];
             // A disabled one shows its empty bar.
-            if !building_shown(b) || building.gone() {
+            if !picked.contains(&b) || building.gone() {
                 continue;
             }
+            // One of a city's can be out of sight while the rest aren't, and
+            // then shows no more than the player knows.
+            let look = fog.building(b);
+            let (health, most) = match (look, fog.remembered_health(b)) {
+                (crate::fog::Look::Shown, _) => (building.health, building.max_health()),
+                (crate::fog::Look::Remembered, Some(known)) => known,
+                _ => continue,
+            };
             let [x, y] = building.position;
             let at = world(x, y, view.placed.y - bar_drop(ground_size));
             let bar = marks.health_bar(&building.template);
-            shown.push((at, bar, building.health / building.max_health(), 0.0));
+            shown.push((at, bar, health / most, 0.0));
             // A relay's supply stockpile, from the same point but drawn
             // just under its health.
             if let Some(supply) = sim
                 .0
                 .supply_of(b)
                 .filter(|s| s.relay && s.stockpile_max > 0.0)
+                .filter(|_| look == crate::fog::Look::Shown)
             {
                 let share = building.supply.stockpile / supply.stockpile_max;
                 shown.push((at, marks.stockpile.as_ref(), share, 1.0));
