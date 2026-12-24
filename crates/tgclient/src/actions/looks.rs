@@ -196,6 +196,11 @@ impl Looks {
 }
 
 impl Looks {
+    /// Whether the team command at `i` gives a building.
+    pub(crate) fn gives_building(&self, i: usize) -> bool {
+        (self.team.get(i)).is_some_and(|t| t.ids == CommandId::TeamGiveActor)
+    }
+
     /// The escort switch an airfield whose escort is `on` shows: the one
     /// that changes it.
     pub(crate) fn escort(&self, on: bool) -> &(Option<Place>, Look) {

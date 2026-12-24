@@ -321,6 +321,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         requires: game.requirements(),
         economies: game.economies(),
         sellable: game.sellable(),
+        tributable: game.tributable(),
         constructed: game.constructed(),
         untold: game.untold(),
         economy: game.economy_rules(),

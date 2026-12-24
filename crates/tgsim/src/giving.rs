@@ -1,7 +1,9 @@
-//! Sides giving money to their allies, and asking them for it: [team
-//! commands](../../../docs/spec/team-commands.toml#giving-and-asking-for-money).
+//! Sides giving money and buildings to their allies, and asking them for
+//! money: [team commands](../../../docs/spec/team-commands.toml).
 
+use crate::economy::Ledger;
 use crate::notices::Notice;
+use crate::targets::Thing;
 use crate::{Outcome, Refused, World};
 
 /// A side's request to an ally for money.
@@ -85,6 +87,81 @@ impl World {
         Ok(())
     }
 
+    /// Whether `player` may give the ally `to` the building at `b`
+    /// ([team-commands#give-building-tributable]): `NotTributable` for what
+    /// it could never give, `Unable` for what it can't give now, and
+    /// `OverLimit` where that would leave either side over a limit the
+    /// building provides for.
+    ///
+    /// [team-commands#give-building-tributable]: ../../../docs/spec/team-commands.toml
+    pub fn may_give_building(&self, player: u32, to: u32, b: usize) -> Result<(), Refused> {
+        if !self.is_ally(player, to) {
+            return Err(Refused::InvalidTarget);
+        }
+        let tributable =
+            |b: &crate::Building| b.owner == player && self.rules.tributable.contains(&b.template);
+        let building = (self.buildings.get(b))
+            .filter(|b| tributable(b) && b.fighter.targetable)
+            .ok_or(Refused::NotTributable)?;
+        let last = || {
+            let left = self.buildings.iter().filter(|b| tributable(b) && !b.gone());
+            left.count() <= 1
+        };
+        if building.besieged.is_some() || building.constructing || building.gone() || last() {
+            return Err(Refused::Unable);
+        }
+        self.within_limits_given(player, to, b)?;
+        // team-commands#building-given: nothing is given to a side that has lost.
+        match self.outcome(to) {
+            Outcome::Lost => Err(Refused::InvalidTarget),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether neither `player` nor `to` would be over a limit that the
+    /// building at `b` provides for, once it went from one to the other
+    /// with the regiments attached to it.
+    fn within_limits_given(&self, player: u32, to: u32, b: usize) -> Result<(), Refused> {
+        let mut given = self.city_ledger(b);
+        let hq = self.hq_of(b);
+        let stands_as = self.regiment_of(Thing::Building(b));
+        for (r, organization) in self.organizations.iter().enumerate() {
+            if stands_as == Some(r) || (hq.is_some() && organization.hq == hq) {
+                given += self.organization_ledger(r);
+            }
+        }
+        let economy = &self.rules.economy;
+        let provides: Vec<bool> = (economy.limits())
+            .map(|(_, by)| given.production.get(by.as_str()) > 0.0)
+            .collect();
+        if !provides.contains(&true) {
+            return Ok(());
+        }
+        let over = |ledger: Ledger| {
+            let limits = ledger.balance(economy).limits;
+            (limits.iter().zip(&provides)).any(|(l, &p)| p && l.used > l.provided)
+        };
+        let mine = self.ledger(player).without(&given);
+        let mut theirs = self.ledger(to);
+        theirs += given;
+        match over(mine) || over(theirs) {
+            true => Err(Refused::OverLimit),
+            false => Ok(()),
+        }
+    }
+
+    /// Gives `to` the building at `b`, and tells them both.
+    pub(crate) fn give_building(&mut self, player: u32, to: u32, b: usize) -> Result<(), Refused> {
+        self.may_give_building(player, to, b)?;
+        self.transfer(Thing::Building(b), to);
+        self.notices.push(Notice::GivenBuilding {
+            player,
+            to,
+            building: b,
+        });
+        Ok(())
+    }
+
     /// The number of the last request any side made, or 0 before the first.
     pub(crate) fn last_request(&self) -> u64 {
         self.requests.values().map(|r| r.number).max().unwrap_or(0)
@@ -101,7 +178,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::Command;
-    use crate::testing::{at_war, battle, rifle, soldier};
+    use crate::testing::*;
 
     /// Players 1, 2 its enemy, and 3 its ally, with room to stockpile.
     fn two_allies() -> World {
@@ -198,5 +275,118 @@ mod tests {
         // team-commands#allies-offered: whether an ally is still playing isn't checked.
         w.lose(3);
         assert_eq!(w.check(1, &ask(3, 10.0)), Ok(()));
+    }
+
+    fn give(building: usize) -> Command {
+        Command::GiveBuilding { to: 3, building }
+    }
+
+    /// Player 1 with two houses to give, player 2, its enemy, with
+    /// another, and player 3, its ally.
+    fn houses() -> World {
+        let houses = [(20, 1, 10.0), (21, 1, 20.0), (22, 2, 30.0)];
+        let mut w = siege(&houses.map(|(id, owner, x)| building(id, owner, [x, 30.0])));
+        w.rules.tributable.insert("house".into());
+        for b in &mut w.buildings {
+            b.fighter.targetable = true;
+        }
+        w
+    }
+
+    #[test]
+    fn a_building_given_becomes_the_allys_and_tells_them_both() {
+        let mut w = houses();
+        assert_eq!(w.apply(1, give(0)), Ok(()));
+        assert_eq!(w.buildings[0].owner, 3);
+        let given = Notice::GivenBuilding {
+            player: 1,
+            to: 3,
+            building: 0,
+        };
+        assert_eq!(w.notices(), [given]);
+        // The last it has to give it keeps.
+        assert_eq!(w.check(1, &give(1)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn only_its_own_tributable_buildings_are_given() {
+        let mut w = houses();
+        assert_eq!(w.check(1, &give(2)), Err(Refused::NotTributable));
+        assert_eq!(w.check(1, &give(9)), Err(Refused::NotTributable));
+        w.buildings[0].fighter.targetable = false;
+        assert_eq!(w.check(1, &give(0)), Err(Refused::NotTributable));
+        assert_eq!(w.check(1, &give(1)), Ok(()));
+        w.rules.tributable.clear();
+        assert_eq!(w.check(1, &give(1)), Err(Refused::NotTributable));
+    }
+
+    #[test]
+    fn a_building_under_siege_going_up_or_dead_cant_be_given_now() {
+        let changes: [fn(&mut crate::Building); 3] = [
+            |b| b.besieged = Some(0.0),
+            |b| b.constructing = true,
+            |b| b.state = crate::State::Destroyed(0.0),
+        ];
+        for change in changes {
+            let mut w = houses();
+            assert_eq!(w.check(1, &give(0)), Ok(()));
+            change(&mut w.buildings[0]);
+            assert_eq!(w.check(1, &give(0)), Err(Refused::Unable));
+        }
+    }
+
+    #[test]
+    fn buildings_go_only_to_an_ally_still_playing() {
+        let mut w = houses();
+        for to in [1, 2, 9] {
+            let give = Command::GiveBuilding { to, building: 0 };
+            assert_eq!(w.check(1, &give), Err(Refused::InvalidTarget));
+        }
+        w.lose(3);
+        assert_eq!(w.check(1, &give(0)), Err(Refused::InvalidTarget));
+        // What can't be given is still said to be why.
+        assert_eq!(w.check(1, &give(2)), Err(Refused::NotTributable));
+    }
+
+    #[test]
+    fn a_city_centre_given_takes_its_city_with_it() {
+        let mut city = city();
+        for b in &mut city {
+            b.owner = 1;
+        }
+        city[0].template = "centre".into();
+        city[0].fighter.targetable = true;
+        let mut w = siege(&city);
+        w.add_buildings(&[building_of("centre", 40, 1, [10.0, 30.0])]);
+        w.rules.tributable.insert("centre".into());
+        assert_eq!(w.apply(1, give(0)), Ok(()));
+        let owners: Vec<u32> = w.buildings.iter().map(|b| b.owner).collect();
+        assert_eq!(owners, [3, 3, 1]);
+    }
+
+    #[test]
+    fn a_building_providing_unit_limit_is_kept_while_either_would_be_over_it() {
+        let mut w = houses();
+        w.rules.economy = economy().rules.economy;
+        let provides = |n| tgdata::Economy {
+            production: amounts(&[("unit_limit_provided", n)]),
+            ..Default::default()
+        };
+        w.rules.economies.insert("house".into(), provides(1.0));
+        assert_eq!(w.check(1, &give(0)), Ok(()));
+        // One regiment needs one of its two houses, two both.
+        company(&mut w, 1);
+        assert_eq!(w.check(1, &give(0)), Ok(()));
+        company(&mut w, 1);
+        assert_eq!(w.check(1, &give(0)), Err(Refused::OverLimit));
+        // Nor to an ally still short of it once it has the house.
+        w.organizations.truncate(1);
+        company(&mut w, 3);
+        assert_eq!(w.check(1, &give(0)), Ok(()));
+        company(&mut w, 3);
+        assert_eq!(w.check(1, &give(0)), Err(Refused::OverLimit));
+        // One that provides none goes however far over they are.
+        w.rules.economies.insert("house".into(), provides(0.0));
+        assert_eq!(w.check(1, &give(0)), Ok(()));
     }
 }

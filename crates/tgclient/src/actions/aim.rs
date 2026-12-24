@@ -195,6 +195,7 @@ pub fn aim(
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
     (mut refused, mut failed): (MessageWriter<Refused>, MessageWriter<Failed>),
+    mut tributes: super::tribute::Tributes,
 ) {
     if !matches!(
         *page,
@@ -245,7 +246,19 @@ pub fn aim(
         },
         Page::Flaring(i, target) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
-            if let Some(command) = menus.team.get(i) {
+            if let (true, Target::Side(to)) = (menus.gives_building(i), target) {
+                // team-commands#building-targeting: a place does nothing.
+                if focus == crate::Focus::Nothing {
+                    return;
+                }
+                tributes.give(
+                    (giving.sim, giving.orders),
+                    (&mut *giving.refused, &mut *giving.failed),
+                    giving.log,
+                    (player, to),
+                    focus,
+                );
+            } else if let Some(command) = menus.team.get(i) {
                 flare(
                     giving.sim,
                     giving.orders,

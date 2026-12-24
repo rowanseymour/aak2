@@ -14,7 +14,7 @@ pub(crate) use draw::{
 };
 pub(crate) use log::{About, MessageLog, TUTORIAL, colour_markup, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
-pub(crate) use told::{By, Failed, Refused, refuse, tell, tell_computers, tell_leaving};
+pub(crate) use told::{By, Failed, Refused, not_given, refuse, tell, tell_computers, tell_leaving};
 
 use bevy::prelude::*;
 
@@ -300,6 +300,26 @@ mod tests {
         let amount = Fill::from("90".to_string());
         assert_eq!(event(told(1)), ("resources_given", amount.clone()));
         assert_eq!(event(told(2)), ("resources_received", amount));
+        assert!(told(3).is_none());
+    }
+
+    #[test]
+    fn a_building_given_is_told_to_the_giver_and_the_ally_alone_and_points_at_it() {
+        let mut sim = allied_sides();
+        sim.add_buildings(&[crate::orders::testing::house(9, 2)]);
+        let (look, leaders) = (look(&[]), Leaders::default());
+        let given = Notice::GivenBuilding {
+            player: 1,
+            to: 2,
+            building: 0,
+        };
+        let told = |local| told(&sim, Some(local), &leaders, &look, given.clone());
+        let event = |told| match told {
+            Some(Told::Event(event, _, place)) => (event, place.is_some()),
+            _ => panic!("a gift is an event"),
+        };
+        assert_eq!(event(told(1)), ("actor_given", true));
+        assert_eq!(event(told(2)), ("actor_received", true));
         assert!(told(3).is_none());
     }
 

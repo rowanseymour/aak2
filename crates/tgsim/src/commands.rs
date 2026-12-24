@@ -166,6 +166,7 @@ impl World {
             } => self.may_flare(player, command, to, aimed).map(drop),
             Command::CancelFlare { flare } => self.may_cancel_flare(player, flare),
             Command::GiveResources { to, amount } => self.may_give_resources(player, to, amount),
+            Command::GiveBuilding { to, building } => self.may_give_building(player, to, building),
             Command::RequestResources { to, amount } => {
                 self.may_request_resources(player, to, amount)
             }
@@ -399,6 +400,7 @@ impl World {
             }
             Command::CancelFlare { flare } => self.cancel_flare(player, flare)?,
             Command::GiveResources { to, amount } => self.give_resources(player, to, amount)?,
+            Command::GiveBuilding { to, building } => self.give_building(player, to, building)?,
             Command::RequestResources { to, amount } => {
                 self.request_resources(player, to, amount)?
             }

@@ -27,7 +27,7 @@ impl AddAssign for Ledger {
 }
 
 impl Ledger {
-    fn without(mut self, other: &Ledger) -> Ledger {
+    pub(crate) fn without(mut self, other: &Ledger) -> Ledger {
         self.production -= &other.production;
         self.upkeep -= &other.upkeep;
         self

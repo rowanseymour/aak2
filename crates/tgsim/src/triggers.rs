@@ -1425,7 +1425,7 @@ impl World {
     /// Hands `t` to side `k` as a capture would, though it isn't heard or
     /// told of as one: a unit with its regiment, and an unpacked HQ's
     /// building and regiment together, as they're one thing.
-    fn transfer(&mut self, t: Thing, k: u32) -> bool {
+    pub(crate) fn transfer(&mut self, t: Thing, k: u32) -> bool {
         if let Thing::Prop(p) = t {
             let template = &self.props[p].template;
             if !self.rules.props.get(template).is_some_and(|t| t.ownable) {

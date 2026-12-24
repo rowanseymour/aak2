@@ -307,7 +307,8 @@ impl Presser<'_, '_> {
                     return;
                 };
                 let ids = self.looks.team.get(i).map(|t| &t.ids);
-                if ids.is_some_and(|ids| tgsim::TEAM_FLARES.iter().any(|(c, _)| c == ids)) {
+                let flares = |ids| tgsim::TEAM_FLARES.iter().any(|(c, _)| c == ids);
+                if ids.is_some_and(flares) || self.looks.gives_building(i) {
                     *self.page = Page::Flaring(i, target);
                     return;
                 }
