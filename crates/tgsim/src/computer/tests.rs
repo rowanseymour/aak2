@@ -3195,7 +3195,7 @@ fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
 #[test]
 fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
     let w = builder();
-    let worth = |most: f32, held: bool, set: &[Member]| {
+    let worth = |most: f32, held: bool, bonus: f32, set: &[Member]| {
         let mut ego = mood();
         ego.goal_engine.construction.construct_max_multiplier = most;
         let mut p = planner(vec![ego]);
@@ -3207,9 +3207,10 @@ fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
             key,
             priority: 100.0,
             cost: 0.0,
-            work: super::planner::Work::Unit {
+            work: super::planner::Work::Construct {
                 organization: 0,
                 order: None,
+                bonus,
             },
         };
         let mut memory = Vec::new();
@@ -3217,11 +3218,86 @@ fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
         super::choosing::worth_with(&p, &picture, vec![goal], 0, set)
     };
     let engineer = [Member::Organization(0)];
-    assert_eq!(worth(3.0, false, &engineer), 100.0);
-    assert_eq!(worth(3.0, true, &engineer), 200.0);
-    assert_eq!(worth(3.0, true, &[]), 0.0);
-    assert_eq!(worth(0.5, true, &engineer), 75.0);
-    assert_eq!(worth(1.0, true, &engineer), 100.0);
+    assert_eq!(worth(3.0, false, 0.0, &engineer), 100.0);
+    assert_eq!(worth(3.0, true, 0.0, &engineer), 200.0);
+    assert_eq!(worth(3.0, true, 0.0, &[]), 0.0);
+    assert_eq!(worth(0.5, true, 0.0, &engineer), 75.0);
+    assert_eq!(worth(1.0, true, 0.0, &engineer), 100.0);
+    // The bonus for work under way isn't multiplied, and needs the builder.
+    assert_eq!(worth(3.0, true, 2000.0, &engineer), 2200.0);
+    assert_eq!(worth(3.0, true, 2000.0, &[]), 0.0);
+}
+
+/// The construct goal `p` makes of `w`: its priority, order and bonus.
+fn construct_goal(p: &mut Planner, w: &World) -> (f32, Option<Command>, f32) {
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    let goals = super::economy::goals(p, &picture);
+    (goals.into_iter())
+        .find_map(|g| match g.work {
+            super::planner::Work::Construct { order, bonus, .. } => {
+                Some((g.priority, order, bonus))
+            }
+            _ => None,
+        })
+        .expect("a construct goal")
+}
+
+// computer-players#construct-in-progress
+#[test]
+fn its_construct_goal_keeps_the_builder_at_work_on_its_site_for_the_bonus() {
+    let mut ego = likes_bunkers();
+    ego.goal_engine.construction.construct_in_progress_bonus = 2000.0;
+    // Repairs, which would work on the site too, are left out.
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("REPAIR")),
+        minimum: f32::MAX,
+        ..Default::default()
+    });
+    let mut p = planner(vec![ego]);
+    let mut w = abandoned_site(&mut p);
+    let piece = site_of(&w);
+    let repair = Command::Repair {
+        organization: 0,
+        piece,
+    };
+    // Nobody's working on it: no bonus, and its engineer is sent.
+    let (idle, order, bonus) = construct_goal(&mut p, &w);
+    assert_eq!((order, bonus), (Some(repair.clone()), 0.0));
+    // Once it is, the goal gains the bonus apart from its priority, and
+    // keeps the engineer without ordering it again.
+    w.apply(1, repair.clone()).unwrap();
+    let (busy, order, bonus) = construct_goal(&mut p, &w);
+    assert_eq!((busy, order, bonus), (idle, None, 2000.0));
+    let orders = p.thought(&w, 1);
+    assert!(!orders.contains(&repair) && !builds(&orders), "{orders:?}");
+    let served = p.served(Member::Organization(0));
+    assert!(matches!(served, Some(Key::Construct(_))), "{served:?}");
+}
+
+#[test]
+fn its_construct_goal_sends_no_second_builder_while_it_holds_one_at_work() {
+    let mut p = planner(vec![likes_bunkers()]);
+    let mut w = abandoned_site(&mut p);
+    // Player 2's company becomes a second engineer of player 1's.
+    let engineer = w.units[w.organizations[0].units[0]].fighter.clone();
+    let u = w.organizations[1].units[0];
+    w.units[u].fighter = engineer;
+    w.organizations[1].owner = 1;
+    let repair = |organization| Command::Repair {
+        organization,
+        piece: site_of(&w),
+    };
+    let (first, second) = (repair(0), repair(1));
+    w.apply(1, second.clone()).unwrap();
+    let key = Key::Construct(w.regions.at(w.middle(site_of(&w))).unwrap());
+    p.serve(Member::Organization(1), key);
+    let (_, order, bonus) = construct_goal(&mut p, &w);
+    assert_eq!((order, bonus), (None, 2000.0));
+    // With its builder there for a repair goal, it sends the free one.
+    p.serve(Member::Organization(1), Key::Repair(0));
+    let (_, order, bonus) = construct_goal(&mut p, &w);
+    assert_eq!((order, bonus), (Some(first), 0.0));
 }
 
 #[test]
@@ -3267,7 +3343,6 @@ fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again
 #[test]
 fn a_build_flare_raises_building_but_not_work_on_its_site() {
     let mut ego = likes_bunkers();
-    ego.goal_engine.construction.construct_in_progress_bonus = 0.0;
     ego.goal_engine.goal_priority.push(GoalPriority {
         goal_ids: Some(Id::from("CONSTRUCT")),
         minimum: 1000.0,
