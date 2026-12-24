@@ -403,9 +403,9 @@ impl World {
         self.run_away(r);
     }
 
-    /// Gives each organization engaging the one at `r`, which is routing or
-    /// running, the morale breaking it wins.
-    pub(crate) fn hearten_breakers(&mut self, r: usize) {
+    /// Gives each organization engaging the one at `r`, which is routing,
+    /// the morale breaking it wins: [morale#breaker-gain].
+    fn hearten_breakers(&mut self, r: usize) {
         let rules = &self.rules.morale_rules;
         let fleeing = self.organizations[r].morale_max;
         let [low, high] = rules.breaker_factor;
@@ -779,15 +779,11 @@ impl World {
         }
     }
 
-    /// What running costs the organization at `r`, if it's engaged, and
-    /// gives those fighting it, if it's fighting.
+    /// What running costs the organization at `r`, if it's engaged: only
+    /// being shot at while doing something else costs nothing.
     pub(crate) fn flee(&mut self, r: usize) {
-        if self.organizations[r].morale_max <= 0.0 || !self.fighting(r) {
-            return;
-        }
-        self.hearten_breakers(r);
-        // Only being shot at while doing something else costs nothing.
-        if !self.organizations[r].engaged.is_empty() {
+        let organization = &self.organizations[r];
+        if organization.morale_max > 0.0 && !organization.engaged.is_empty() {
             let penalty = self.rules.morale_rules.retreat_penalty;
             self.lose_morale(r, penalty, true);
         }
@@ -1227,6 +1223,21 @@ mod tests {
         engage(&mut w, 0, vec![Piece::Organization(1)]);
         w.apply(1, run_off).unwrap();
         assert_eq!(w.organizations[0].morale, 45.0);
+    }
+
+    #[test]
+    fn running_gives_those_engaging_it_no_morale() {
+        let mut w = standoff();
+        engaged(&mut w);
+        w.organizations[1].morale_max = 100.0;
+        let enemy = w.organizations[1].morale;
+        let run_off = Command::Run {
+            organization: 0,
+            to: [10.0, 0.0],
+            facing: None,
+        };
+        w.apply(1, run_off).unwrap();
+        assert_eq!(w.organizations[1].morale, enemy);
     }
 
     #[test]
