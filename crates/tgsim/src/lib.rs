@@ -359,6 +359,9 @@ pub struct World {
     pub(crate) dealt: Vec<Dealt>,
     /// How many of those came before those kept.
     pub(crate) dealt_before: u64,
+    /// The last request for money each side made of each ally, by the ally
+    /// asked and then the side asking: see [`World::requests_of`].
+    pub(crate) requests: BTreeMap<(u32, u32), giving::Request>,
     /// What each side sees of the map.
     pub fog: Fog,
     /// How long its ticks have taken, for finding what's slow.
@@ -2225,7 +2228,7 @@ digest!(World {
     // Taken by whatever shows them, whenever it does.
     notices,
     // Read by computer players, which only the host runs.
-    deaths, deaths_before,
+    deaths, deaths_before, requests,
     // Only shown, and follows from the health hashed already.
     dealt, dealt_before,
     // How long this copy took to play, which others needn't share.

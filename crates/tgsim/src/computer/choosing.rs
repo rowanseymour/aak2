@@ -23,7 +23,7 @@ pub(super) struct Chosen {
     pub orders: Vec<Command>,
     /// The goal each unit serves.
     pub serving: HashMap<Member, Key>,
-    /// The goals carried out.
+    /// The goals that count as carried out.
     pub carried: Vec<Key>,
     /// What it sent air attacks at, each with how many orders go out up
     /// to its own.
@@ -33,6 +33,8 @@ pub(super) struct Chosen {
     pub blocked: Vec<usize>,
     /// Gifts to allies, sent apart from the orders.
     pub gifts: Vec<Command>,
+    /// The requests for money, by the side asking, there was none left for.
+    pub unpaid: Vec<(u32, f32)>,
     /// What each goal carried out set its units to.
     pub works: HashMap<Key, Work>,
     /// The region each explore goal carried out chose.
@@ -961,6 +963,7 @@ impl<'a> Board<'a> {
         let mut carried = Vec::new();
         let mut struck = Vec::new();
         let mut gifts = Vec::new();
+        let mut unpaid = Vec::new();
         let mut explored = HashMap::new();
         let mut works = HashMap::new();
         let mut recover = Vec::new();
@@ -970,9 +973,22 @@ impl<'a> Board<'a> {
         let mut paid = 0.0;
         for g in order {
             let goal = &self.goals[g];
-            if let Work::Gift { to, amount } = goal.work {
+            let mut counts = true;
+            if let Work::Gift {
+                to,
+                amount,
+                requested,
+            } = goal.work
+            {
                 let left = picture.world.stockpile(picture.player) - paid;
-                gifts.extend(giving::gift(to, amount, left));
+                let gift = giving::gift(to, amount, left);
+                // team-commands#no-goal-inertia: only a request held over
+                // counts as carried out.
+                counts = requested && gift.is_none();
+                if counts {
+                    unpaid.push((to, amount));
+                }
+                gifts.extend(gift);
             }
             // An explore goal finding nowhere gives no orders, lets its
             // explorer go and doesn't count as carried out
@@ -1039,7 +1055,9 @@ impl<'a> Board<'a> {
                 given.len(),
                 back.units
             );
-            carried.push(goal.key.clone());
+            if counts {
+                carried.push(goal.key.clone());
+            }
             works.insert(goal.key.clone(), goal.work.clone());
             orders.extend(given);
             struck.extend(sent_at.map(|p| (p, orders.len())));
@@ -1051,6 +1069,7 @@ impl<'a> Board<'a> {
             struck,
             blocked: self.blocked,
             gifts,
+            unpaid,
             works,
             explored,
             recover,
