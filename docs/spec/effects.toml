@@ -176,7 +176,7 @@ text = '''`frequency = n` on an attack's command plays it on the 1st, (n+1)th, (
 [[topic.rule]]
 id = "delay"
 tags = ["code"]
-text = '''`delay` holds the effect back that many seconds after its event; stock data staggers several tracers or flashes on one shot this way.'''
+text = '''`delay` holds the effect back that many seconds after its event; stock data staggers several tracers or flashes on one shot this way. When the delay is up, not at the event, it's decided whether the effect is made at all (slider, fog, screen, [its thing since dead](#missing-source-or-target)), and a `location` or `TARGET_HIT_POSITION` is taken where it is by then. `SOURCE_GROUND`, `TARGET_GROUND` and a detached `TARGET_THING` with no `location` keep the place the thing had at the event, even if it has moved since.'''
 
 [[topic.rule]]
 id = "no-effect-cap"
@@ -204,7 +204,24 @@ text = '''An effect attached to a thing is on or off screen with its thing. One 
 [[topic.rule]]
 id = "fog-culling"
 tags = ["code"]
-text = '''With fog of war on, a temporary effect isn't created where the local player can't see; with fog off (`FogOfWar` 0 in `SVars.tgi`, or fog revealed by the cheat) it is. Permanent effects attached to a thing ignore fog.'''
+text = '''With fog of war on, a temporary effect isn't created where the local player can't see. One placed on its own that's already playing is dropped when its spot goes out of the player's sight, or, with `never_discard_temporary`, hidden until the spot is seen again; `force_real_time` ones play on. With fog off (`FogOfWar` 0 in `SVars.tgi`, or fog revealed by the cheat) none of this applies. Permanent effects attached to a thing are created and kept whether or not the player sees the thing, but show only as the thing does ([hidden-with-thing](#hidden-with-thing), [remembered-thing-effects](#remembered-thing-effects)).'''
+
+[[topic.rule]]
+id = "hidden-with-thing"
+tags = ["code", "data"]
+text = '''While a thing isn't drawn because the player neither sees nor remembers it, every effect attached to it is hidden too, permanent or temporary, models and ground pictures alike. So at night an enemy vehicle out of sight in the fog shows no headlights, no tail lights and no light pools on the ground (`headlight_projection`), even where a pool would fall on ground the player sees. The effects are hidden in the same frame as the thing and are back in the same frame it is, with no fade of their own; those that show only at night still do so only at night. What decides is whether the thing shows, not the fog at the effect's own spot: a vehicle in sight shows all its lights. Kohan II does the same.'''
+
+[[topic.rule]]
+id = "remembered-thing-effects"
+tags = ["code", "data"]
+text = '''
+A thing shown under explored fog without being seen, as a remembered picture or as indestructible scenery ([fog](fog.toml#remembered-things)), shows only some of its attached effects:
+- Temporary ones are hidden, as is any whose command gives a `duration`.
+- Permanent ones the game would stop by itself ([game-stopped-effects](#game-stopped-effects)) are hidden, as are those a property on the thing started.
+- The other permanent ones show, those from `WhenCreated` above all.
+
+So a remembered building stands dark at night: AA's buildings start their lit windows, doors and spotlights from `WhenConstructed`, and those are hidden, as are their waving flags and the worn ground under them, by day too. The exceptions start theirs from `WhenCreated`, and keep them: city names, the campaign's searchlight and island airfields, the ground under Monte Cassino and the pyramids. All of them change over in the frame the thing comes into sight or drops out of it. Kohan II does the same.
+'''
 
 [[topic.rule]]
 id = "nightonly"
@@ -230,7 +247,7 @@ text = '''
 [[topic.rule]]
 id = "location-point"
 tags = ["code"]
-text = '''A `location` names a point in the thing's current model. `Game/bones.tgi` turns some ids into node names (`position` is `Scene Root`, the same as no location). The name is looked for among the model's nodes, searching down from the top, each node before its children, and the first match wins. Only nodes count: a shape (mesh) or a property (material, texture) with that name is passed over, and so is a model with no such node. Names must match exactly, case included: `base` doesn't find a node called `Base`.'''
+text = '''A `location` names a point in the thing's current model. `Game/bones.tgi` turns some ids into node names (`position` is `Scene Root`, the same as no location). The name is looked for among the model's nodes, searching down from the top, each node before its children, and the first match wins. Only nodes count: a shape (mesh) or a property (material, texture) with that name is passed over, and so is a model with no such node. Names must match exactly, case included: `base` doesn't find a node called `Base`. The point is where the model as drawn has it at that moment, with its animation where it has got to and its turret turned as far as it has: a flash on a bunker's `gun_ae_01` is at the muzzle of the turned gun.'''
 
 [[topic.rule]]
 id = "base-node"
@@ -290,7 +307,7 @@ text = '''A detached effect with a `location` is placed and turned the same way 
 [[topic.rule]]
 id = "missing-source-or-target"
 tags = ["code"]
-text = '''A missing source or target (dead before the effect played) means no effect.'''
+text = '''An effect at `SELF` or `TARGET_THING` isn't made if that thing is gone (dead before the effect played). The other one's death doesn't stop it: a flash or [tracer](#tracer-ends) at `SELF` still plays when the target has died.'''
 
 [[topic.rule]]
 id = "missing-location"
@@ -354,7 +371,7 @@ Each VFX lasts one of four ways:
 - `permanent = true`: until stopped by a `FXC_StopVFX` with the same id, or until its thing goes. A stop reaches only attached effects that the same thing's commands created.
 - A `duration` (on the VFX, or on the command, which overrides it): that many seconds. Every animation in the model, its particle systems' included, has its speed multiplied by the model's length / the duration, meant to fit one play into the duration; how far that works is under the effect's clock below. No stock model effect has a duration.
 - Temporary with no duration: the model's length ([models](models.toml#model-length)), played once. A model that doesn't animate ends at once.
-- Temporary effects without a model (tracers, text): a length the game works out per kind; a tracer flies at `speed` up to `length`.
+- Temporary effects without a model: a length the game works out per kind ([tracers](#tracers)).
 '''
 
 [[topic.rule]]
@@ -399,6 +416,66 @@ Map objects, buildings and units read their models' animations by the same clock
 id = "chain"
 tags = ["guess"]
 text = '''A command in a `Chain` list runs when its parent's effect ends; `ChainImmediate` runs alongside it. Both get the parent's source and target.'''
+
+[[topic]]
+title = "Tracers"
+intro = '''A VFX made from `VFXTracer` (`mg_shot_tracer`, `rifle_shot_tracer`, `aircraft_shot_tracer` in `Effects/gun_shots.tgi`) has no model: it's a short bright line that flies from the gun to the target. It's created by an effect command like any other VFX. It's only for show: the shot has already had its effect, whatever the tracer does.'''
+
+[[topic.rule]]
+id = "tracer-ends"
+tags = ["code"]
+text = '''
+A tracer flies in a straight line between two points, both fixed when it's made (so after its `delay`) and never moved afterwards, whatever the gun or the target does. It starts at the command's own spot (`at`, `location`, `translation`). Unless it has `match_orientation`, it ends at:
+- the target's [`TARGET_HIT_POSITION`](#target-hit-position) at that moment, whatever the command's `at` says, if the event's target is alive;
+- if the target has gone since the shot, where the target's origin was when the shot was fired, so at its feet;
+- if the shot was at a spot on the ground, that spot.
+
+`spread` is then added. The way the gun or its point faces plays no part.
+'''
+
+[[topic.rule]]
+id = "tracer-spread"
+tags = ["code", "data"]
+text = '''`spread` moves the end point by a random amount, drawn once for each tracer: along each of the map's x, y and height separately, evenly between minus and plus that number of world units. No stock tracer sets it (`0,0,0`).'''
+
+[[topic.rule]]
+id = "tracer-match-orientation"
+tags = ["code", "data"]
+text = '''With `match_orientation = true` (stock: `aircraft_shot_tracer`) the tracer flies along its source's facing instead, up or down included, so a diving plane's go the way its nose points, whether or not that meets the target. The facing is the thing's own, not its gun point's. It ends at the distance from its start to where the target's origin (or the spot aimed at) was when the shot was fired, plus one second's flight (`speed` world units). `spread` is ignored. The ground doesn't stop it; it just hides the part below.'''
+
+[[topic.rule]]
+id = "tracer-flight"
+tags = ["code"]
+text = '''The line's head leaves the start as the tracer is made and moves at `speed` world units a second; its tail follows `length` units behind. Neither goes outside the two ends of the flight, so the line grows out of the muzzle to its full `length`, flies, then shrinks into the end point as the tail catches up, and is gone when the tail gets there: (distance + `length`) / `speed` seconds in all. A flight shorter than `length` never shows the full length. Nothing else ends it early but the screen and fog (below); a `duration` has no effect on it. It runs on game time, moving smoothly between ticks, and stands still while the game is paused.'''
+
+[[topic.rule.example]]
+given = { speed = 100, length = 2, distance = 20, seconds = 0.01 }
+then = { head = 1, tail = 0 }
+
+[[topic.rule.example]]
+given = { speed = 100, length = 2, distance = 20, seconds = 0.1 }
+then = { head = 10, tail = 8 }
+
+[[topic.rule.example]]
+given = { speed = 100, length = 2, distance = 20, seconds = 0.21 }
+then = { head = 20, tail = 19 }
+note = "gone at 0.22 s"
+
+[[topic.rule]]
+id = "tracer-look"
+tags = ["code"]
+text = '''It's drawn as a plain line one pixel thick, however near or far the camera, in exactly `color` from end to end: opaque, not blended or faded, and not lit, so it's the same by day and night. Things in front of it hide it, as they do any solid thing.'''
+
+[[topic.rule]]
+id = "tracer-culling"
+tags = ["code", "data"]
+text = '''The rules for temporary effects apply ([above](#detail-fog-and-the-screen)): a tracer whose start is off screen or in fog isn't made. After that a detached one is tested where its head is now, as an effect of radius 0, and dropped for good as soon as the head is off screen or over ground the local player can't see, even if its tail is still in view. The effects slider never thins the stock tracers: they leave `critical` at its default, true.'''
+
+[[topic.rule]]
+id = "tracer-attached"
+tags = ["code", "data"]
+text = '''A tracer whose command is `attached` doesn't start at its thing: its start is the command's `translation` taken as a place on the map, so with none it flies in from the map's corner (0, 0, height 0) to the usual end point, and it's on or off screen, and in fog or not, with its thing. In stock data only the first of the three tracers of each gun on the Normandy beach machine-gun bunkers (`normandy_beach_bunker_mg01`, `normandy_beach_bunker_mg02`) is attached; every other tracer is detached.'''
+quirk = '''The tracer was evidently meant to leave the muzzle like the two after it; an attached effect's spot is an offset from its thing, which a tracer takes for a place.'''
 
 [[topic]]
 title = "Ground decals"
@@ -476,7 +553,7 @@ text = '''Blending: the texture is alpha-blended over the ground (its alpha chan
 [[topic.rule]]
 id = "decal-lighting"
 tags = ["code", "guess"]
-text = '''Lighting: by default a decal ignores the sun, so it looks the same day and night. `respect_lighting = true` (`VFXProjectedTextureLit`) shades it by the scene's light as the terrain is, so it darkens at night with the ground around it. A lit decal can't also set `color`. Decals are dimmed under fog of war like the ground they lie on.'''
+text = '''Lighting: by default a decal ignores the sun, so it looks the same day and night. `respect_lighting = true` (`VFXProjectedTextureLit`) shades it by the scene's light as the terrain is, so it darkens at night with the ground around it. A lit decal can't also set `color`. Decals that show on explored ground (which do: [remembered-thing-effects](#remembered-thing-effects)) are dimmed under fog of war like the ground they lie on.'''
 
 [[topic.rule]]
 id = "decal-fade-time"
@@ -638,7 +715,7 @@ A name label is shown unless:
 - a cutscene is playing and the effect has `show_in_cutscene = false` (city names do);
 - its thing isn't being drawn.
 
-There is no limit by distance or zoom. Like other permanent effects attached to a thing, it ignores the fog of war ([fog-culling](#fog-culling)) and the effects slider ([effects-slider](#effects-slider)).
+There is no limit by distance or zoom. In the fog it shows while its thing is seen or remembered ([remembered-thing-effects](#remembered-thing-effects)), and the effects slider doesn't affect it ([effects-slider](#effects-slider)).
 '''
 
 [[topic.rule]]
