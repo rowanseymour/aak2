@@ -31,9 +31,10 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import play  # noqa: E402
 import timeline  # noqa: E402
 
-# Runs, and each map's history of them, are kept in the main checkout's
-# build output, so a history goes on across worktrees and outlasts each.
-RUNS = play.main_checkout() / "target" / "playtest"
+# Runs, and each map's history of them, are kept in the main checkout, so a
+# history goes on across worktrees and outlasts each, and out of its build
+# output, so cleaning that doesn't delete them.
+RUNS = play.main_checkout() / "playtests"
 # A folder per game, with its notes, and in it a folder per map played,
 # with the map's own notes.
 GAMES = HERE
