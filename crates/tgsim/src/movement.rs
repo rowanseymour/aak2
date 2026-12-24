@@ -1953,7 +1953,13 @@ impl World {
     fn way_found(&self, u: usize, to: [f32; 2]) -> Option<path::Way> {
         let unit = &self.units[u];
         let pathing = self.pathing_for(u);
-        let mut way = path::find(&pathing, unit.domain, unit.position, to)?;
+        let mut way = path::find(
+            &pathing,
+            unit.domain,
+            unit.position,
+            to,
+            self.slowing_costs(u),
+        )?;
         way.points.reverse();
         Some(way)
     }

@@ -2,12 +2,17 @@
 //! them and the speed it holds them to.
 
 use tgdata::{Id, TerrainEffect};
-use tgmap::TerrainIndex;
+use tgmap::{TerrainIndex, Tile, TileTerrain};
 
 use crate::{Target, World};
 
 /// The property everything that can move has, whatever its template says.
 const MOBILE: &str = "mobile";
+
+/// The speed limit a mountain gives, before [`slowest`] raises it.
+///
+/// [`slowest`]: tgdata::TerrainRules::slowest
+const MOUNTAIN_LIMIT: f32 = 0.0001;
 
 impl World {
     /// Looks at the terrain under every organization that can move and under
@@ -155,22 +160,53 @@ impl World {
         held.into_iter().filter_map(|p| effects.get(p)).collect()
     }
 
-    /// The fastest the terrain a unit is on lets it go, where it holds it back
-    /// at all: the limit of the last of the terrain's properties to have one,
-    /// whoever that property is for. None holds back a unit whose template or
-    /// organization's is free of them, or whose organization has, for a time or
-    /// by a technology on it, a property that frees it.
+    /// The fastest the terrain a unit is on lets it go, where it holds it
+    /// back at all.
     pub(crate) fn speed_limit(&self, u: usize) -> Option<f32> {
+        let limit = self.own_limit(self.tile_terrains.get(self.units[u].terrain))?;
+        (!self.unlimited(u)).then_some(limit.max(self.rules.terrain_rules.slowest))
+    }
+
+    /// The speed limit `terrain` itself gives, however low: that of the last
+    /// of its properties to have one, whoever that property is for.
+    fn own_limit(&self, terrain: &TileTerrain) -> Option<f32> {
+        let effects = &self.rules.terrain_rules.effects;
+        let limits = terrain.properties.iter().rev();
+        match terrain.mountain {
+            true => Some(MOUNTAIN_LIMIT),
+            false => limits.filter_map(|p| effects.get(p)?.speed_limit).next(),
+        }
+    }
+
+    /// What a step from one tile to the next costs the unit at `u`'s route
+    /// beyond its length ([movement#route-step-cost]).
+    ///
+    /// [movement#route-step-cost]: ../../../docs/spec/movement.toml
+    pub(crate) fn slowing_costs(&self, u: usize) -> impl Fn(Tile, Tile) -> f32 + '_ {
+        let top = self.unit_speed(u);
+        let free = self.unlimited(u);
+        let terrains = self.tile_terrains.all().iter();
+        let limits: Vec<f32> = terrains
+            .map(|t| self.own_limit(t).filter(|_| !free))
+            .map(|limit| limit.unwrap_or(f32::INFINITY))
+            .collect();
+        let limit = move |tile| limits[self.tile_terrains.of(tile).index()];
+        let penalty = self.rules.terrain_rules.slowing_cost;
+        move |from, to| {
+            let (speed, next) = (top.min(limit(from)), limit(to));
+            match next < speed {
+                true => penalty * speed / next,
+                false => 0.0,
+            }
+        }
+    }
+
+    /// Whether no terrain holds back the unit at `u`: its template or its
+    /// organization's is free of speed limits, or its organization has, for a
+    /// time or by a technology on it, a property that frees it.
+    fn unlimited(&self, u: usize) -> bool {
         let unit = &self.units[u];
         let rules = &self.rules.terrain_rules;
-        let terrain = self.tile_terrains.get(unit.terrain);
-        let limits = terrain.properties.iter().rev();
-        let limit = match terrain.mountain {
-            true => rules.slowest,
-            false => limits
-                .filter_map(|p| rules.effects.get(p)?.speed_limit)
-                .next()?,
-        };
         let organization = &self.organizations[unit.organization];
         let timed = (self.handed_down(unit.organization))
             .chain(&unit.properties)
@@ -181,10 +217,9 @@ impl World {
             (self.gains(&organization.template, p) || self.gains(&unit.template, p))
                 && self.keeps_side_copy(organization.owner, &things, p)
         };
-        let free = rules.free.contains(&unit.template)
+        rules.free.contains(&unit.template)
             || rules.free.contains(&organization.template)
-            || (timed.chain(technologies.filter(on))).any(|p| rules.unlimited.contains(p));
-        (!free).then_some(limit.max(rules.slowest))
+            || (timed.chain(technologies.filter(on))).any(|p| rules.unlimited.contains(p))
     }
 }
 
@@ -288,6 +323,63 @@ mod tests {
         w.rules.terrain_rules.free.insert(Id::from("squad"));
         w.tick();
         assert!(w.units.iter().all(|u| u.speed == 2.0));
+    }
+
+    #[test]
+    fn a_routes_step_onto_slower_ground_costs_more() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let (forest, rules) = forest();
+        w.rules.terrain_rules = rules;
+        w.tile_terrains = tgmap::TileTerrains::uniform(20, tgmap::TileTerrain::default());
+        let mountain = tgmap::TileTerrain {
+            mountain: true,
+            ..tgmap::TileTerrain::default()
+        };
+        let [open, wood, deeper, rock] = [0, 1, 2, 3].map(|x| Tile::new(x, 0));
+        w.tile_terrains.set(wood, forest.clone());
+        w.tile_terrains.set(deeper, forest);
+        w.tile_terrains.set(rock, mountain);
+        let top = w.unit_speed(0);
+        let cost = w.slowing_costs(0);
+        assert_eq!(cost(open, wood), 0.71 * top);
+        // Once for each step into it, not for going on through or out of it.
+        assert_eq!((cost(wood, deeper), cost(wood, open)), (0.0, 0.0));
+        // From the slower ground's own limit, and without the floor.
+        assert_eq!(cost(deeper, rock), 0.71 / 0.0001);
+        drop(cost);
+        w.rules.terrain_rules.free.insert(Id::from("squad"));
+        assert_eq!(w.slowing_costs(0)(open, wood), 0.0);
+    }
+
+    #[test]
+    fn a_route_keeps_to_faster_ground_unless_thats_the_longer_way() {
+        // A wall across the map with a gap either side of where the unit
+        // stands, the nearer one wooded.
+        let mut pathing = Pathing::uniform(20, Domain::Land);
+        for x in (0..20).filter(|x| ![6, 10].contains(x)) {
+            pathing.set_blocked(Tile::new(x, 8));
+        }
+        let mut w = world(pathing);
+        let (forest, rules) = forest();
+        w.rules.terrain_rules = rules;
+        w.tile_terrains = tgmap::TileTerrains::uniform(20, tgmap::TileTerrain::default());
+        w.tile_terrains.set(Tile::new(6, 8), forest);
+        w.units[0].position = Tile::new(7, 4).centre();
+        let to = Tile::new(7, 12).centre();
+        let through = |w: &World, x| {
+            let gap = Tile::new(x, 8).centre();
+            let points = w.way(0, to);
+            let from = w.units[0].position;
+            let mut legs = vec![from];
+            legs.extend(points.iter().rev());
+            legs.windows(2).any(|l| {
+                let t = (gap[1] - l[0][1]) / (l[1][1] - l[0][1]);
+                (0.0..=1.0).contains(&t) && Tile::at(crate::lerp(l[0], l[1], t)) == Tile::new(x, 8)
+            })
+        };
+        assert!(through(&w, 10));
+        w.rules.terrain_rules.slowing_cost = 0.1;
+        assert!(through(&w, 6));
     }
 
     #[test]
