@@ -1204,12 +1204,8 @@ impl GameData {
         let mut rules: Vec<defs::WorldRule> = Vec::new();
         // Every game's file first, for the game's own to replace.
         for rule in versions.into_iter().rev().flatten() {
-            // data#words-ignore-case: unlike other words, only as written.
-            if is(&rule.kind, "enum_specified")
-                && rule.ids.as_ref().map(Id::as_str) != Some(DIFFICULTY_LEVEL)
-            {
-                let ids = rule.ids.as_ref().map_or("", Id::as_str);
-                log::warn!("world rule \"{ids}\" is enum_specified but not {DIFFICULTY_LEVEL}");
+            // A refused one stays in its file, which ends with it.
+            if rule.refused().is_some() {
                 continue;
             }
             match rules
@@ -2384,8 +2380,8 @@ mod tests {
     fn a_world_rules_type_matches_in_any_case_but_difficultys_name_only_as_written() {
         let kept = |difficulty: &str| {
             let rules = format!(
-                "[WorldRule]\n{{\nids = {difficulty}\ntype = Enum_Specified\n}}\n\
-                 [WorldRule]\n{{\nids = Weather\ntype = enum_specified\n}}\n\
+                "[WorldRule]\n{{\nids = Money\ntype = Fixed\n}}\n\
+                 [WorldRule]\n{{\nids = {difficulty}\ntype = Enum_Specified\n}}\n\
                  [WorldRule]\n{{\nids = Night\ntype = BOOL\n}}\n"
             );
             let dir = folder(
@@ -2403,8 +2399,13 @@ mod tests {
                 .filter_map(|r| Some(r.ids.as_ref()?.to_string()))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(kept("DifficultyLevel"), ["DifficultyLevel", "Night"]);
-        assert_eq!(kept("DIFFICULTYLevel"), ["Night"]);
+        assert_eq!(
+            kept("DifficultyLevel"),
+            ["Money", "DifficultyLevel", "Night"]
+        );
+        // Refused, it ends its file.
+        assert_eq!(kept("DIFFICULTYLevel"), ["Money"]);
+        assert_eq!(kept("Weather"), ["Money"]);
     }
 
     #[test]

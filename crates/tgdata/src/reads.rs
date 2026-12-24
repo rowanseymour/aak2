@@ -7,7 +7,7 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _};
 
 use crate::defs;
 
@@ -108,7 +108,17 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("vars", vec![read::<defs::AVars>(), read::<defs::UVars>()]),
         ("vfx", vec![read::<defs::Vfx>()]),
         ("weather", vec![read::<defs::Weather>()]),
-        ("worldrule", vec![read::<defs::WorldRule>()]),
+        (
+            "worldrule",
+            vec![Read {
+                check: |block, templates| {
+                    let rule = decode::<defs::WorldRule>(block, templates)?;
+                    rule.refused()
+                        .map_or(Ok(()), |why| Err(tgi::Error::custom(why)))
+                },
+                ..read::<defs::WorldRule>()
+            }],
+        ),
         // The choices of a world rule, in blocks of its own kind.
         ("difficultylevel", vec![read::<defs::WorldRuleChoice>()]),
         // A string table, every line of which is read.
