@@ -435,7 +435,28 @@ text = '''A decal lies on the land's height wherever it is, so under water it li
 [[topic.rule]]
 id = "decal-turn"
 tags = ["code"]
-text = '''Turn: with `random_orientation = false` (the default) the square is turned to the facing of the thing it belongs to, and keeps turning with it if it's attached. With `random_orientation = true` it gets a random turn about the vertical when it's made and keeps it. `rotate_degrees_per_sec` spins it steadily.'''
+text = '''Turn: with `random_orientation = false` (the default) the picture is turned to the facing of the thing it belongs to, and keeps turning with it if it's attached. With `random_orientation = true` it gets a random turn about the vertical when it's made, and an attached one takes no notice of its thing's facing, then or later.'''
+
+[[topic.rule]]
+id = "decal-spin"
+tags = ["code"]
+text = '''`rotate_degrees_per_sec` spins the picture about its centre, on top of the turn it has: clockwise for a positive number, looking straight down with map x to the right and map y up the screen, and anticlockwise at the same rate for a negative one. It runs on game time, smoothly between ticks: it stops while the game is paused and goes faster at higher game speeds, though a single drawn frame never adds more than 0.2 seconds' worth. Each decal spins from its own starting turn, so two of a kind are at the same angle only by chance.'''
+
+[[topic.rule]]
+id = "decal-spin-while-moving"
+tags = ["code"]
+text = '''An attached spinning decal with `random_orientation = false` (`resupply_decal`, `banzai_decal`) spins only while its thing is still. In every frame in which the thing is drawn moving or turning, sinking included, the picture is set back to the thing's facing, so on a unit on the move it looks fixed to the unit and turns with it; when the unit stops, it spins on from the facing. With `random_orientation = true` (`speed_decal`) nothing sets it back: it spins steadily whether the unit moves, turns or stands.'''
+quirk = '''The data gives these decals a spin, evidently to be seen on moving units too, but following the unit's facing undoes it.'''
+
+[[topic.rule]]
+id = "decal-spin-off-screen"
+tags = ["code"]
+text = '''A decal doesn't spin while it's off screen, and doesn't catch up: it comes back at the angle it had. One with `random_orientation = false` comes back at its thing's facing instead if the thing moved or turned meanwhile, or if the view went far enough away for the thing's model to be put aside. A fade-in goes by the clock all the same, on screen or off; an attached decal's fade-out is cut short off screen ([below](#decal-end)).'''
+
+[[topic.rule]]
+id = "decal-follows-thing"
+tags = ["code"]
+text = '''An attached decal is centred on its thing's origin where the thing is drawn in each frame, so it glides with a moving unit rather than jumping from tick to tick, and it's laid afresh over the ground there as it goes.'''
 
 [[topic.rule]]
 id = "decal-texture-direction"
@@ -476,6 +497,16 @@ text = '''Where decals overlap, `decal_type` sets the order, bottom first: `terr
 id = "decal-life"
 tags = ["code"]
 text = '''Life is the VFX's own: `permanent = true` (the default for projected textures) lasts as long as its thing; a temporary one lasts its `duration`. Temporary decals with `critical = false` (the scorch marks) are subject to the effects slider and to the off-screen and fog rules in [Detail, fog and the screen](#detail-fog-and-the-screen), so a shell landing off screen leaves no mark.'''
+
+[[topic.rule]]
+id = "decal-end"
+tags = ["code"]
+text = '''When an attached decal on a unit or building is stopped, or its thing is taken off the map, it's left where it was on the ground: it stays there at the angle it had, spinning on if it spins, and fades out over its fade-out time. With no fade-out time it goes at once. So does one that's off screen when it ends, or that leaves the screen while fading.'''
+
+[[topic.rule]]
+id = "decal-on-the-dead"
+tags = ["code"]
+text = '''A unit's death doesn't end the decals a property gave it ([special operations](special-ops.toml#whenadded-effects)): a dead thing's properties stop counting down, so the decal stays, at full strength, under the body until its [remains](combat.toml#death-ability-and-remains) are taken off the map, and only then fades out. That holds even if the property would have run out meanwhile.'''
 
 [[topic.rule]]
 id = "tank-wrecks"
@@ -794,11 +825,6 @@ asked = 2026-11-12
 [[open]]
 q = '''Is a turned decal's picture the right way round as described under Ground decals? A building's ground texture with a clear shape (a corps HQ's, say) seen next to its building would confirm it.'''
 by = "implementer"
-asked = 2026-11-12
-
-[[open]]
-q = '''When a thing with an attached, fading decal goes, does the decal stay behind to fade out, or vanish with it?'''
-by = "analysis"
 asked = 2026-11-12
 
 [[open]]
