@@ -116,6 +116,7 @@ impl Effects {
             landed: None,
             weapon: None,
             cause: None,
+            passes: false,
             words: Some(Words {
                 says,
                 colour,

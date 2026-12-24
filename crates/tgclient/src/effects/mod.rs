@@ -120,8 +120,19 @@ struct Play {
     /// What of its thing's started it, so that what ends that stops only
     /// what it started.
     cause: Option<Cause>,
+    /// The game stops it by itself, with no command to.
+    passes: bool,
     /// For a text effect, what it says in place of its own text.
     words: Option<numbers::Words>,
+}
+
+impl Play {
+    /// Whether the effect, which `lasts` until stopped or not, still shows
+    /// on a thing that's only remembered
+    /// ([effects](../../../../docs/spec/effects.toml#remembered-thing-effects)).
+    fn outlasts_sight(&self, lasts: bool) -> bool {
+        lasts && !self.passes && !matches!(self.cause, Some(Cause::Holding(_)))
+    }
 }
 
 /// What of a thing's own an effect shows, for one that ends with it.
@@ -187,6 +198,11 @@ struct NightOnly;
 /// An effect hidden while a scripted scene plays.
 #[derive(Component)]
 struct NotInFilm;
+
+/// An effect hidden while this, the thing it's on, isn't seen but only
+/// remembered, or is scenery on ground explored.
+#[derive(Component)]
+struct InSight(Subject);
 
 /// An effect a command stopped that's still to go as it does.
 #[derive(Component)]
@@ -355,9 +371,27 @@ impl Effects {
                 landed: when.landed,
                 weapon: when.weapon,
                 cause: cause.cloned(),
+                passes: false,
                 words: None,
             };
             self.queued.push((when.at + f64::from(cue.delay), play));
+        }
+    }
+
+    /// Queues commands whose effects the game stops by itself, for those
+    /// `lasting` picks out.
+    fn queue_passing(
+        &mut self,
+        when: When,
+        cues: &[VfxCue],
+        source: Source,
+        cause: Option<&Cause>,
+        lasting: impl Fn(&VfxCue) -> bool,
+    ) {
+        let from = self.queued.len();
+        self.queue_for(when, cues, source, None, cause);
+        for (_, play) in &mut self.queued[from..] {
+            play.passes = lasting(&play.cue);
         }
     }
 
@@ -466,7 +500,7 @@ impl Effects {
             };
             for state in entered {
                 let cues = by_state(&o.entered, state.as_str());
-                self.queue(at, &cues, Source::Thing(me), None);
+                self.queue_passing(at, &cues, Source::Thing(me), None, lasting);
                 if *state == DEAD {
                     // What lasts on it from being complete ends as it's
                     // destroyed ([effects](../../../../docs/spec/effects.toml#game-stopped-effects)).
@@ -509,17 +543,14 @@ impl Effects {
                     // A stop in the data is any command's, as it always is.
                     let tagged = absolute(h) && !h.cue.stop;
                     let cause = tagged.then_some(Cause::Health(i));
-                    self.queue_for(
-                        at,
-                        std::slice::from_ref(&h.cue),
-                        source,
-                        None,
-                        cause.as_ref(),
-                    );
+                    let cues = std::slice::from_ref(&h.cue);
+                    let passes = |c: &VfxCue| absolute(h) && lasting(c);
+                    self.queue_passing(at, cues, source, cause.as_ref(), passes);
                 }
             }
             if now.finished && !seen.finished {
-                self.queue(at, &o.constructed, Source::Thing(me), None);
+                let passes = |c: &VfxCue| c.stop_on_destructed && lasting(c);
+                self.queue_passing(at, &o.constructed, Source::Thing(me), None, passes);
             }
         }
         let own = Shot {
@@ -1343,6 +1374,149 @@ mod tests {
         app.update();
         assert_eq!(shown(&app, nightly), Visibility::Hidden);
         assert_eq!(shown(&app, always), Visibility::Inherited);
+    }
+
+    #[test]
+    fn lights_hidden_with_their_vehicle_stay_hidden_at_night() {
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(crate::orders::testing::fresh()))
+            .init_resource::<crate::fog::Fog>()
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, (follow, show_by_time).chain());
+        app.world_mut().resource_mut::<Effects>().set_night(true);
+        let world = app.world_mut();
+        let vehicle = world.spawn((Transform::default(), visible(false))).id();
+        let effect = || Effect {
+            vfx: Id::from("headlight_01"),
+            by: None,
+            cause: None,
+            ends: None,
+            real: false,
+            discard: false,
+        };
+        let on = OnThing {
+            node: None,
+            point: Transform::IDENTITY,
+            offset: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+        };
+        let light = Follow {
+            anchor: vehicle,
+            on,
+            gyroscope: false,
+        };
+        let spot = (Transform::default(), visible(true));
+        let light = world.spawn((effect(), NightOnly, light, spot)).id();
+        let pool = (effect(), NightOnly, Tied(vehicle), spot);
+        let pool = world.spawn(pool).id();
+        let shown = |app: &App| [light, pool].map(|e| *app.world().get::<Visibility>(e).unwrap());
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Hidden; 2]);
+        app.world_mut().entity_mut(vehicle).insert(visible(true));
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Inherited; 2]);
+        app.world_mut().resource_mut::<Effects>().set_night(false);
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Hidden; 2]);
+    }
+
+    #[test]
+    fn remembered_things_show_only_the_effects_that_outlast_sight() {
+        use crate::fog::{Fog, Look};
+        use tgsim::Seen;
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(crate::orders::testing::fresh()))
+            .insert_resource(Fog::of(Seen::Explored, Look::Remembered))
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, follow);
+        let world = app.world_mut();
+        let spot = (Transform::default(), visible(true));
+        let tree = world.spawn(spot).id();
+        let town = world.spawn(spot).id();
+        let mut on = |by, view| {
+            let effect = || Effect {
+                vfx: Id::from("lit_window"),
+                by: Some(by),
+                cause: None,
+                ends: None,
+                real: false,
+                discard: false,
+            };
+            let kept = world.spawn((effect(), Tied(view), spot)).id();
+            let hidden = (effect(), Tied(view), InSight(by), spot);
+            [kept, world.spawn(hidden).id()]
+        };
+        let building = on(Subject::Thing(Target::Building(0)), town);
+        let scenery = on(Subject::Scenery(tree), tree);
+        let shown = |app: &App, on: [Entity; 2]| {
+            on.map(|e| *app.world().get::<Visibility>(e).unwrap() != Visibility::Hidden)
+        };
+        app.update();
+        assert_eq!(shown(&app, building), [true, false]);
+        assert_eq!(shown(&app, scenery), [true, false]);
+        // All are back in the frame it comes into sight.
+        app.insert_resource(Fog::of(Seen::Visible, Look::Shown));
+        app.update();
+        assert_eq!(shown(&app, building), [true, true]);
+        assert_eq!(shown(&app, scenery), [true, true]);
+    }
+
+    #[test]
+    fn effects_the_game_or_a_property_ends_dont_outlast_sight() {
+        let detached = |vfx| VfxCue {
+            attached: false,
+            ..cue(vfx)
+        };
+        let kept = VfxCue {
+            stop_on_destructed: false,
+            ..cue("lamp")
+        };
+        let template = ObjectEffects {
+            created: vec![cue("name")],
+            constructed: vec![cue("window"), kept, detached("dirt")],
+            entered: vec![(Id::from("idle"), cue("flag"))],
+            health: vec![
+                health(HealthTrigger::Below, 0.5, "smoke"),
+                health(HealthTrigger::Decrease, 0.3, "crack"),
+            ],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("town"), template)]));
+        let lasting = ["name", "window", "lamp", "dirt", "flag", "smoke", "crack"];
+        effects.vfx = Arc::new(lasting.map(|v| (Id::from(v), vfx(true, None))).into());
+        let held = Id::from("burning");
+        (effects.properties).insert(held.clone(), vec![cue("sparks")]);
+        let me = Target::Building(0);
+        effects.create(Source::Thing(me), "town", at(0.0));
+        let mut seen = Seen {
+            health: 1.0,
+            ..Seen::default()
+        };
+        let now = Now {
+            states: vec![Id::from("idle")],
+            health: 0.4,
+            shot: None,
+            weapon: None,
+            target: None,
+            applied: &[],
+            finished: true,
+            held: vec![held],
+            defended: Shot::default(),
+        };
+        effects.witness(me, "town", &mut seen, now, at(0.0));
+        let outlasting = |lasts| -> Vec<&str> {
+            (effects.queued.iter())
+                .filter(|(_, p)| p.outlasts_sight(lasts))
+                .map(|(_, p)| p.cue.vfx.as_str())
+                .collect()
+        };
+        assert_eq!(effects.queued.len(), 8);
+        assert_eq!(outlasting(true), ["name", "crack", "lamp", "dirt"]);
+        assert!(outlasting(false).is_empty());
     }
 
     #[test]

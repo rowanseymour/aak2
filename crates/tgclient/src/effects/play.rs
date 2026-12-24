@@ -22,7 +22,8 @@ use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
 use super::tracers::Tracer;
 use super::{
-    Aim, Cause, Effect, Effects, Follow, NightOnly, NotInFilm, Source, Stopped, Subject, Tied, tie,
+    Aim, Cause, Effect, Effects, Follow, InSight, NightOnly, NotInFilm, Source, Stopped, Subject,
+    Tied, tie,
 };
 
 /// On an effect that sinks a building's view, the view, for as long as the
@@ -308,6 +309,12 @@ pub(super) fn play(
         if !terrain_allows(cue.terrain.as_ref(), group.as_ref()) {
             continue;
         }
+        // What it's on, for one that shows only while that's in sight.
+        let in_sight = |anchor: Option<Entity>, lasts: bool| {
+            let on = |a| views.iter().find(|(_, v)| v.0 == a);
+            let on = anchor.and_then(on).map(|(t, _)| Subject::Thing(*t));
+            (on.or(by)).filter(|_| !p.outlasts_sight(lasts))
+        };
         // Words show however much detail is asked for.
         if let Some(text) = &vfx.text {
             let lasts = lifetime(&vfx, cue, None);
@@ -344,6 +351,7 @@ pub(super) fn play(
                 rising: super::text::rising(lasts),
                 ends: lasts.map(|s| now + s),
                 anchor: attach.as_ref().map(|(anchor, _)| *anchor),
+                in_sight: in_sight(attach.as_ref().map(|(anchor, _)| *anchor), lasts.is_none()),
                 building,
                 in_films: vfx.in_cutscenes,
                 names: text.format.is_some(),
@@ -490,6 +498,9 @@ pub(super) fn play(
             if let Some(anchor) = tie(view, anchor, lasts.is_none()) {
                 entity.insert(Tied(anchor));
             }
+            if let Some(on) = in_sight(anchor, lasts.is_none()) {
+                entity.insert(InSight(on));
+            }
             continue;
         };
         let mut models = assets.models();
@@ -523,6 +534,9 @@ pub(super) fn play(
         let ends = lasts.map(|s| from + f64::from(s));
         entity.insert(effect(ends, vfx.real_time, discard));
         gate(&mut entity);
+        if let Some(on) = in_sight(anchor, lasts.is_none()) {
+            entity.insert(InSight(on));
+        }
         let made = p.time + cue.delay;
         entity.insert(ModelClock {
             rate: rate(&vfx, cue, length).unwrap_or(1.0),
