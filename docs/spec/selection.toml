@@ -218,7 +218,7 @@ text = '''The selected and focus marks are tinted by the thing's standing toward
 [[topic.rule]]
 id = "target-flash"
 tags = ["code", "data"]
-text = '''A thing flashes when the player gives an order with it as the target (a right-click on it, a targeted command's click on it, or a team command placed on it), once the order is sent, and when a trigger's `flash_actor` names it. Flashing shows its focus mark blinking: on for `UIVObjFlashToggleSeconds` (0.25 s), off as long, for `UIVObjFlashTogglesWhenTargeted` (8) half-periods, so four blinks over two seconds, kept by the real clock from when the flash began. The mark is tinted by standing as usual. A regiment flashes its banner's mark (`banner_focus_vfx`) and each of its units' marks together, all on the same beat. A new flash starts the two seconds again.'''
+text = '''A thing flashes when the player gives an order with it as the target (a right-click on it, or a targeted command's click on it), once the order is sent; when a team command's click lands on it, even if it's refused ([team commands](team-commands.toml#thing-clicked)); and when a trigger's `flash_actor` names it. Flashing shows its focus mark blinking: on for `UIVObjFlashToggleSeconds` (0.25 s), off as long, for `UIVObjFlashTogglesWhenTargeted` (8) half-periods, so four blinks over two seconds, kept by the real clock from when the flash began. The mark is tinted by standing as usual. A regiment flashes its banner's mark (`banner_focus_vfx`) and each of its units' marks together, all on the same beat. A new flash starts the two seconds again.'''
 
 [[topic.rule]]
 id = "target-flash-pointed"

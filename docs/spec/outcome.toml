@@ -302,7 +302,7 @@ text = '''Nothing is taken from a side that loses without resigning: its things 
 [[topic.rule]]
 id = "no-gifts-to-lost-side"
 tags = ["code"]
-text = '''It can no longer be given resources or things by another side: both are refused.'''
+text = '''It can no longer be given resources or things by another side: nothing changes hands ([team commands](team-commands.toml#building-given)).'''
 
 [[topic.rule]]
 id = "no-human-opponents"
