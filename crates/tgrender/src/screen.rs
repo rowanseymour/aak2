@@ -310,17 +310,14 @@ fn block_sphere(ground: &Ground, size: f32, bx: usize, by: usize) -> Sphere {
     }
 }
 
-/// The lines from `camera` through the screen's corners, bottom left,
+/// The lines from `camera` through its view's corners, bottom left,
 /// bottom right, top right and top left; `None` for a camera with
 /// nowhere to draw.
 fn corner_rays(camera: &Camera, global: &GlobalTransform) -> Option<[Ray3d; 4]> {
-    let Vec2 { x: w, y: h } = camera.logical_viewport_size()?;
-    let corners = [
-        Vec2::new(0.0, h),
-        Vec2::new(w, h),
-        Vec2::new(w, 0.0),
-        Vec2::ZERO,
-    ];
+    // Where the view is in the window, not only its size: the original
+    // interface's has bars beside it.
+    let Rect { min, max } = camera.logical_viewport_rect()?;
+    let corners = [Vec2::new(min.x, max.y), max, Vec2::new(max.x, min.y), min];
     let rays = corners.map(|c| camera.viewport_to_world(global, c).ok());
     Some([rays[0]?, rays[1]?, rays[2]?, rays[3]?])
 }
@@ -438,6 +435,39 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn corners_are_the_views_own_wherever_it_is_in_the_window() {
+        use bevy::camera::{RenderTargetInfo, Viewport};
+        let rays = |window: UVec2, viewport: Option<Viewport>| {
+            let mut camera = Camera {
+                viewport,
+                ..default()
+            };
+            camera.computed.target_info = Some(RenderTargetInfo {
+                physical_size: window,
+                scale_factor: 2.0,
+            });
+            camera.computed.clip_from_view = PerspectiveProjection {
+                aspect_ratio: 4.0 / 3.0,
+                ..default()
+            }
+            .get_clip_from_view();
+            corner_rays(&camera, &GlobalTransform::IDENTITY).expect("somewhere to draw")
+        };
+        let size = UVec2::new(800, 600);
+        // As the original interface has it in a window too wide for it.
+        let beside_bars = Viewport {
+            physical_position: UVec2::new(200, 0),
+            physical_size: size,
+            ..default()
+        };
+        let own = rays(size, None);
+        let within = rays(UVec2::new(1200, 600), Some(beside_bars));
+        for (a, b) in own.iter().zip(within) {
+            assert!(a.direction.abs_diff_eq(*b.direction, 1e-5), "{a:?} {b:?}");
+        }
     }
 
     #[test]
