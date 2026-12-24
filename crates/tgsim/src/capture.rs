@@ -76,6 +76,21 @@ impl World {
         })
     }
 
+    /// The buildings still there of the city the building at `b` belongs to
+    /// or is the centre of, `b` among them; `b` alone where it's in none.
+    pub fn city_buildings(&self, b: usize) -> Vec<usize> {
+        let centre = self.city_of(b).unwrap_or(b);
+        let members = &self.buildings[centre].members;
+        let of_city = |o: &usize| {
+            let other = &self.buildings[*o];
+            !other.gone() && members.contains(&other.id)
+        };
+        let others = (0..self.buildings.len()).filter(|o| *o != centre);
+        std::iter::once(centre)
+            .chain(others.filter(of_city))
+            .collect()
+    }
+
     /// Has `owner` capture a building, and the rest of its city if it's
     /// one's centre, telling both sides.
     pub(crate) fn change_hands(&mut self, b: usize, owner: u32) {
@@ -415,6 +430,18 @@ mod tests {
         let w = siege(&city());
         assert_eq!(w.city_of(1), Some(0));
         assert_eq!(w.city_of(0), None);
+    }
+
+    #[test]
+    fn a_citys_buildings_are_found_from_any_of_them() {
+        let [centre, house] = city();
+        let bunker = building(20, 2, [10.0, 20.0]);
+        let mut w = siege(&[bunker, house, centre]);
+        assert_eq!(w.city_buildings(1), [2, 1]);
+        assert_eq!(w.city_buildings(2), [2, 1]);
+        assert_eq!(w.city_buildings(0), [0]);
+        w.buildings[1].state = State::Destroyed(0.0);
+        assert_eq!(w.city_buildings(2), [2]);
     }
 
     #[test]
