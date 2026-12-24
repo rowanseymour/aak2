@@ -276,18 +276,20 @@ it. Screenshots from any run that would do for the README gather in `target/play
 named for where they're from, such as `aa-tutorial01-modern-20261222-200820-023.png`, for a person
 to pick from. The run's folder has:
 
-- `report.md`, and the same as `report.json`: whether it passed, how the match ended, the
-  objectives, the screenshots, how the game ran and the findings.
-- `summary.md`: the judge's verdict on the objectives, the findings and how the playtester
-  played.
+- `report.html`, a page to open in a browser, and the same as `report.json`: whether it passed,
+  the objectives, a timeline, where time was lost, how the game ran, the findings and every
+  survey's screenshot, with the judge's verdict once there is one.
+  [`timeline.py`](../tools/playtest/timeline.py) works out the times.
+- `judgement.json`: the judge's verdict on the objectives, the findings, the time lost and how
+  the playtester played. `playtest.py report` writes the report again with it, or for an
+  older run that kept its `log/`.
 - `perf.jsonl`: how long each frame and tick took, which the game's `--perf` keeps.
 - `log/`: the playtester's calls and each survey's pictures, as the game's `--mcp-log` keeps
   them, which [its playtest module](../crates/tgclient/src/drive/playtest.rs) describes.
 - `run.json`, how `start` started it, and `answer.json`, the playtester's answer, which
   `finish` reads.
 - Screenshots: the end's, and the debriefing a match that's over goes on to, which shows how
-  its objectives came out. The report shows the surveys' screenshots of the start, once it's
-  faded in, of each finding and of whatever the model picked.
+  its objectives came out.
 - `match.film`, the match as a film that `tgserver` can show.
 - `game.log`, and for a run that didn't pass, a save.
 

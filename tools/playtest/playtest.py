@@ -5,13 +5,15 @@ match through the game's own MCP tools in between.
     tools/playtest/playtest.py start MAP [--game aa|k2] [--hud modern|original]
                                          [--seed N] [--model ID] [--judge ID]
     tools/playtest/playtest.py finish RUN [--answer FILE]
+    tools/playtest/playtest.py report RUN
 
 start builds this checkout's game, starts the map paused with no window on
 the port the playtester agent attaches to, keeping its calls in the run's
 folder, and answers with the folder and the notes to give the playtester.
 finish ends the match, keeping what's left to go over, and writes the run's
 report from its calls and the playtester's answer, adding the answer's notes
-to the map's. docs/playtesting.md says how a run goes and what it leaves.
+to the map's. report writes a finished run's report again, with the verdict
+its judge left. docs/playtesting.md says how a run goes and what it leaves.
 """
 
 import argparse
@@ -24,10 +26,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path[:0] = [str(HERE), str(HERE.parent)]
 
-import bench  # noqa: E402
 import play  # noqa: E402
+import timeline  # noqa: E402
 
 # Runs, and each map's history of them, are kept in the main checkout's
 # build output, so a history goes on across worktrees and outlasts each.
@@ -44,8 +46,9 @@ PLAYING = RUNS / "playing"
 FADED_IN = 5
 # Real seconds the game is given to quit.
 QUITTING = 10
-# How much of a call's answer report.md quotes.
-ANSWER_SHOWN = 300
+# The report's page, which a run's report is written into, and where in it.
+PAGE = HERE / "report.html"
+REPORT_GOES = "/*REPORT*/null"
 # How many surveys before a finding, its own included, it keeps the calls
 # from, for its moment.
 MOMENT = 3
@@ -91,14 +94,74 @@ def finish(dir, answer=None, games=GAMES):
     answer = answered(answer or {})
     ended = end_match(dir, run, answer["gave_up"])
     report = written_up(dir, run, ended, answer)
-    (dir / "report.json").write_text(json.dumps(report, indent=1))
-    (dir / "report.md").write_text(written(report))
+    write(dir, report)
     history(dir.parent, report)
     for line in answer["notes"]:
         note(games / run["game"] / run["map"], run["map"], line)
     if PLAYING.exists() and PLAYING.read_text().strip() == str(dir):
         PLAYING.unlink()
     return report
+
+
+def again(dir):
+    """Writes a finished run's report again, from what it left and its
+    judge's verdict."""
+    dir = Path(dir)
+    if not (dir / "report.json").exists():
+        raise play.Failed(f"{dir} has no report: finish it first")
+    if not calls(dir):
+        raise play.Failed(f"{dir} kept none of its calls, so there's nothing to go by")
+    report = json.loads((dir / "report.json").read_text())
+    report.update(analysed(dir), pictures=pictures(dir))
+    kept = dir / "judgement.json"
+    if kept.exists():
+        try:
+            judgement = json.loads(kept.read_text())
+        except ValueError as e:
+            raise play.Failed(f"{kept}: {e}") from None
+        report["judgement"] = judged(judgement, report)
+    write(dir, report)
+    return report
+
+
+def judged(judgement, report):
+    """The judge's verdict, or Failed saying what's wrong with it."""
+    if not isinstance(judgement, dict):
+        raise play.Failed("the judgement isn't an object")
+    for key, about in (("findings", "finding"), ("lost", "lost")):
+        for one in judgement.get(key) or []:
+            n = one.get(about) if isinstance(one, dict) else None
+            of = report["findings"] if key == "findings" else report["timeline"]["lost"]
+            if not isinstance(n, int) or not 1 <= n <= len(of):
+                raise play.Failed(f"the judgement's {key} has {json.dumps(one)}, whose "
+                                  f"{about} isn't a number from 1 to {len(of)}")
+    return judgement
+
+
+def write(dir, report):
+    """Writes a run's report, as data and as a page for a person."""
+    (dir / "report.json").write_text(json.dumps(report, indent=1))
+    # Nothing the game said can end the script the page keeps it in.
+    data = json.dumps(report).replace("<", "\\u003c")
+    (dir / "report.html").write_text(PAGE.read_text().replace(REPORT_GOES, data, 1))
+
+
+def analysed(dir):
+    """What the run's calls and frames say of how its time went."""
+    perf = dir / "perf.jsonl"
+    lines = perf.read_text().splitlines() if perf.exists() else []
+    saved = {int(f.name.split("-")[0]): f.stat().st_mtime
+             for f in (dir / "log").glob("*-screenshot.png")}
+    return timeline.analysed(calls(dir), lines, saved)
+
+
+def pictures(dir):
+    """The pictures each survey kept, by its number and then by what of."""
+    kept = {}
+    for file in sorted((dir / "log").glob("*-*.png")):
+        n, of = file.stem.split("-", 1)
+        kept.setdefault(str(int(n)), {})[of] = f"log/{file.name}"
+    return kept
 
 
 def answered(answer):
@@ -255,12 +318,11 @@ def written_up(dir, run, ended, answer):
     faded = [n for n, seen in sorted(surveys.items()) if seen.get("time", 0) >= FADED_IN]
     kept = [(screenshot(dir, faded[0]) if faded else None, "The start"),
             ("ended.png", "The end"), ("debriefing.png", "The debriefing")]
-    perf = dir / "perf.jsonl"
-    ran = bench.summary(perf.read_text().splitlines()) if perf.exists() else ""
     return {**{k: run[k] for k in ("map", "game", "hud", "seed", "model", "judge")},
             **ended, "surveys": len(surveys),
             "failed_requests": sum(refusals(c["answer"]) for c in called),
-            "perf": ran, "minutes": round((time.time() - run["began"]) / 60, 1),
+            **analysed(dir), "pictures": pictures(dir),
+            "minutes": round((time.time() - run["began"]) / 60, 1),
             "began": time.strftime("%Y-%m-%d %H:%M", time.localtime(run["began"])),
             "run": dir.name,
             "screenshots": [{"file": f, "caption": c} for f, c in kept
@@ -319,57 +381,6 @@ def history_row(report):
     return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
 
 
-def written(report):
-    """A run's report, for a person to read and sort its findings."""
-    passed = "passed" if report["won"] else "didn't pass"
-    at = f" at {report['time']:.0f} game seconds" if report.get("time") is not None else ""
-    by = f" by {report['model']}" if report.get("model") else ""
-    if report.get("judge"):
-        by += f", judged by {report['judge']}"
-    lines = [f"# {report['map']} under the {report['hud']} interface",
-             "", f"{passed.capitalize()}: {report['outcome']}{at}, "
-                 f"in {report['surveys']} surveys and {report['minutes']:g} minutes{by}.", ""]
-    shots = [f"![{s['caption']}]({s['file']})" for s in report["screenshots"]]
-    if shots:
-        lines += [" ".join(shots), ""]
-    if report.get("debriefing"):
-        lines += [f"No debriefing: {report['debriefing']}", ""]
-    if report["objectives"]:
-        lines += [f"## Objectives: {done(report['objectives'])} completed", ""]
-        lines += [f"- {o['standing']}: {o['text']}" for o in report["objectives"]]
-        lines.append("")
-    if report["shots"]:
-        lines += ["## Screenshots", ""]
-        for shot in report["shots"]:
-            when = f"At survey {shot['survey']}"
-            if shot["time"] is not None:
-                when += f", {shot['time']:.0f} game seconds"
-            lines += [f"{when}: {shot['caption']}", ""]
-            if shot["file"]:
-                lines += [f"![{shot['caption']}]({shot['file']})", ""]
-    lines += [f"{report['failed_requests']} of the playtester's requests and orders failed.", ""]
-    if report["perf"]:
-        lines += ["## How the game ran", "", "```", report["perf"], "```", ""]
-    lines += ["## Findings", ""]
-    if not report["findings"]:
-        lines.append("No findings.")
-    for n, found in enumerate(report["findings"], 1):
-        when = f"At survey {found['survey']}"
-        if found["time"] is not None:
-            when += f", {found['time']:.0f} game seconds"
-        lines += [f"### {n}. {when}", "", found["finding"], ""]
-        if found.get("screenshot"):
-            lines += [f"![Finding {n}]({found['screenshot']})", ""]
-        for call in found["calls"]:
-            how = json.dumps(call["answer"])
-            # report.json keeps a long answer, such as a survey's, whole.
-            how = how if len(how) <= ANSWER_SHOWN else how[:ANSWER_SHOWN] + "…"
-            lines += [f"- {call['tool']} {json.dumps(call['asked'])}:", "", "  ```",
-                      *(f"  {line}" for line in how.splitlines()), "  ```"]
-        lines.append("")
-    return "\n".join(lines)
-
-
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -387,15 +398,21 @@ def main():
     finishing.add_argument("--answer", type=Path,
                            help="the playtester's answer, as JSON: findings, notes, "
                                 "shots and why it gave up, as the playtester agent gives it")
+    reporting = asked.add_parser("report", help="write a finished run's report again, "
+                                                "with its judgement.json")
+    reporting.add_argument("run", type=Path, help="the run's folder")
     args = parser.parse_args()
     try:
         if args.step == "start":
             print(json.dumps(start(args.map, args.game, args.hud, args.seed, args.model,
                                    args.judge)))
+        elif args.step == "report":
+            again(args.run)
+            print(args.run / "report.html")
         else:
             answer = json.loads(args.answer.read_text()) if args.answer else None
             finish(args.run, answer)
-            print(args.run / "report.md")
+            print(args.run / "report.html")
     except play.Failed as e:
         sys.exit(f"playtest: {e}")
 
