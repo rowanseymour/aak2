@@ -173,7 +173,7 @@ impl World {
             // What would go to its user, or needs a thing to work on, or
             // can be summoned only once, does nothing.
             None
-            | Some(Operation::Reveal { .. })
+            | Some(Operation::Reveal { .. } | Operation::Steal(_))
             | Some(Operation::Summon(tgdata::Summon {
                 unique: Some(_), ..
             })) => return false,
