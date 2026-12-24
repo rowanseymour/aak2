@@ -268,14 +268,14 @@ tags = ["code", "data"]
 text = '''
 `destination`, `started`, `assigned`, `num_to_deliver` and `num_delivered`: every transport starts with all of these at 0. Being given a delivery (a summoning ability, a trigger, a building sending one out) sets `assigned`, along with the place and the count, and nothing clears it. So the 47 transports in shipped maps, all 0, are transports never given a delivery. A transport with a delivery isn't taken back into a building as a denizen.
 - `destination` is where the cargo goes: the aimed place for a plane and for a ship's boat, but for a trigger's boat its landing point ([deliveries](deliveries.toml#trigger-boat-regiment)). A regiment is sent there as its leader is put out.
-- `num_to_deliver` is the layout's filled slots, or 1 for a single thing; `num_delivered` how many have been put out so far. When a delivery fails or is cut short (no room for the regiment, the regiment gone before all are out) `num_delivered` is set to `num_to_deliver`, so the transport has nothing left to put out.
+- `num_to_deliver` is the number of men to put out, one for each filled place of the layout ([number-of-men](deliveries.toml#number-of-men)), not one for each slot: 9 for a paratrooper regiment, whose `layout` lists 6 slots. It's 1 for a single thing. `num_delivered` is how many of them have been put out so far, a man who found nowhere to land included. When a delivery fails or is cut short (no room for the regiment, the regiment gone before all are out) `num_delivered` is set to `num_to_deliver`, so the transport has nothing left to put out.
 - `started` is set as the first thing is put out (with a layout, as the regiment is made). Whether it's set is what tells a transport on its way back from one on its way out ([load-boat-way-back](saved-games.toml#load-boat-way-back)).
 '''
 
 [[topic.rule]]
 id = "cargo-cost-upkeep"
 tags = ["code"]
-text = '''`cargo_cost` and `cargo_upkeep` aren't lists of ids but resource amounts, one value per resource kind (the count, then an f4 each): what the cargo cost, and the cargo's upkeep. While it carries them the transport charges the kingdom the cargo's upkeep instead of its own ([economy](economy.toml)). The cost half is only state a save carries: it would make the transport's cost read as the cargo's, but nothing in AA reads a transport's cost. The cost is what a transport refunds when it gets home having put nothing out ([deliveries](deliveries.toml#boat-returns)); nothing else in AA reads a transport's cost: scores, the computer player's sense of worth, other refunds and kill values all go by templates or combat value, and the one figure worked out from a thing's cost, what attaching it to an HQ costs, is never asked of a transport. A summoned, map-edge or trigger delivery has no cost and the upkeep of the delivered template plus that of each layout slot's template; a unit bought at a building and sent in brings the cost and upkeep it was bought with. Both are emptied as the first thing is put out (when `started` is set), or when it gets home with nothing put out. A transport whose regiment found no room keeps both until then, and a trigger's boat in that state keeps them for good ([deliveries](deliveries.toml#trigger-boat-stranded)). Same in both games.'''
+text = '''`cargo_cost` and `cargo_upkeep` aren't lists of ids but resource amounts, one value per resource kind (the count, then an f4 each): what the cargo cost, and the cargo's upkeep. While it carries them the transport charges the kingdom the cargo's upkeep instead of its own ([economy](economy.toml)). The cost half is only state a save carries: it would make the transport's cost read as the cargo's, but nothing in AA reads a transport's cost. The cost is what a transport refunds when it gets home having put nothing out ([deliveries](deliveries.toml#boat-returns)); nothing else in AA reads a transport's cost: scores, the computer player's sense of worth, other refunds and kill values all go by templates or combat value, and the one figure worked out from a thing's cost, what attaching it to an HQ costs, is never asked of a transport. A summoned, map-edge or trigger delivery has no cost and the upkeep of the delivered template plus that of every man it will put out; a unit bought at a building and sent in brings the cost and upkeep it was bought with. Both are emptied (every amount 0, the count as it was) as the first thing is put out (when `started` is set), or when it gets home with nothing put out. A transport whose regiment found no room keeps both until then, and a trigger's boat in that state keeps them for good ([deliveries](deliveries.toml#trigger-boat-stranded)). Same in both games.'''
 
 [[topic.rule]]
 id = "summon-point"
@@ -290,12 +290,16 @@ text = '''`delivered_name` (version 5 on): the name the delivered actor is given
 [[topic.rule]]
 id = "last-delivered-next-slot"
 tags = ["code"]
-text = '''`last_delivered` (version 4 on): with a layout, the thing id of the regiment it's delivering, set as the regiment is made; each later member is put into that regiment. 0 before then, and always 0 for a single thing. `next_slot`: the layout slot to look from for the next member, one past the last slot put out; empty slots are skipped.'''
+text = '''
+`last_delivered` (version 4 on): with a layout, the thing id of the regiment it's delivering, set as the regiment is made; each later member is put into that regiment. 0 before then, and always 0 for a single thing.
+
+`next_slot`, despite its name, counts the layout's places ([number-of-men](deliveries.toml#number-of-men)), from 0, not its slots: it's the place to look from for the next member, one past the place of the last one put out. So partway through a slot of several men it's the next of that slot's places. Empty places are counted: they're passed over when the next member is looked for, so after the last man it's one past his place, whatever empty places follow. 0 until the first is out, and always 0 for a single thing. With no place empty it equals `num_delivered`: 2 with two of a paratrooper regiment's first three riflemen out, 9 with all nine.
+'''
 
 [[topic.rule]]
 id = "delivery-hq"
 tags = ["code"]
-text = '''`hq` (version 6 on): the HQ the delivered organization attaches to, 0 for none.'''
+text = '''`hq` (version 6 on): the HQ the delivered organization attaches to, 0 for none. It's the place the transport holds there, so it goes to 0 as the regiment appears and takes that place over, or if the HQ is lost first ([supply](supply.toml)); a transport whose regiment found no room keeps it.'''
 
 [[topic.rule]]
 id = "deliveries-empty-shipped"
