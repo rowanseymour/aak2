@@ -280,7 +280,7 @@ text = '''Bombarding is the exception: a bombard target that moves and can no lo
 [[topic.rule]]
 id = "effects-hidden-in-fog"
 tags = ["code"]
-text = '''Temporary visual effects aren't created where the local side can't see ([effects](effects.toml)).'''
+text = '''Visual effects follow the local side's sight, a vehicle's lights and a building's lit windows included: those on their own by their spot ([effects](effects.toml#fog-culling)), attached ones by their thing ([hidden](effects.toml#hidden-with-thing) or [remembered](effects.toml#remembered-thing-effects)).'''
 
 [[topic.rule]]
 id = "fogged-sounds"

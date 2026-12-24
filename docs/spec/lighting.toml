@@ -461,8 +461,8 @@ text = '''With AA's presets that makes `sun_night` (diffuse sum 1.5) night and `
 
 [[topic.rule]]
 id = "nightonly-effects"
-tags = ["code", "guess"]
-text = '''`nightonly` effects (AA's lit windows and doors, headlights and spotlights in `Effects/lit_windows.tgi`, `headlights.tgi`, `spotlights.tgi`) show only at night and are hidden by day, checked continuously, so they appear and vanish as the sun changes.'''
+tags = ["code", "data"]
+text = '''`nightonly` effects (AA's lit windows and doors, headlights and spotlights in `Effects/lit_windows.tgi`, `headlights.tgi`, `spotlights.tgi`) show only at night and are hidden by day, checked every frame, so they appear and vanish as the sun changes. At night they still show only as their thing does: not on one hidden in the fog ([effects](effects.toml#hidden-with-thing)), nor on most remembered buildings ([effects](effects.toml#remembered-thing-effects)).'''
 
 [[topic.rule]]
 id = "nothing-else-depends"
