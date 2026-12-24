@@ -139,10 +139,12 @@ pub(super) enum Work {
         organization: usize,
         order: Option<Command>,
     },
-    /// The builder `organization`, given this order, or left at the work
-    /// it's already on, which adds `bonus` to the goal's worth.
-    Construct {
+    /// The builder or truck `organization` sent to `region` with this order,
+    /// or left at the work it's already on, which adds `bonus` to the goal's
+    /// worth.
+    Sent {
         organization: usize,
+        region: usize,
         order: Option<Command>,
         bonus: f32,
     },

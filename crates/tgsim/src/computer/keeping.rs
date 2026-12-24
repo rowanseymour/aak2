@@ -260,10 +260,7 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let priority = d.base_priority + planner.fuzz(d.fuzzy_factor) + economic + denial;
         let work = match riddance {
             Riddance::Sell(b) => Work::Order(Command::Sell { building: b }),
-            Riddance::Disband(r) => Work::Unit {
-                organization: r,
-                order: Some(Command::Disband { organization: r }),
-            },
+            Riddance::Disband(r) => Work::Order(Command::Disband { organization: r }),
         };
         out.push(Goal {
             key: Key::Destroy(piece),

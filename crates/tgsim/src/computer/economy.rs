@@ -638,9 +638,11 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Unpack(r),
             priority: priority.max(0.001),
             cost: 0.0,
-            work: Work::Unit {
+            work: Work::Sent {
                 organization: r,
+                region,
                 order,
+                bonus: 0.0,
             },
         });
     }
@@ -743,10 +745,11 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Attach(r),
             priority,
             cost: 0.0,
-            work: Work::Unit {
-                organization: r,
-                order: Some(Command::Attach { organization: r }),
-            },
+            // It leaves the company on whatever goal it serves
+            // ([computer-players#attach-goal]).
+            //
+            // [computer-players#attach-goal]: ../../../../docs/spec/computer-players.toml
+            work: Work::Order(Command::Attach { organization: r }),
         });
     }
     out
@@ -805,6 +808,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let guarded = world.guard_zones(picture.player);
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
+        let reaches = |r: usize| liking::distance_to(picture, r, region, false).is_some();
         // A site of the building it settled on, still going up at its
         // spot, keeps the choice and is worked on rather than built again.
         let kept = (planner.economy.sites.get(&region))
@@ -821,8 +825,10 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             // there's one free to join it.
             let at_work = || has.iter().copied().filter(|&r| works(r));
             let kept = at_work().find(|&r| planner.serving_of(r).is_none_or(|k| *k == key));
-            let free =
-                || (builders.iter().copied()).find(|&r| world.mend_target(r, piece).is_some());
+            let free = || {
+                (builders.iter().copied())
+                    .find(|&r| reaches(r) && world.mend_target(r, piece).is_some())
+            };
             let Some(r) = kept.or_else(free).or_else(|| at_work().next()) else {
                 continue;
             };
@@ -841,8 +847,9 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
                 key,
                 priority,
                 cost: 0.0,
-                work: Work::Construct {
+                work: Work::Sent {
                     organization: r,
+                    region,
                     order,
                     bonus,
                 },
@@ -877,7 +884,9 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         let Some((weight, template, at)) = own else {
             continue;
         };
-        let Some(&r) = (builders.iter()).find(|&&r| world.buildable(r).contains(template)) else {
+        let Some(&r) =
+            (builders.iter()).find(|&&r| reaches(r) && world.buildable(r).contains(template))
+        else {
             continue;
         };
         planner.economy.sites.insert(region, (template.clone(), at));
@@ -889,8 +898,9 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             key: Key::Construct(region),
             priority: weight + strongest(flared),
             cost: world.site_cost(template),
-            work: Work::Construct {
+            work: Work::Sent {
                 organization: r,
+                region,
                 order: Some(Command::Build {
                     organization: r,
                     template: template.clone(),
