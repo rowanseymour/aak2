@@ -49,9 +49,14 @@ Read the run's `report.json` and look at its screenshots. Then:
 - **The playtester**: how well it played, from `log/calls.jsonl`, each call as asked and answered: surveys taken, the requests that
   failed and why, whether it waited too long to see what needed it, time spent stuck or going round in circles, and objectives it could have
   completed but didn't.
-- **How the game ran**: the report's `perf`, the frame and tick times the game kept. Go by
-  the ticks: the match is paused while the playtester thinks and has no window, so its frame
-  times say little.
+- **Where time was lost**: the report's `timeline.lost` lists the longest pauses, where the game
+  fell behind, quiet stretches played slowly, orders refused over and over and stretches with no
+  objective moving on. Say why for those that matter, from the calls and screenshots of their
+  surveys: the game, the map, the playtester or the machine.
+- **How the game ran**: the report's `perf`: the average frame rate, the dips, when each came
+  and what held it up, and the ticks. Go by the ticks more than the frames, since a run has no
+  window. Dips held up by a different part each time, or by nothing in the ticks, look like the
+  machine's stalls rather than the game's.
 - **Shots**: copy any screenshot good enough for the README, whether or not the playtester
   picked it, to the `shots` folder `docs/playtesting.md` describes: something happening, well
   framed, with no "Paused" or panel over it. Most runs have none or a few.
@@ -59,8 +64,24 @@ Read the run's `report.json` and look at its screenshots. Then:
   Take the *Guide* mark off a point the run bore out, and correct or cut one it showed wrong,
   unless the game is what's wrong.
 
-Write that up as `summary.md` in the run's folder, with the debriefing's screenshot. Then say
-in the conversation whether the run passed, which objectives were completed, the findings
-you'd keep in a line each, how the playtester did and how the game ran, and give the run's
-folder. Show the debriefing's screenshot, and those of the findings you kept, sent as files if
-you can.
+Write that up as `judgement.json` in the run's folder, in plain text, leaving out what there's
+nothing to say on. `finding` and `lost` count from 1 in the report's lists, and a `verdict` is
+a word or two, such as "Game's fault", "Playtester's mistake", "Tools" or "Not proven":
+
+```json
+{"summary": "...", "objectives": "...", "playtester": "...", "game": "...",
+ "findings": [{"finding": 1, "verdict": "Game's fault", "why": "..."}],
+ "lost": [{"lost": 2, "why": "..."}]}
+```
+
+Then put it in the report:
+
+```sh
+python3 tools/playtest/playtest.py report RUN
+```
+
+Then say in the conversation whether the run passed, which objectives were completed, the
+findings you'd keep in a line each, where time was lost, how the playtester did and how the game
+ran, with its average frame rate and worst dips, and link to the run's `report.html` by its full
+path. Don't publish it as an artifact. Show the debriefing's screenshot, and those of the
+findings you kept, sent as files if you can.

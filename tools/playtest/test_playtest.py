@@ -73,10 +73,35 @@ class Finished(unittest.TestCase):
         self.assertEqual([c["survey"] for c in found["calls"]], [2, 2, 3, 3, 3, 4, 4])
         self.assertEqual((found["time"], found["screenshot"]), (30.0, "log/004-screenshot.png"))
         self.assertEqual((report["surveys"], report["failed_requests"]), (4, 2))
-        written = (self.dir / "report.md").read_text()
-        self.assertIn("### 1. At survey 4, 30 game seconds\n\nthe truck stopped", written)
-        self.assertIn("## Objectives: 1/2 completed", written)
         self.assertEqual(json.loads((self.dir / "report.json").read_text()), report)
+
+    def test_the_page_holds_the_report_whatever_was_said(self):
+        self.played(survey(1, 5.0))
+        said = "it said </script><!-- and stopped"
+        report = self.finish({"findings": [{"survey": 1, "finding": said}]})
+        page = (self.dir / "report.html").read_text()
+        self.assertNotIn(playtest.REPORT_GOES, page)
+        self.assertNotIn("said </script>", page)
+        line = next(line for line in page.splitlines() if line.startswith("const R = "))
+        self.assertEqual(json.loads(line.removeprefix("const R = ").removesuffix(";")), report)
+        self.assertEqual(report["pictures"], {"1": {"screenshot": "log/001-screenshot.png"}})
+
+    def test_a_run_that_kept_no_calls_has_no_report_to_write_again(self):
+        self.finish()
+        with self.assertRaisesRegex(play.Failed, "none of its calls"):
+            playtest.again(self.dir)
+
+    def test_a_judgement_goes_into_the_report(self):
+        self.played(survey(1, 5.0))
+        self.finish({"findings": [{"survey": 1, "finding": "stuck"}]})
+        kept = self.dir / "judgement.json"
+        verdict = {"findings": [{"finding": 1, "verdict": "Game's fault", "why": "a wall"}]}
+        kept.write_text(json.dumps(verdict))
+        self.assertEqual(playtest.again(self.dir)["judgement"], verdict)
+        self.assertEqual(json.loads((self.dir / "report.json").read_text())["judgement"], verdict)
+        kept.write_text(json.dumps({"lost": [{"lost": 1, "why": "there's none"}]}))
+        with self.assertRaisesRegex(play.Failed, "lost"):
+            playtest.again(self.dir)
 
     def test_the_start_is_the_first_survey_faded_in(self):
         self.played(survey(1, 0.0), survey(2, 6.0))
