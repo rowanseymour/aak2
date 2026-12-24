@@ -536,7 +536,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
                     }
                 };
                 if what.body.tile_locked {
-                    at = snapped(at);
+                    at = crate::snap_to_half_tiles(at);
                 }
                 let Some(spot) = self.valid(group, what, at, FACING, (true, shrink)) else {
                     continue;
@@ -596,7 +596,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
             return false;
         };
         let at = match body.tile_locked {
-            true => snapped(at),
+            true => crate::snap_to_half_tiles(at),
             false => at,
         };
         let o = Obstacle {
@@ -653,7 +653,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
         self.search_facing(template, numbers);
         let spot = match position {
             Some(at) => {
-                let snapped = body.tile_locked.then(|| snapped(at));
+                let snapped = body.tile_locked.then(|| crate::snap_to_half_tiles(at));
                 let within = group.required.iter().find(|r| r.template == *template);
                 let reach = within.map_or(0.0, |r| r.distance_max);
                 let at = snapped.filter(|&s| distance(s, at) <= reach).unwrap_or(at);
@@ -1122,12 +1122,6 @@ fn tile_square(tile: Tile) -> Obstacle {
             height: TILE,
         },
     )
-}
-
-/// `at` on the half-tile grid.
-fn snapped(at: [f32; 2]) -> [f32; 2] {
-    let step = TILE / 2.0;
-    at.map(|c| (c / step).round() * step)
 }
 
 fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
