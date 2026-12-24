@@ -2,40 +2,65 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// An id the game matches ignoring case, such as a template's or terrain's
 /// `IDS`: equal, hashed and ordered by its ASCII-lower-case form, but kept
 /// as written.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Id(Box<str>);
+#[derive(Clone)]
+pub struct Id {
+    text: Box<str>,
+    /// Of its lower-case form, worked out once as ids are looked up far
+    /// more often than they're made.
+    hash: u64,
+}
 
 impl Id {
-    pub fn as_str(&self) -> &str {
-        &self.0
+    fn new(text: Box<str>) -> Id {
+        // FNV-1a.
+        let hash = folded(&text).fold(0xcbf2_9ce4_8422_2325, |h: u64, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        Id { text, hash }
     }
 
-    fn folded(&self) -> impl Iterator<Item = u8> + '_ {
-        self.0.bytes().map(|b| b.to_ascii_lowercase())
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+/// An id's bytes as they're compared.
+fn folded(text: &str) -> impl Iterator<Item = u8> + '_ {
+    text.bytes().map(|b| b.to_ascii_lowercase())
+}
+
+impl Serialize for Id {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.text.serialize(to)
+    }
+}
+
+impl<'de> Deserialize<'de> for Id {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Id, D::Error> {
+        Box::deserialize(from).map(Id::new)
     }
 }
 
 impl From<&str> for Id {
     fn from(s: &str) -> Self {
-        Id(s.into())
+        Id::new(s.into())
     }
 }
 
 impl From<String> for Id {
     fn from(s: String) -> Self {
-        Id(s.into())
+        Id::new(s.into())
     }
 }
 
 impl PartialEq for Id {
     fn eq(&self, other: &Self) -> bool {
-        self.0.eq_ignore_ascii_case(&other.0)
+        self.hash == other.hash && self.text.eq_ignore_ascii_case(&other.text)
     }
 }
 
@@ -43,29 +68,25 @@ impl Eq for Id {}
 
 impl PartialEq<str> for Id {
     fn eq(&self, other: &str) -> bool {
-        self.0.eq_ignore_ascii_case(other)
+        self.text.eq_ignore_ascii_case(other)
     }
 }
 
 impl PartialEq<&str> for Id {
     fn eq(&self, other: &&str) -> bool {
-        self.0.eq_ignore_ascii_case(other)
+        self.text.eq_ignore_ascii_case(other)
     }
 }
 
 impl Hash for Id {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for b in self.folded() {
-            state.write_u8(b);
-        }
-        // As `str` does, so that ids hashed in sequence stay distinct.
-        state.write_u8(0xff);
+        state.write_u64(self.hash);
     }
 }
 
 impl Ord for Id {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.folded().cmp(other.folded())
+        folded(&self.text).cmp(folded(&other.text))
     }
 }
 
@@ -77,13 +98,13 @@ impl PartialOrd for Id {
 
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.text)
     }
 }
 
 impl fmt::Debug for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        fmt::Debug::fmt(&self.text, f)
     }
 }
 

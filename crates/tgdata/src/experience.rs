@@ -114,26 +114,45 @@ pub struct CombatEffect {
 
 impl CombatEffect {
     /// The two together, as a thing holding both has them.
-    pub fn with(self, other: &CombatEffect) -> CombatEffect {
-        CombatEffect {
-            attack: self.attack + other.attack,
-            melee: self.melee + other.melee,
-            ranged: self.ranged + other.ranged,
-            defense: self.defense + other.defense,
-            health: self.health + other.health,
-            recharge: self.recharge + other.recharge,
-            projectile_range: self.projectile_range + other.projectile_range,
-            bombard_range: self.bombard_range + other.bombard_range,
-            speed: self.speed + other.speed,
-            heal: self.heal + other.heal,
-            efficiency: self.efficiency.with(other.efficiency),
-            resists: [self.resists, other.resists.clone()].concat(),
-            periodic: [self.periodic, other.periodic.clone()].concat(),
-            extra: [self.extra, other.extra.clone()].concat(),
-            immune: [self.immune, other.immune.clone()].concat(),
-            requires: Vec::new(),
-            cv_bias: self.cv_bias + other.cv_bias,
-        }
+    pub fn with(mut self, other: &CombatEffect) -> CombatEffect {
+        // Naming every field has a new one fail to build until it's added.
+        let CombatEffect {
+            attack,
+            melee,
+            ranged,
+            defense,
+            health,
+            recharge,
+            projectile_range,
+            bombard_range,
+            speed,
+            heal,
+            efficiency,
+            resists,
+            periodic,
+            extra,
+            immune,
+            requires: _,
+            cv_bias,
+        } = other;
+        self.attack += attack;
+        self.melee += melee;
+        self.ranged += ranged;
+        self.defense += defense;
+        self.health += health;
+        self.recharge += recharge;
+        self.projectile_range += projectile_range;
+        self.bombard_range += bombard_range;
+        self.speed += speed;
+        self.heal += heal;
+        self.efficiency = self.efficiency.with(*efficiency);
+        self.resists.extend_from_slice(resists);
+        self.periodic.extend_from_slice(periodic);
+        self.extra.extend_from_slice(extra);
+        self.immune.extend_from_slice(immune);
+        self.requires.clear();
+        self.cv_bias += cv_bias;
+        self
     }
 
     /// What it adds to resistance to damage of `kind`.

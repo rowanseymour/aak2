@@ -48,7 +48,7 @@ impl World {
         on: &[Thing],
     ) -> impl Iterator<Item = &'a E> + use<'a, E, H> {
         let ids = self.bearing_ids(table, requires, owner, template, held, on, false);
-        ids.into_iter().filter_map(|p| table.get(p))
+        ids.into_iter().filter_map(|(_, e)| e)
     }
 
     /// [`World::bearing`] after its template's own properties, each
@@ -64,12 +64,12 @@ impl World {
         on: &[Thing],
     ) -> impl Iterator<Item = &'a E> + use<'a, E, H> {
         let ids = self.bearing_ids(table, requires, owner, template, held, on, true);
-        ids.into_iter().filter_map(|p| table.get(p))
+        ids.into_iter().filter_map(|(_, e)| e)
     }
 
-    /// The properties of `table` that [`World::bearing`] gives, its
-    /// template's own first where `own`, each once, less the copies taken
-    /// from what it's for, `on`.
+    /// The properties [`World::bearing`] goes by, each with what `table`
+    /// has for it, if anything: its template's own first where `own`, each
+    /// once, less the copies taken from what it's for, `things`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn bearing_ids<'a, E>(
         &'a self,
@@ -80,31 +80,32 @@ impl World {
         held: impl IntoIterator<Item = &'a Held> + 'a,
         things: &[Thing],
         own: bool,
-    ) -> Vec<&'a Id> {
+    ) -> Vec<(&'a Id, Option<&'a E>)> {
         let kind = self.rules.kinds.get(template);
-        let on = |p: &Id| {
-            table
-                .get(p)
-                .is_some_and(|e| self.qualifies(template, requires(e)))
-        };
-        let mut ids: Vec<&'a Id> = match (own, kind) {
+        // As `World::qualifies` has it, but with its kind looked up once.
+        let qualifies =
+            |e: &&E| (requires(e).iter()).all(|p| kind.is_some_and(|k| k.properties.contains(p)));
+        let mut ids: Vec<(&'a Id, Option<&'a E>)> = match (own, kind) {
             (true, Some(k)) => (k.properties.iter().enumerate())
                 .filter(|&(i, p)| !k.properties[..i].contains(p) && self.keeps_own(things, p))
-                .map(|(_, p)| p)
+                .map(|(_, p)| (p, table.get(p)))
                 .collect(),
             _ => Vec::new(),
         };
         // A technology its side holds has a grant, so a copy unless one was
         // taken.
         let left = |p: &Id| self.lost.is_empty() || self.keeps_side_copy(owner, things, p);
-        for p in self.technologies_of(owner).filter(|p| on(p) && left(p)) {
-            if !ids.contains(&p) {
-                ids.push(p);
+        for p in self.technologies_of(owner) {
+            let Some(e) = table.get(p).filter(qualifies) else {
+                continue;
+            };
+            if left(p) && !ids.iter().any(|(q, _)| *q == p) {
+                ids.push((p, Some(e)));
             }
         }
         for h in held {
-            if !ids.contains(&&h.property) {
-                ids.push(&h.property);
+            if !ids.iter().any(|(q, _)| **q == h.property) {
+                ids.push((&h.property, table.get(&h.property)));
             }
         }
         ids
