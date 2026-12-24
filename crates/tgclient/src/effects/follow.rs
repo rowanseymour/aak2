@@ -3,14 +3,14 @@
 
 use bevy::prelude::*;
 use tgdata::Decal;
-use tgrender::decals::{DecalMaterial, decal_colour};
-use tgrender::screen::OnScreen;
+use tgrender::decals::{DecalMaterial, decal_colour, drape};
+use tgrender::screen::{OnScreen, ScreenTest};
 
-use crate::Sim;
 use crate::ui::visible;
 use crate::views::BuildingView;
+use crate::{Loaded, Sim};
 
-use super::{Effect, Effects, Follow, NightOnly, NotInFilm, Stopped, Subject, Tied};
+use super::{Effect, Effects, Follow, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied};
 
 /// A picture laid on the ground that takes time to show or to go.
 #[derive(Component)]
@@ -23,6 +23,55 @@ pub(super) struct Fading {
     pub(super) settled: bool,
     /// `made` and `life` are on the wall clock rather than the game's.
     pub(super) real: bool,
+}
+
+/// The most game seconds a picture spins by in one frame.
+const LONGEST_SPIN: f32 = 0.2;
+
+/// A picture laid on the ground that's laid again as it moves with what
+/// it's on, or spins
+/// ([effects](../../../../docs/spec/effects.toml#decal-spin)).
+#[derive(Component)]
+pub(super) struct Lying {
+    pub(super) decal: Decal,
+    /// What it moves with, and where on that it is, until it's stopped.
+    pub(super) on: Option<(Entity, OnThing)>,
+    /// It keeps the way it was turned when made, however its thing turns.
+    pub(super) own_way: bool,
+    /// Where it lies, turned as it is but for its spin.
+    pub(super) at: Transform,
+    /// Degrees it's spun, clockwise from above.
+    pub(super) spun: f32,
+}
+
+impl Lying {
+    /// Takes it on by a frame of `secs`, its thing now placed at `root` if
+    /// it's on one; whether it's to be laid again. Following a thing's
+    /// facing as it moves undoes the spin.
+    pub(super) fn step(&mut self, root: Option<&Transform>, secs: f32) -> bool {
+        let was = self.at;
+        if let (Some((_, on)), Some(root)) = (&self.on, root) {
+            let placed = on.place(root);
+            self.at.translation = placed.translation;
+            if !self.own_way {
+                self.at.rotation = placed.rotation;
+            }
+        }
+        let moved = self.at != was;
+        if moved && !self.own_way {
+            self.spun = 0.0;
+            return true;
+        }
+        let spin = self.decal.spin * secs.min(LONGEST_SPIN);
+        self.spun = (self.spun + spin) % 360.0;
+        moved || spin != 0.0
+    }
+
+    /// Where it lies, spin and all.
+    pub(super) fn placed(&self) -> Transform {
+        let spin = Quat::from_rotation_y(-self.spun.to_radians());
+        self.at.with_rotation(spin * self.at.rotation)
+    }
 }
 
 /// Seconds a picture laid on the ground takes to show, given its own time
@@ -49,6 +98,13 @@ pub(super) fn opacity([rise, fall]: [f32; 2], age: f32, life: Option<f32>) -> f3
     }
 }
 
+/// Whether a picture that ends fades out rather than going at once: not
+/// off screen ([effects](../../../../docs/spec/effects.toml#decal-end)),
+/// nor hidden, as in the fog, where it would give away what it was on.
+pub(super) fn goes_slowly(fade: [f32; 2], shown: Visibility, on_screen: Option<bool>) -> bool {
+    fade[1] > 0.0 && shown != Visibility::Hidden && on_screen != Some(false)
+}
+
 /// What [`follow`] reads and moves of an effect.
 pub(super) type Playing<'a> = (
     Entity,
@@ -56,6 +112,7 @@ pub(super) type Playing<'a> = (
     Option<&'a Follow>,
     Option<&'a Tied>,
     Option<&'a mut Fading>,
+    Option<&'a mut Lying>,
     Has<Stopped>,
     Has<NightOnly>,
     Has<NotInFilm>,
@@ -87,6 +144,7 @@ pub(super) fn follow(
         follow,
         tied,
         fading,
+        lying,
         stopped,
         nightly,
         unfilmed,
@@ -107,12 +165,21 @@ pub(super) fn follow(
         let orphaned = tied.is_some_and(|t| stays(t.0).is_none());
         if stopped || orphaned {
             // A picture with a time to go in goes over it, from however
-            // much of it shows.
-            match fading.filter(|f| f.decal.fade[1] > 0.0) {
+            // much of it shows, left where it lies.
+            let on_screen = screens.get(e).map(|on| on.0);
+            match fading.filter(|f| goes_slowly(f.decal.fade, *visibility, on_screen.ok())) {
                 Some(mut f) => {
                     (f.life, f.settled) = (Some((clock - f.made) as f32), false);
                     effect.ends = Some(clock + f64::from(f.decal.fade[1]));
                     commands.entity(e).remove::<(Tied, Stopped)>();
+                    if let Some(mut lying) = lying {
+                        lying.on = None;
+                    }
+                    if on_screen.is_ok() {
+                        effect.discard = true;
+                        let reach = f.decal.size * std::f32::consts::FRAC_1_SQRT_2;
+                        commands.entity(e).insert(ScreenTest::sphere(reach));
+                    }
                 }
                 None => commands.entity(e).despawn(),
             }
@@ -190,6 +257,37 @@ pub(super) fn shown_with(shown: Visibility, now: bool) -> Visibility {
         Visibility::Hidden => Visibility::Hidden,
         _ if !now => Visibility::Hidden,
         _ => Visibility::Inherited,
+    }
+}
+
+/// Lays pictures on the ground again as they move or spin. One that isn't
+/// seen waits as it was.
+pub(super) fn lay(
+    time: Res<Time>,
+    loaded: Res<Loaded>,
+    anchors: Query<&Transform, Without<Lying>>,
+    mut laid: Query<(
+        &mut Lying,
+        &Mesh3d,
+        &mut Transform,
+        &Visibility,
+        Option<&OnScreen>,
+    )>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (mut lying, mesh, mut transform, visibility, on_screen) in &mut laid {
+        if *visibility == Visibility::Hidden || on_screen.is_some_and(|on| !on.0) {
+            continue;
+        }
+        let root = lying.on.as_ref().and_then(|(a, _)| anchors.get(*a).ok());
+        if !lying.step(root, time.delta_secs()) {
+            continue;
+        }
+        let (shape, at) = drape(&loaded.map.ground, &lying.decal, &lying.placed());
+        if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+            *mesh = shape;
+        }
+        *transform = at;
     }
 }
 

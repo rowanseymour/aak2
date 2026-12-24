@@ -2435,6 +2435,8 @@ pub struct Vfx {
     pub decal_fade_time: Option<[f32; 2]>,
     /// One laid on the ground is turned a random way.
     pub random_orientation: Option<bool>,
+    /// How fast one laid on the ground spins.
+    pub rotate_degrees_per_sec: Option<f32>,
     /// One laid on the ground is stretched to an oval round what it's
     /// attached to.
     pub oval_shape: Option<bool>,

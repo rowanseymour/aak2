@@ -275,7 +275,7 @@ text = '''`required_properties` on the property (Blitzkrieg's `tank`, for exampl
 [[topic.rule]]
 id = "property-per-thing"
 tags = ["code"]
-text = '''The property belongs to the unit or building, not its regiment: men who join the regiment later, replacements included, don't have it, and it goes when the thing dies. A unit that leaves its regiment keeps it for the rest of its time, and so does one that joins another. Nothing ends it early on a rout.'''
+text = '''The property belongs to the unit or building, not its regiment: men who join the regiment later, replacements included, don't have it. A thing that dies holding it keeps it until its remains are taken off the map ([below](#whenadded-effects)). A unit that leaves its regiment keeps it for the rest of its time, and so does one that joins another. Nothing ends it early on a rout.'''
 
 [[topic.rule]]
 id = "recast-not-held"
@@ -285,7 +285,7 @@ text = '''Casting an operation again where its property still holds is never hel
 [[topic.rule]]
 id = "whenadded-effects"
 tags = ["code", "data"]
-text = '''Each thing gets the property's `WhenAdded` effects as it gains it, attached to it; a command's `target_flags` picks by the thing (Courage shows its small cloud on `+infantry`, its large one on `+vehicle`). Every lasting visual among them (tints, ground decals, cloud and flag models) ends with the property.'''
+text = '''Each thing gets the property's `WhenAdded` effects as it gains it, attached to it; a command's `target_flags` picks by the thing (Courage shows its small cloud on `+infantry`, its large one on `+vehicle`). Every lasting visual among them (tints, ground decals, cloud and flag models) ends with the property; on a thing that dies holding it, they last until its [remains](combat.toml#death-ability-and-remains) are taken off the map. A ground decal then fades where it lay ([effects](effects.toml#decal-end)).'''
 
 [[topic.rule]]
 id = "property-end"
