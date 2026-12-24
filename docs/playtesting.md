@@ -267,12 +267,12 @@ claude -p "/playtest tutorial01" --model opus \
   "Bash(python3 tools/playtest/playtest.py:*)" --max-budget-usd 10
 ```
 
-A run leaves a folder under its map's in the main checkout's `target/playtest/`, even from a
+A run leaves a folder under its map's in the main checkout's `playtests/`, even from a
 worktree, such as
-`target/playtest/aa/tutorial01/`, which `start` names. One run plays at a time on a machine,
+`playtests/aa/tutorial01/`, which `start` names. One run plays at a time on a machine,
 since the playtester attaches to a set port. The map's folder also has its
 `history.md`, a row per run of how it went, kept out of the repository since every run adds to
-it. Screenshots from any run that would do for the README gather in `target/playtest/shots/`,
+it. Screenshots from any run that would do for the README gather in `playtests/shots/`,
 named for where they're from, such as `aa-tutorial01-modern-20261222-200820-023.png`, for a person
 to pick from. The run's folder has:
 
