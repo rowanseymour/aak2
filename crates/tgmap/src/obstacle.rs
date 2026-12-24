@@ -3,7 +3,7 @@
 
 use tgdata::Shape;
 
-use crate::pathing::{covered, span, spanned, spans_meet};
+use crate::pathing::{covers, span, spanned, spans_meet};
 use crate::tile::Tile;
 
 /// An object that keeps movers off the ground under it.
@@ -180,7 +180,7 @@ impl Obstacle {
 
     /// Whether it keeps movers off a tile.
     pub fn covers(&self, tile: Tile) -> bool {
-        covered(self).contains(&tile)
+        covers(self, tile)
     }
 
     /// The tiles under its soft shape's box, some perhaps off the map.
