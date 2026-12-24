@@ -66,6 +66,7 @@ fn times(colour: Color, [r, g, b]: [f32; 3]) -> Color {
 impl Tintable for StandardMaterial {
     fn multiply(&mut self, by: [f32; 3]) {
         self.base_color = times(self.base_color, by);
+        self.emissive = times(self.emissive.into(), by).to_linear();
     }
 }
 
@@ -207,5 +208,15 @@ mod tests {
         let copy = tinted(&plain, Tint([0.5, 1.0, 0.25]));
         assert_eq!(copy.extension.colour, Vec4::new(0.4, 0.4, 0.25, 1.0));
         assert_eq!(copy.base.base_color.to_linear().blue, 0.25);
+    }
+
+    #[test]
+    fn a_tint_colours_what_glows() {
+        let plain = StandardMaterial {
+            emissive: LinearRgba::new(1.0, 1.0, 1.0, 0.0),
+            ..default()
+        };
+        let copy = tinted(&plain, Tint([0.5, 1.0, 0.25]));
+        assert_eq!(copy.emissive, LinearRgba::new(0.5, 1.0, 0.25, 0.0));
     }
 }

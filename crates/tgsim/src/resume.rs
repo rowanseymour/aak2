@@ -37,7 +37,7 @@ impl World {
             let Some(&Named::Piece(Piece::Organization(r))) = named.get(id) else {
                 continue;
             };
-            let owner = self.organizations[r].owner;
+            let (owner, facing) = (self.organizations[r].owner, self.organizations[r].facing);
             let o = &orders[id];
             let given =
                 (o.current.iter().map(|c| (c, false))).chain(o.queued.iter().map(|c| (c, true)));
@@ -66,6 +66,8 @@ impl World {
                     log::debug!("organization {id} can't carry on {carried:?}");
                 }
             }
+            let beside = matches!(o.current, Some(Carried::GuardThing(_)));
+            self.face_as_saved(r, facing, beside);
         }
         // Orders given back aren't news to anyone.
         self.notices.truncate(told);
@@ -168,6 +170,25 @@ impl World {
                 unit.speed = speed;
             }
         }
+    }
+
+    /// Turns the regiment at `r` back to the `facing` it was saved with
+    /// where an order given back sent it to where it already stands, which
+    /// had it face the way there. One told which way to face does so, but
+    /// one guarding `beside` something was told none
+    /// ([saved-state#guard-state]).
+    ///
+    /// [saved-state#guard-state]: ../../../docs/spec/saved-state.toml
+    fn face_as_saved(&mut self, r: usize, facing: [f32; 2], beside: bool) {
+        let o = &self.organizations[r];
+        let sent = o.task.pending.is_some() || o.route_end.is_some();
+        let told = o.turn_to.is_some() && !beside;
+        if o.facing == facing || sent || told || self.lone(r) {
+            return;
+        }
+        let organization = &mut self.organizations[r];
+        (organization.facing, organization.turn_to) = (facing, None);
+        self.take_places(r);
     }
 
     /// Puts the organization at `r` back in the `spirit` its morale had
@@ -429,15 +450,15 @@ impl World {
     /// ([saved-state#engage-targets-in-reach]). Each must be an enemy
     /// still there, within its operational range, with something its
     /// members can fire on. It must also be inside the control zone round
-    /// where the organization is saved, its leader, unless it's what the
-    /// organization was ordered to attack. A tier 1 thing, such as a city
-    /// block, is kept only as that.
+    /// where the organization is saved, unless it's what the organization
+    /// was ordered to attack. A tier 1 thing, such as a city block, is kept
+    /// only as that.
     ///
     /// [saved-state#engage-targets-in-reach]: ../../../docs/spec/saved-state.toml
     fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
         let o = &self.organizations[r];
         let reach = o.control(&self.rules.guard_rules);
-        let zone = self.pathing.zone(self.saved_leader_position(r), reach);
+        let zone = self.pathing.zone(self.saved_regiment_position(r), reach);
         let inside = move |p: Piece| match p {
             Piece::Organization(e) => {
                 (self.survivors(e)).any(|u| zone.holds(self.saved_position(u)))
@@ -516,11 +537,24 @@ impl World {
             .unwrap_or(unit.position)
     }
 
-    /// Where a saved game should put the organization at `r`: at its
-    /// leader as saved, so its members are within its control zone
-    /// ([saved-state#members-with-regiment-on-load]).
+    /// Where a saved game should put the organization at `r`: its own
+    /// position, trailing its leader's, round which loading judges which
+    /// members are with it ([saved-state#members-with-regiment-on-load]).
+    /// One unpacked is where it was put, and a unit on its own is where
+    /// that's saved.
     ///
     /// [saved-state#members-with-regiment-on-load]: ../../../docs/spec/saved-state.toml
+    pub fn saved_regiment_position(&self, r: usize) -> [f32; 2] {
+        let organization = &self.organizations[r];
+        match organization.unpacked_into {
+            Some(_) => organization.position,
+            None if self.lone(r) => self.saved_leader_position(r),
+            None => organization.banner.at,
+        }
+    }
+
+    /// Where a saved game has the leader of the organization at `r`, or
+    /// with none alive, the middle of it.
     pub fn saved_leader_position(&self, r: usize) -> [f32; 2] {
         let leader = self.organizations[r].leader_unit();
         match leader.filter(|&u| self.units[u].alive()) {
@@ -657,7 +691,9 @@ impl World {
 mod tests {
     use super::*;
     use crate::testing::{at_war, battle, rifle, soldier};
-    use crate::testing::{move_to, near, order, pursue, run, run_until, skirmish, world};
+    use crate::testing::{
+        move_to, near, order, pursue, raised_company, run, run_until, skirmish, world,
+    };
     use tgmap::{Domain, Pathing};
 
     /// A shell `shooter` fired with `ability` at `target`, saved with
@@ -832,6 +868,74 @@ mod tests {
         assert!(w.units.iter().all(|u| !u.moving()));
         let after: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
         assert_eq!(after, positions);
+    }
+
+    #[test]
+    fn a_guard_loaded_at_its_post_faces_the_way_it_did() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        let facing = [0.6, -0.8];
+        w.organizations[0].facing = facing;
+        let [x, y] = w.organizations[0].position;
+        let guard = Carried::Guard {
+            at: [x + 0.2, y + 0.1],
+            facing: None,
+        };
+        let orders = Orders {
+            current: Some(guard),
+            queued: Vec::new(),
+        };
+        w.resume_orders(&HashMap::from([(w.organizations[0].id, orders)]));
+        assert!(w.organizations[0].task.guard.is_some());
+        assert_eq!(w.organizations[0].facing, facing);
+        assert!(w.units.iter().all(|u| u.end_facing == facing));
+    }
+
+    #[test]
+    fn a_guard_loaded_beside_what_it_guards_faces_the_way_it_did() {
+        let mut w = battle(&[1, 1], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let (post, away) = w.beside(0, Piece::Organization(1));
+        let facing = [-away[0], -away[1]];
+        let o = &mut w.organizations[0];
+        (o.position, o.banner, o.facing) = (post, crate::Banner::at(post), facing);
+        w.units[0].position = post;
+        let orders = Orders {
+            current: Some(Carried::GuardThing(w.organizations[1].id)),
+            queued: Vec::new(),
+        };
+        w.resume_orders(&HashMap::from([(w.organizations[0].id, orders)]));
+        assert!(w.organizations[0].task.guard.is_some());
+        assert_eq!(w.organizations[0].facing, facing);
+        assert_eq!(w.organizations[0].turn_to, None);
+    }
+
+    #[test]
+    fn a_regiment_loaded_on_the_move_trails_its_leader_and_faces_along_its_leg() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        move_to(&mut w, 7, 0, [30.0, 30.0]);
+        run(&mut w, 2.0);
+        let (at, facing) = (w.saved_regiment_position(0), w.regiment_facing(0));
+        assert_eq!(at, w.organizations[0].banner.at);
+        assert_ne!(at, w.saved_leader_position(0));
+
+        let mut fresh = world(pathing());
+        fresh.organizations[0].facing = facing;
+        let loaded = saved_and_loaded(&w, fresh);
+        assert_eq!(loaded.regiment_facing(0), facing);
+    }
+
+    #[test]
+    fn a_regiment_loads_at_its_own_position_rather_than_its_leaders() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        let mut company = raised_company(&mut w, 7);
+        company.primary = Some(0);
+        company.place([20.0, 20.0], [0.0, 1.0]);
+        company.position = Some([17.0, 20.0]);
+        let r = w.add_organization(&company);
+        assert_eq!(w.organizations[r].position, [17.0, 20.0]);
+        assert_eq!(w.saved_regiment_position(r), [17.0, 20.0]);
+        assert_eq!(w.saved_leader_position(r), [20.0, 20.0]);
     }
 
     #[test]

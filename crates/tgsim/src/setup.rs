@@ -331,9 +331,10 @@ impl World {
             self.units.push(unit);
         }
         let units: Vec<usize> = (first..self.units.len()).collect();
-        let position = match organization.primary {
-            Some(p) => self.units[first + p].position,
-            None => self.average(&units),
+        let position = match (organization.position, organization.primary) {
+            (Some(at), _) => at,
+            (None, Some(p)) => self.units[first + p].position,
+            (None, None) => self.average(&units),
         };
         let template = organization.template.clone();
         let number = match numbered {

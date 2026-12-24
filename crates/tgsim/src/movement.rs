@@ -1501,8 +1501,9 @@ impl World {
     /// on the route it saved instead ([saved-games#load-route-kept]): its
     /// leader drives on along it from where it stands, as does each member
     /// that saved a copy of its own, by thing id in `saved`; the rest are
-    /// handed copies. Its tries are kept, but its time before it may give
-    /// up runs from now.
+    /// handed copies. It goes on facing the way it was saved, along the
+    /// leg its leader is on. Its tries are kept, but its time before it may
+    /// give up runs from now.
     ///
     /// [saved-games#load-route-kept]: ../../../docs/spec/saved-games.toml
     pub(crate) fn resume_route(
@@ -1535,6 +1536,11 @@ impl World {
         let lone = self.lone(r);
         let leader_at = self.units[l].position;
         let organization = &mut self.organizations[r];
+        // One on its own faces whichever way its unit does.
+        let along = match lone {
+            true => heading(leader_at, next).or(Some(facing)),
+            false => Some(organization.facing),
+        };
         organization.task.pending = None;
         organization.settled = None;
         organization.travelling = true;
@@ -1554,7 +1560,7 @@ impl World {
             .unwrap_or(organization.current_formation());
         organization.route.clone_from(&route.points);
         organization.route_end = Some(end);
-        organization.heading = heading(leader_at, next).or(Some(facing));
+        organization.heading = along;
         (organization.stage, organization.stage_area) = (false, None);
         let exact = self.exact_move(r);
         for &u in &self.organizations[r].units {

@@ -361,6 +361,8 @@ pub struct PlacementTerrain {
 #[derive(Debug, Clone, Deserialize)]
 pub struct BodyComponent {
     pub health: Option<f32>,
+    /// The [`Vfx`] its health bar is, in place of the usual one.
+    pub health_bar_vfx_ids: Option<Id>,
     /// Run as its health crosses each command's `health`.
     #[serde(default)]
     pub when_health: Vec<Fxc>,
@@ -1314,6 +1316,10 @@ pub struct View {
     /// What its mark's rank on the minimap starts from, where it has no
     /// `minimap_icon`.
     pub radar_factor: Option<u32>,
+    /// The [`Vfx`] marking it while it's selected, and while the pointer's
+    /// on it.
+    pub selected_vfx: Option<Id>,
+    pub focused_vfx: Option<Id>,
     /// The portrait template the object display shows for it.
     pub portrait_ids: Option<Id>,
     /// How many times its idle animation plays between fidgets, at least
@@ -2268,6 +2274,10 @@ pub struct AVars {
     /// The effects damage and heal numbers are, by id.
     pub vfx_damage_numbers: Option<Id>,
     pub vfx_heal_numbers: Option<Id>,
+    /// The bars showing health, for a thing that names none of its own,
+    /// and a relay's supply stockpile.
+    pub vfx_health_bar: Option<Id>,
+    pub vfx_supply_stockpile_bar: Option<Id>,
     /// The folder in the user folder that campaign progress and saves go
     /// in, and the extension of a campaign save.
     pub campaign_save_directory: Option<String>,

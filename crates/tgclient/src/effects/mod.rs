@@ -1206,6 +1206,7 @@ mod tests {
             gyroscope: true,
             tint: None,
             decal: None,
+            fitted: None,
             text: None,
         }
     }
