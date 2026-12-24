@@ -6,7 +6,9 @@ use bevy::text::Font as Face;
 use tgdata::{Id, VfxText};
 use tgrender::camera::RtsCamera;
 
+use super::follow::only_recalled;
 use super::{Cause, Effects, Subject};
+use crate::fog::Fog;
 use crate::hud::original::lettering::{Letters, PLAIN};
 use crate::object_display::Looks;
 use crate::ui::visible;
@@ -49,6 +51,8 @@ pub(super) struct Standing {
     pub ends: Option<f32>,
     /// What it stands over, which it's hidden with.
     pub anchor: Option<Entity>,
+    /// The thing it's on, for one hidden while that's only remembered.
+    pub in_sight: Option<Subject>,
     /// The building it names, which it goes with.
     pub building: Option<usize>,
     pub in_films: bool,
@@ -147,12 +151,13 @@ pub(super) fn letter(
 pub(super) fn stand(
     mut commands: Commands,
     sim: Res<Sim>,
-    effects: Res<Effects>,
+    (effects, fog): (Res<Effects>, Res<Fog>),
     names: Res<ObjectNames>,
     time: Res<Time>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
     anchors: Query<&InheritedVisibility>,
+    things: Query<&Transform>,
     mut standing: Query<(Entity, &Standing, &Children, &mut Node, &mut Visibility)>,
     mut fonts: Query<(&mut TextFont, &ComputedNode)>,
     heights: Query<&FontHeight>,
@@ -173,12 +178,14 @@ pub(super) fn stand(
         let drawn = text
             .anchor
             .is_none_or(|a| anchors.get(a).is_ok_and(|v| v.get()));
+        let place = |e| things.get(e).ok().map(|t| t.translation);
+        let recalled = text.in_sight.is_some_and(|s| only_recalled(&fog, s, place));
         let filmed = text.in_films || !effects.film;
         let named = names.0 || !text.names;
         let up = risen(text.rise, now - text.made, text.rising);
         let at = text.from + Vec3::Y * up + transform.right() * text.right;
         let on_view = camera.world_to_viewport(&global, at).ok();
-        let Some(p) = on_view.filter(|_| drawn && filmed && named) else {
+        let Some(p) = on_view.filter(|_| drawn && !recalled && filmed && named) else {
             visibility.set_if_neq(visible(false));
             continue;
         };

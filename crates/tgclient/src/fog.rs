@@ -69,6 +69,18 @@ pub struct Fog {
 }
 
 impl Fog {
+    /// The fog where every tile stands as `seen` and the first building
+    /// shows as `look`.
+    #[cfg(test)]
+    pub(crate) fn of(seen: Seen, look: Look) -> Fog {
+        Fog {
+            tiles: vec![seen],
+            side: 1,
+            buildings: vec![look],
+            ..default()
+        }
+    }
+
     /// How the tile under `at` stands, all visible while nothing's hidden.
     pub fn at(&self, at: [f32; 2]) -> Seen {
         if self.tiles.is_empty() {
