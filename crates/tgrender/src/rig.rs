@@ -34,6 +34,8 @@ pub struct Rig {
 /// The animations a rig plays in one look.
 struct ClipSet {
     idle: Clip,
+    /// What it can idle with instead, by the animation's ids.
+    idles: Vec<(String, Clip)>,
     /// Its move animations in the order its set lists them, each with its
     /// `walk_distance` and timed per play rather than per second.
     moving: Vec<(f32, Clip)>,
@@ -142,6 +144,8 @@ impl Moves {
 #[derive(Default)]
 pub struct Clips {
     pub idle: Option<(Arc<Nif>, f32)>,
+    /// What it can idle with instead, by the animation's ids.
+    pub idles: Vec<(String, Arc<Nif>, f32)>,
     /// Its move animations, in the order its set lists them.
     pub moving: Vec<(Arc<Nif>, f32)>,
     /// What it plays once to use an ability, by the animation's ids.
@@ -348,6 +352,7 @@ impl Nodes {
         };
         Some(ClipSet {
             idle,
+            idles: bound(&clips.idles),
             moving,
             abilities: bound(&clips.abilities),
             deaths: bound(&clips.deaths),
@@ -621,6 +626,7 @@ impl Rig {
             rig: self.clone(),
             joints: joints.clone(),
             time: offset,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
@@ -719,6 +725,9 @@ pub struct Playing {
     /// Into the current animation, in seconds, or in plays of it while
     /// moving.
     time: f32,
+    /// The ids of what it idles with instead of its idle, if its set has
+    /// them.
+    idling: Option<String>,
     /// Speed in world units a second while moving.
     moving: Option<f32>,
     /// The model's scale, which its strides are made longer by.
@@ -768,6 +777,13 @@ impl ClipSet {
     fn moving_at(&self, speed: f32) -> Option<&(f32, Clip)> {
         self.moving
             .get(move_at(self.moving.iter().map(|(w, _)| *w), speed)?)
+    }
+
+    /// The animation it idles with when told to with `ids`: its idle for
+    /// none, or ones it doesn't have.
+    fn idling(&self, ids: Option<&str>) -> &Clip {
+        let other = ids.and_then(|ids| named(&self.idles, ids));
+        other.map_or(&self.idle, |i| &self.idles[i].1)
     }
 
     fn once(&self, clip: OnceClip) -> &Clip {
@@ -874,7 +890,7 @@ impl Playing {
     /// Back from its death to idling, for one that's been replaced.
     pub fn revive(&mut self) {
         if self.dying() || self.held {
-            (self.once, self.moving) = (None, None);
+            (self.once, self.moving, self.idling) = (None, None, None);
             self.time = 0.0;
             self.held = false;
             self.posed = false;
@@ -950,6 +966,22 @@ impl Playing {
         self.moving = speed;
     }
 
+    /// Idles with the animation with these ids from now on, or with its
+    /// idle for `None` or ones it doesn't have, from the start if that's
+    /// a change.
+    pub fn set_idle(&mut self, ids: Option<&str>) {
+        if self.held || self.dying() || self.idling.as_deref() == ids {
+            return;
+        }
+        let set = set_of(&self.rig, self.look);
+        let same = std::ptr::eq(set.idling(self.idling.as_deref()), set.idling(ids));
+        self.idling = ids.map(str::to_string);
+        if !same && self.moving.is_none() {
+            self.time = 0.0;
+            self.posed = false;
+        }
+    }
+
     /// Moves its clocks on by `dt` seconds.
     fn advance(&mut self, dt: f32) {
         let set = set_of(&self.rig, self.look);
@@ -958,6 +990,10 @@ impl Playing {
             let ended = once.time >= set.once(once.clip).length;
             if ended && matches!(once.clip, OnceClip::Ability(_)) {
                 self.once = None;
+                // It idles afresh.
+                if self.moving.is_none() {
+                    self.time = 0.0;
+                }
             }
         }
         if self.once.is_none() && !self.held {
@@ -982,7 +1018,8 @@ impl Playing {
             }
             None => {
                 let moving = self.moving.and_then(|v| set.moving_at(v));
-                let clip = moving.map_or(&set.idle, |(_, clip)| clip);
+                let idle = set.idling(self.idling.as_deref());
+                let clip = moving.map_or(idle, |(_, clip)| clip);
                 (clip, self.time)
             }
         };
@@ -1546,6 +1583,7 @@ mod tests {
         };
         let set = |attack| ClipSet {
             idle: clip(3.0),
+            idles: Vec::new(),
             moving: Vec::new(),
             abilities: vec![("attack1".into(), clip(attack))],
             deaths: Vec::new(),
@@ -1562,6 +1600,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: Vec::new(),
             time: 2.0,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
@@ -1586,6 +1625,71 @@ mod tests {
         // A look without its own set plays the plain one's.
         p.set_look(Some("prone"));
         assert_eq!((p.look, p.time), (None, 0.0));
+    }
+
+    #[test]
+    fn it_idles_to_attack_from_the_start_after_each_shot() {
+        let clip = |length| Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length,
+        };
+        let set = |idle| ClipSet {
+            idle: clip(3.0),
+            idles: vec![("idleattack".into(), clip(idle))],
+            moving: Vec::new(),
+            abilities: vec![("attack1".into(), clip(1.0))],
+            deaths: Vec::new(),
+        };
+        let rig = Rig {
+            nodes: Vec::new(),
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: set(0.5),
+            own_file: false,
+            looks: vec![("kneel".into(), set(0.25))],
+        };
+        let mut p = Playing {
+            rig: Arc::new(rig),
+            joints: Vec::new(),
+            time: 2.0,
+            idling: None,
+            moving: None,
+            scale: 1.0,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        };
+        let idling = |p: &Playing| {
+            let set = set_of(&p.rig, p.look);
+            set.idling(p.idling.as_deref()).length
+        };
+        p.use_ability("attack1");
+        p.set_idle(Some("IdleAttack"));
+        p.advance(1.0);
+        assert!(!p.busy());
+        assert_eq!((idling(&p), p.time), (0.5, 1.0));
+        // Told the same again, it goes on.
+        p.set_idle(Some("IdleAttack"));
+        assert_eq!(p.time, 1.0);
+        // The next shot starts it over.
+        p.use_ability("attack1");
+        p.advance(0.5);
+        p.advance(0.5);
+        assert!(p.time <= 0.5);
+        // A new look has its own.
+        p.set_look(Some("kneel"));
+        assert_eq!(idling(&p), 0.25);
+        // One it doesn't have is its idle, as is none.
+        p.set_idle(Some("idlemeleeattack"));
+        assert_eq!((idling(&p), p.time), (3.0, 0.0));
+        p.advance(1.0);
+        p.set_idle(None);
+        assert_eq!((idling(&p), p.time), (3.0, 1.0));
     }
 
     #[test]
@@ -1617,6 +1721,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle: clip(3.0),
+                idles: Vec::new(),
                 moving: vec![(1.5, clip(1.0)), (2.5, clip(1.0))],
                 abilities: Vec::new(),
                 deaths: Vec::new(),
@@ -1628,6 +1733,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: Vec::new(),
             time: 0.0,
+            idling: None,
             moving: None,
             scale: 2.0,
             once: None,
@@ -1662,6 +1768,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle: clip(3.0),
+                idles: Vec::new(),
                 moving: vec![(1.0, clip(1.0))],
                 abilities: vec![("fidget5".into(), clip(10.0))],
                 deaths: vec![("die1".into(), clip(2.0))],
@@ -1673,6 +1780,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: Vec::new(),
             time: 2.0,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
@@ -1719,6 +1827,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
+                idles: Vec::new(),
                 moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
@@ -1736,6 +1845,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: joints.clone(),
             time: 0.0,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
@@ -1803,6 +1913,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
+                idles: Vec::new(),
                 moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
@@ -1825,6 +1936,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: vec![joint],
             time: 0.0,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
@@ -1876,6 +1988,7 @@ mod tests {
             meshes: Vec::new(),
             own: ClipSet {
                 idle,
+                idles: Vec::new(),
                 moving: Vec::new(),
                 abilities: Vec::new(),
                 deaths: Vec::new(),
@@ -1906,6 +2019,7 @@ mod tests {
             rig: Arc::new(rig),
             joints: vec![top, plane],
             time: 0.0,
+            idling: None,
             moving: None,
             scale: 1.0,
             once: None,
