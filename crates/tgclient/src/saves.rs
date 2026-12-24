@@ -731,7 +731,7 @@ pub(crate) fn preview(save: &Listed, game: &tgdata::GameData, sources: &mut Sour
                 PlayerLine {
                     rgb,
                     spaced: marked.is_none(),
-                    name: side.name.clone(),
+                    name: game.shown(&side.name),
                 }
             })
             .collect();

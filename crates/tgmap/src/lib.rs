@@ -991,10 +991,10 @@ fn saved_strings<R: std::io::Read + std::io::Seek>(
     game: &GameData,
     map: &mut tgck::Map<R>,
 ) -> tgck::Result<tgdata::Strings> {
-    let mut strings = tgdata::Strings::default();
+    let mut texts = Vec::new();
     let mut put = |id: &str, text: Option<&String>| {
         if let Some(text) = text.filter(|_| !id.is_empty()) {
-            strings.insert(id, game.shown(text));
+            texts.push((id.to_string(), text.clone()));
         }
     };
     let header = map.header()?;
@@ -1030,7 +1030,7 @@ fn saved_strings<R: std::io::Read + std::io::Seek>(
             }
         }
     }
-    Ok(strings)
+    Ok(game.saved_strings(texts))
 }
 
 /// An error from reading the map `name`, saying which map.
@@ -1743,8 +1743,8 @@ impl Brief {
                 None => (map.string(&header.name).map_err(err)?)
                     .unwrap_or_else(|| title(&mut map, &header, name)),
             },
-            description: match header.description_text.clone() {
-                Some(text) => text,
+            description: match &header.description_text {
+                Some(text) => game.shown(text),
                 None => (map.string(&header.description).map_err(err)?).unwrap_or_default(),
             },
             size: header.size,
@@ -1799,7 +1799,8 @@ pub struct SaveHeader {
 /// A side a save's preview lists.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedSide {
-    /// The name it had when saved.
+    /// The name it had when saved, as the save keeps it
+    /// ([`GameData::shown`] has it as shown).
     pub name: String,
     /// The colour markup written before its name, where it has one.
     pub markup: Option<String>,
