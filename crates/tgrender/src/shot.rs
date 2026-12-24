@@ -265,9 +265,7 @@ fn advance(
                     if done.swap(true, Ordering::Relaxed) {
                         return;
                     }
-                    let saved = save(&captured.image, &path)
-                        .map(|_| path.clone())
-                        .map_err(|e| format!("{}: {e}", path.display()));
+                    let saved = save(&captured.image, &path).map(|_| path.clone());
                     commands.queue(move |world: &mut World| finish(world, then, saved));
                 },
             );
@@ -297,14 +295,13 @@ fn finish(world: &mut World, then: Then, saved: Result<PathBuf, String>) {
     }
 }
 
-/// Saves a captured frame. Bevy's own `save_to_disk` only logs a failure,
-/// which would leave a run exiting as if it had worked.
+/// Saves a captured frame, its error naming `path`. Bevy's own
+/// `save_to_disk` only logs a failure, which would leave a run exiting as
+/// if it had worked.
 pub fn save(image: &Image, path: &std::path::Path) -> Result<(), String> {
-    let picture = image
-        .clone()
-        .try_into_dynamic()
-        .map_err(|e| e.to_string())?;
-    picture.to_rgb8().save(path).map_err(|e| e.to_string())
+    let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let picture = image.clone().try_into_dynamic().map_err(|e| named(&e))?;
+    picture.to_rgb8().save(path).map_err(|e| named(&e))
 }
 
 #[cfg(test)]

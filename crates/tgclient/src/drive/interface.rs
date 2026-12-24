@@ -20,9 +20,7 @@ pub(super) fn screenshot(world: &mut World, path: &str) {
     if !tgrender::shot::take(world, path.clone()) {
         world.spawn(Screenshot::primary_window()).observe(
             move |captured: On<ScreenshotCaptured>, mut commands: Commands| {
-                let saved = tgrender::shot::save(&captured.image, &path)
-                    .map(|_| path.clone())
-                    .map_err(|e| format!("{}: {e}", path.display()));
+                let saved = tgrender::shot::save(&captured.image, &path).map(|_| path.clone());
                 commands.trigger(Taken(saved));
             },
         );

@@ -11,7 +11,7 @@ use tgdata::{AnimationKind, Id};
 
 use crate::Playing;
 use crate::light::light_unit;
-use crate::models::{ModelAssets, ModelClock, Models, Paint, Plays, idle, root};
+use crate::models::{ModelAssets, ModelClock, Models, Plays, idle, root};
 use crate::particles::Frames;
 use crate::shot;
 use crate::space::{bevy_transform, column, world};
@@ -347,7 +347,7 @@ impl Models {
         let model = self.model(assets, &path, view, plays)?;
         let root = commands.spawn(sitter(path, stage.layer)).id();
         // Lit by the sun as on the map.
-        self.spawn_meshes(commands, assets, root, model, Paint::default(), 0.0);
+        self.spawn_meshes(commands, assets, root, model, None, 0.0);
         let of_kind = |kind: AnimationKind| -> Vec<String> {
             let animations = portrait.view.animations.iter();
             animations
@@ -390,26 +390,13 @@ impl Models {
         let view = self.view(template)?.clone();
         let path = view.models.first()?.clone();
         let extent = self.measures(&path)?.extent?;
-        let model = self.model(
-            assets,
-            &path,
-            &view,
-            Plays {
-                moves: false,
-                ..Plays::unit(&view)
-            },
-        )?;
+        let model = self.model(assets, &path, &view, Plays::unit(&view, false))?;
         let root = commands.spawn(sitter(path, layer)).id();
         let colour = self.colour_of(owner);
-        self.spawn_meshes(commands, assets, root, model, staged(Some(colour)), 0.0);
-        let reach = view.ground_reach.unwrap_or(extent.foot);
+        self.spawn_meshes(commands, assets, root, model, Some(colour), 0.0);
+        let reach = view.ground_reach.unwrap_or(extent.foot());
         Some((root, fitted(extent.height(), reach, extent.furthest)))
     }
-}
-
-/// Painted in `colour`.
-fn staged(colour: Option<[f32; 3]>) -> Paint {
-    Paint { colour }
 }
 
 /// The camera a face's model holds, which also frames banner plates, and
@@ -423,7 +410,7 @@ pub(crate) fn camera<'a>(
         nif::Object::Camera(c) if c.av.name.eq_ignore_ascii_case(CAMERA) => Some((i, c)),
         _ => None,
     })?;
-    let placed = frames.0.get(&at).map_or(camera.av.transform, |a| a.model);
+    let placed = frames.placed(at, &camera.av);
     Some((camera, placed))
 }
 

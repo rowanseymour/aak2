@@ -11,7 +11,6 @@ use bevy::image::CompressedImageFormatSupport;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use tgdata::{GameData, Id};
-use tgmap::Division;
 use tgrender::camera::RtsCamera;
 use tgrender::overlay::{BannerImages, mark_material};
 use tgrender::space::world;
@@ -90,10 +89,7 @@ pub fn badge(
     let badge = held.badge?;
     match &held.nation {
         Some(nation) => banners.nation_badge(game, images, nation, badge),
-        None => {
-            let template = Id::from(template);
-            banners.badge(game, images, &Division { template, badge })
-        }
+        None => banners.badge(game, images, template, badge),
     }
 }
 

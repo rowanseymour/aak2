@@ -213,10 +213,11 @@ impl Blocks {
         covered
     }
 
-    /// Judges every block for a camera seeing `frustum`, the outline
-    /// covering `covered`
+    /// Judges every block for a camera seeing `frustum`, by the outline
+    /// last found
     /// ([models](../../../docs/spec/models.toml#view-edge)).
-    fn judge(&mut self, frustum: &Frustum, mut covered: Vec<bool>) {
+    fn judge(&mut self, frustum: &Frustum) {
+        let mut covered = self.covered();
         std::mem::swap(&mut self.before, &mut self.standing);
         let n = self.across as isize;
         for (s, c) in self.standing.iter_mut().zip(&covered) {
@@ -338,8 +339,7 @@ pub fn judge_on_screen(
         && let Some(rays) = corner_rays(camera, global)
     {
         blocks.find_outline(rays);
-        let covered = blocks.covered();
-        blocks.judge(frustum, covered);
+        blocks.judge(frustum);
     }
     let blocks = blocks.as_deref();
     let mut followers = Vec::new();
@@ -524,8 +524,7 @@ mod tests {
             Vec2::new(a.x, b.y),
             Vec2::new(a.x, b.y),
         ];
-        let covered = blocks.covered();
-        blocks.judge(&frustum, covered);
+        blocks.judge(&frustum);
         assert_eq!(
             picture(&blocks),
             [
@@ -538,8 +537,7 @@ mod tests {
             ]
         );
         // The next frame remembers this one's.
-        let covered = blocks.covered();
-        blocks.judge(&looking_down([0.0, 1.0], [0.0, 1.0]), covered);
+        blocks.judge(&looking_down([0.0, 1.0], [0.0, 1.0]));
         assert_eq!(blocks.before[3 * 8 + 1], Standing::Near);
         assert_eq!(blocks.standing[3 * 8 + 1], Standing::Near);
         assert_eq!(blocks.standing[2 * 8 + 2], Standing::Out);

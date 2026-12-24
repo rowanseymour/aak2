@@ -1,6 +1,7 @@
 //! Particles' squares drawn, every system's in one mesh for each layer
 //! the cameras draw.
 
+use crate::cache::cached;
 use crate::loader::TextureSource;
 use crate::textures;
 use bevy::asset::{AssetMut, RenderAssetUsages, uuid_handle};
@@ -50,17 +51,13 @@ impl Layers {
         array: &mut TextureArray,
         load: impl FnOnce() -> Option<Image>,
     ) -> Option<u32> {
-        if let Some(&layer) = self.by_source.get(source) {
-            return layer;
-        }
-        let layer = load().and_then(resampled).and_then(|i| i.data).map(|data| {
+        cached(&mut self.by_source, source, || {
+            let data = load().and_then(resampled)?.data?;
             if !std::mem::replace(&mut self.claimed, true) {
                 *array = TextureArray::default();
             }
-            array.push(data)
-        });
-        self.by_source.insert(source.clone(), layer);
-        layer
+            Some(array.push(data))
+        })
     }
 }
 
@@ -120,7 +117,11 @@ fn white() -> Image {
 fn resampled(image: Image) -> Option<Image> {
     let image = textures::rgba8(image)?;
     let (w, h) = (image.width() as usize, image.height() as usize);
-    let src = image.data?;
+    let mut src = image.data?;
+    if (w, h) == (SIDE, SIDE) {
+        src.truncate(SIDE * SIDE * 4);
+        return Some(textures::layer_image(src, SIDE));
+    }
     let texel = |x: isize, y: isize, c: usize| {
         let (x, y) = (
             x.rem_euclid(w as isize) as usize,

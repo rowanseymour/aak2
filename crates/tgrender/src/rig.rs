@@ -622,21 +622,9 @@ impl Rig {
                 },
             ));
         }
-        commands.entity(root).insert(Playing {
-            rig: self.clone(),
-            joints: joints.clone(),
-            time: offset,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        });
+        commands
+            .entity(root)
+            .insert(Playing::new(self.clone(), joints.clone(), offset));
         joints
     }
 
@@ -695,7 +683,7 @@ pub fn carry_skins(skins: Query<&Carried>, mut places: Query<&mut GlobalTransfor
                 continue;
             };
             if let Ok(mut place) = places.get_mut(stand_in) {
-                *place = GlobalTransform::from(carry * bone);
+                place.set_if_neq(GlobalTransform::from(carry * bone));
             }
         }
     }
@@ -848,6 +836,25 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 }
 
 impl Playing {
+    /// `rig` idling, `time` seconds in, its nodes the entities `joints`.
+    fn new(rig: Arc<Rig>, joints: Vec<Entity>, time: f32) -> Playing {
+        Playing {
+            rig,
+            joints,
+            time,
+            idling: None,
+            moving: None,
+            scale: 1.0,
+            once: None,
+            pace: Pace::default(),
+            phase: None,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+            posed: false,
+        }
+    }
+
     /// Plays its own file's animation at `pace` from `start` on, reading
     /// keys with `phase` as [`nif::Controller::key_time`] takes it; clips
     /// keep their own pace.
@@ -1228,7 +1235,9 @@ pub fn turn_to_camera(
         let Ok(above) = parents.get(parent.parent()) else {
             continue;
         };
-        if let Some(turn) = turn_towards(camera.translation, above, transform.translation) {
+        if let Some(turn) = turn_towards(camera.translation, above, transform.translation)
+            && transform.rotation != turn
+        {
             transform.rotation = turn;
         }
     }
@@ -1318,7 +1327,11 @@ pub fn face_camera(
         .collect();
     let mut nodes = nodes.p1();
     for (e, turn) in turns {
-        if let Ok((_, mut transform)) = nodes.get_mut(e) {
+        // Left alone if it's turned already, so what's still isn't placed
+        // in the world again.
+        if let Ok((_, mut transform)) = nodes.get_mut(e)
+            && transform.rotation != turn
+        {
             transform.rotation = turn;
         }
     }
@@ -1344,6 +1357,38 @@ mod tests {
             children,
             billboard: None,
         })
+    }
+
+    /// A clip `length` seconds long that moves nothing.
+    fn still(length: f32) -> Clip {
+        Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length,
+        }
+    }
+
+    /// Only idling, with `idle`.
+    fn idling(idle: Clip) -> ClipSet {
+        ClipSet {
+            idle,
+            idles: Vec::new(),
+            moving: Vec::new(),
+            abilities: Vec::new(),
+            deaths: Vec::new(),
+        }
+    }
+
+    /// A rig of `nodes` without meshes, playing `own` in its only look.
+    fn rig(nodes: Vec<RigNode>, own: ClipSet) -> Rig {
+        Rig {
+            nodes,
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own,
+            own_file: false,
+            looks: Vec::new(),
+        }
     }
 
     fn linear<T>(keys: &[(f32, T)]) -> Keys<T>
@@ -1576,41 +1621,15 @@ mod tests {
 
     #[test]
     fn a_new_look_starts_what_was_playing_over_from_its_own_set() {
-        let clip = |length| Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length,
-        };
         let set = |attack| ClipSet {
-            idle: clip(3.0),
-            idles: Vec::new(),
-            moving: Vec::new(),
-            abilities: vec![("attack1".into(), clip(attack))],
-            deaths: Vec::new(),
+            abilities: vec![("attack1".into(), still(attack))],
+            ..idling(still(3.0))
         };
         let rig = Rig {
-            nodes: Vec::new(),
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: set(1.0),
-            own_file: false,
             looks: vec![("kneel".into(), set(0.5))],
+            ..rig(Vec::new(), set(1.0))
         };
-        let mut p = Playing {
-            rig: Arc::new(rig),
-            joints: Vec::new(),
-            time: 2.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        };
+        let mut p = Playing::new(Arc::new(rig), Vec::new(), 2.0);
         p.use_ability("attack1");
         p.once.as_mut().unwrap().time = 0.4;
         p.set_look(Some("KNEEL"));
@@ -1629,41 +1648,16 @@ mod tests {
 
     #[test]
     fn it_idles_to_attack_from_the_start_after_each_shot() {
-        let clip = |length| Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length,
-        };
         let set = |idle| ClipSet {
-            idle: clip(3.0),
-            idles: vec![("idleattack".into(), clip(idle))],
-            moving: Vec::new(),
-            abilities: vec![("attack1".into(), clip(1.0))],
-            deaths: Vec::new(),
+            idles: vec![("idleattack".into(), still(idle))],
+            abilities: vec![("attack1".into(), still(1.0))],
+            ..idling(still(3.0))
         };
         let rig = Rig {
-            nodes: Vec::new(),
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: set(0.5),
-            own_file: false,
             looks: vec![("kneel".into(), set(0.25))],
+            ..rig(Vec::new(), set(0.5))
         };
-        let mut p = Playing {
-            rig: Arc::new(rig),
-            joints: Vec::new(),
-            time: 2.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        };
+        let mut p = Playing::new(Arc::new(rig), Vec::new(), 2.0);
         let idling = |p: &Playing| {
             let set = set_of(&p.rig, p.look);
             set.idling(p.idling.as_deref()).length
@@ -1710,40 +1704,13 @@ mod tests {
 
     #[test]
     fn a_new_speed_changes_the_move_animation_without_restarting_it() {
-        let clip = |length| Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length,
+        let own = ClipSet {
+            moving: vec![(1.5, still(1.0)), (2.5, still(1.0))],
+            ..idling(still(3.0))
         };
-        let rig = Rig {
-            nodes: Vec::new(),
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: ClipSet {
-                idle: clip(3.0),
-                idles: Vec::new(),
-                moving: vec![(1.5, clip(1.0)), (2.5, clip(1.0))],
-                abilities: Vec::new(),
-                deaths: Vec::new(),
-            },
-            own_file: false,
-            looks: Vec::new(),
-        };
-        let mut p = Playing {
-            rig: Arc::new(rig),
-            joints: Vec::new(),
-            time: 0.0,
-            idling: None,
-            moving: None,
-            scale: 2.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        };
+        let rig = rig(Vec::new(), own);
+        let mut p = Playing::new(Arc::new(rig), Vec::new(), 0.0);
+        p.scale = 2.0;
         // Walking at 1.5 a second, twice the size: half a stride a second.
         p.set_moving(Some(1.5));
         p.advance(1.0);
@@ -1757,40 +1724,14 @@ mod tests {
 
     #[test]
     fn setting_off_ends_a_fidget_for_the_move_animation() {
-        let clip = |length| Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length,
+        let own = ClipSet {
+            moving: vec![(1.0, still(1.0))],
+            abilities: vec![("fidget5".into(), still(10.0))],
+            deaths: vec![("die1".into(), still(2.0))],
+            ..idling(still(3.0))
         };
-        let rig = Rig {
-            nodes: Vec::new(),
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: ClipSet {
-                idle: clip(3.0),
-                idles: Vec::new(),
-                moving: vec![(1.0, clip(1.0))],
-                abilities: vec![("fidget5".into(), clip(10.0))],
-                deaths: vec![("die1".into(), clip(2.0))],
-            },
-            own_file: false,
-            looks: Vec::new(),
-        };
-        let mut p = Playing {
-            rig: Arc::new(rig),
-            joints: Vec::new(),
-            time: 2.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        };
+        let rig = rig(Vec::new(), own);
+        let mut p = Playing::new(Arc::new(rig), Vec::new(), 2.0);
         assert!(p.use_ability("fidget5"));
         p.advance(1.0);
         p.set_moving(Some(4.0));
@@ -1809,53 +1750,24 @@ mod tests {
 
     #[test]
     fn turrets_turn_about_the_models_up_whatever_their_parents_lean() {
-        let idle = Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length: 1.0,
-        };
         let mut root = rig_node("Scene Root", None, [0.0; 3]);
         // Leaning over, as a node modelled on its side is.
         root.rest.rotation = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
-        let rig = Rig {
-            nodes: vec![
+        let rig = rig(
+            vec![
                 root,
                 rig_node("Turret", Some(0), [0.0, 0.0, 1.0]),
                 rig_node("Gun", Some(1), [2.0, 0.0, 0.0]),
             ],
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: ClipSet {
-                idle,
-                idles: Vec::new(),
-                moving: Vec::new(),
-                abilities: Vec::new(),
-                deaths: Vec::new(),
-            },
-            own_file: false,
-            looks: Vec::new(),
-        };
+            idling(still(1.0)),
+        );
         let mut world = World::new();
         world.init_resource::<Time>();
         world.init_resource::<Time<Real>>();
         let joints: Vec<Entity> = (rig.nodes.iter())
             .map(|n| world.spawn(bevy_transform(&n.rest)).id())
             .collect();
-        let mut p = Playing {
-            rig: Arc::new(rig),
-            joints: joints.clone(),
-            time: 0.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        };
+        let mut p = Playing::new(Arc::new(rig), joints.clone(), 0.0);
         let gun = p.point("Gun").expect("has a gun");
         p.turn("turret", FRAC_PI_2);
         let aimed = p.point("Gun").expect("has a gun");
@@ -1907,20 +1819,7 @@ mod tests {
             speed: 1.0,
             length: 2.0,
         };
-        let rig = Rig {
-            nodes: vec![rig_node("Scene Root", None, [0.0; 3])],
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: ClipSet {
-                idle,
-                idles: Vec::new(),
-                moving: Vec::new(),
-                abilities: Vec::new(),
-                deaths: Vec::new(),
-            },
-            own_file: false,
-            looks: Vec::new(),
-        };
+        let rig = rig(vec![rig_node("Scene Root", None, [0.0; 3])], idling(idle));
         let mut world = World::new();
         world.init_resource::<Time>();
         world.init_resource::<Time<Real>>();
@@ -1932,21 +1831,9 @@ mod tests {
             ChildOf(root),
         )))
         .id();
-        world.entity_mut(root).insert(Playing {
-            rig: Arc::new(rig),
-            joints: vec![joint],
-            time: 0.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        });
+        world
+            .entity_mut(root)
+            .insert(Playing::new(Arc::new(rig), vec![joint], 0.0));
         world
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs(1));
@@ -1975,27 +1862,12 @@ mod tests {
     #[test]
     fn rigs_back_on_screen_face_the_camera_as_every_frame() {
         use crate::screen::OnScreen;
-        let idle = Clip {
-            channels: Vec::new(),
-            speed: 1.0,
-            length: 1.0,
-        };
         let mut lean = rig_node("Scene Root", None, [0.0; 3]);
         lean.rest.rotation = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
-        let rig = Rig {
-            nodes: vec![lean, rig_node("Plane01", Some(0), [2.0, 0.0, 0.0])],
-            index: HashMap::new(),
-            meshes: Vec::new(),
-            own: ClipSet {
-                idle,
-                idles: Vec::new(),
-                moving: Vec::new(),
-                abilities: Vec::new(),
-                deaths: Vec::new(),
-            },
-            own_file: false,
-            looks: Vec::new(),
-        };
+        let rig = rig(
+            vec![lean, rig_node("Plane01", Some(0), [2.0, 0.0, 0.0])],
+            idling(still(1.0)),
+        );
         let mut world = World::new();
         let camera = Transform::from_xyz(0.0, 50.0, 50.0).looking_at(Vec3::ZERO, Vec3::Y);
         world.spawn((camera, crate::camera::RtsCamera::new(Vec3::ZERO)));
@@ -2015,21 +1887,9 @@ mod tests {
                 ChildOf(top),
             ))
             .id();
-        world.entity_mut(root).insert(Playing {
-            rig: Arc::new(rig),
-            joints: vec![top, plane],
-            time: 0.0,
-            idling: None,
-            moving: None,
-            scale: 1.0,
-            once: None,
-            pace: Pace::default(),
-            phase: None,
-            held: false,
-            look: None,
-            turned: Vec::new(),
-            posed: false,
-        });
+        world
+            .entity_mut(root)
+            .insert(Playing::new(Arc::new(rig), vec![top, plane], 0.0));
         world.run_system_once(catch_up).expect("runs");
         let caught = *world.get::<Transform>(plane).expect("plane");
         world.run_system_once(face_camera).expect("runs");

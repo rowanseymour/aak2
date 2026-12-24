@@ -15,14 +15,14 @@ use crate::textures;
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, Blend>;
 
 /// Most terrain layers one tile blends; tiles touching more drop the lowest.
-pub const MAX_LAYERS: usize = 4;
+pub(crate) const MAX_LAYERS: usize = 4;
 /// Most terrain types one map can use.
-pub const MAX_TYPES: usize = 256;
+pub(crate) const MAX_TYPES: usize = 256;
 
 /// Side of a mask, in pixels.
 const MASK_SIZE: usize = 32;
 /// Mask array layer that is fully transparent, for unused layers.
-pub const EMPTY_MASK: u32 = 256;
+pub(crate) const EMPTY_MASK: u32 = 256;
 
 /// Keypad digits of the eight neighbours, in bit order. The masks are named
 /// after the keypad: 7 8 9 is the north row, 5 the tile itself.
@@ -78,7 +78,7 @@ pub fn bit(dx: i32, dy: i32) -> u8 {
 /// then a north-south flip and its turns, then an east-west flip and its
 /// turns. The rest, which [`fill_sides`] never produces, use the empty
 /// pattern's mask.
-pub fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
+pub(crate) fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
     let mut bases: Vec<(u8, Vec<u8>)> = files
         .iter()
         .filter_map(|(digits, bytes)| {
@@ -114,7 +114,7 @@ pub fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
 
 /// Completes a side that has both its corners but not its middle, the
 /// only shapes the mask set doesn't cover.
-pub fn fill_sides(p: u8) -> u8 {
+pub(crate) fn fill_sides(p: u8) -> u8 {
     let mut p = p;
     for (a, mid, b) in [
         ((-1, -1), (0, -1), (1, -1)),
@@ -131,7 +131,7 @@ pub fn fill_sides(p: u8) -> u8 {
 }
 
 /// A mask array with every mask empty, for when the masks are missing.
-pub fn empty_masks() -> Image {
+pub(crate) fn empty_masks() -> Image {
     let layers = EMPTY_MASK + 1;
     textures::image_2d(
         UVec2::ONE,

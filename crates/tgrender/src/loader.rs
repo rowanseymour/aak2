@@ -65,6 +65,11 @@ enum Source<'a> {
     },
 }
 
+/// The model file at `path` from its `bytes`, warning if it can't be read.
+pub(crate) fn parse_nif(bytes: &[u8], path: &str) -> Option<Nif> {
+    Nif::parse(bytes).map_err(|e| warn!("{path}: {e}")).ok()
+}
+
 /// Builds the parts of one model file: its meshes, their materials and
 /// textures, and its particle systems.
 pub(crate) struct Loader<'a, 'w> {

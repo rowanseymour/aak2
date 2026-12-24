@@ -407,7 +407,7 @@ impl Icons {
         {
             return image.clone();
         }
-        let image = textures::read_at(game, path, Some(height), formats, true);
+        let image = textures::read_at(game, path, height, formats, true);
         let image = image.map_or(TRANSPARENT_IMAGE_HANDLE, |i| images.add(i));
         self.0.insert(path.to_string(), (height, image.clone()));
         image

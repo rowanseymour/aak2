@@ -321,7 +321,7 @@ pub fn emblem(
     let height = (EMBLEM_TEXELS as f32 * EMBLEM_ACROSS).round() as u32;
     let image = (nation.as_ref())
         .and_then(|n| game.emblems().remove(n))
-        .and_then(|path| textures::read_at(game, &path, Some(height), formats.0, true));
+        .and_then(|path| textures::read_at(game, &path, height, formats.0, true));
     let Some(image) = image else {
         commands.entity(*display).remove::<ImageNode>();
         return;

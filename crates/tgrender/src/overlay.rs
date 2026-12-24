@@ -11,12 +11,12 @@ use nif::{Nif, Object};
 use tgck::map::CELL_SIZE;
 use tgdata::{BannerDecal, GameData, Id, Vfx};
 use tgdata::{Footing, Shape};
-use tgmap::{Division, Ground, from_local};
+use tgmap::{Ground, from_local};
 
 use bevy::pbr::ExtendedMaterial;
 
-use crate::decals::{DecalMaterial, Lifted};
-use crate::loader::embedded_image;
+use crate::decals::{DecalMaterial, Lifted, MARK_SORT};
+use crate::loader::{embedded_image, parse_nif};
 use crate::portrait;
 use crate::rig::Nodes;
 use crate::space::{heading, in_world, world};
@@ -54,8 +54,7 @@ impl Bars {
         for id in ids {
             let model = vfx.get(&id).and_then(|v| v.model.as_deref());
             let bar = model.and_then(|path| {
-                let nif = Nif::parse(&game.read(path)?);
-                let nif = nif.map_err(|e| warn!("{path}: {e}")).ok()?;
+                let nif = parse_nif(&game.read(path)?, path)?;
                 let frames = frames(&nif, formats).into_iter();
                 Some(Bar {
                     frames: frames.map(|i| images.add(i)).collect(),
@@ -186,12 +185,6 @@ impl BannerImages {
         self.image(game, images, path)
     }
 
-    /// The id of the nation an organization of `template` is of.
-    fn nation_of(&self, template: &str) -> Option<String> {
-        let nation = self.banners.of_template.get(&Id::from(template))?;
-        Some(nation.to_string())
-    }
-
     /// The images of the banner an organization of `template` flies, for
     /// a side whose faction flies `faction`; each loaded the first time
     /// it's asked for.
@@ -273,16 +266,18 @@ impl BannerImages {
         self.image(game, images, path)
     }
 
-    /// The badge an organization in `division` wears below its banner's
-    /// plate, drawn the banner's size; loaded the first time it's asked for.
+    /// The `badge`th of the badges of the nation an organization of
+    /// `template` is of, worn below its banner's plate and drawn the
+    /// banner's size; loaded the first time it's asked for.
     pub fn badge(
         &mut self,
         game: &GameData,
         images: &mut Assets<Image>,
-        division: &Division,
+        template: &str,
+        badge: usize,
     ) -> Option<Handle<Image>> {
-        let nation = self.nation_of(division.template.as_str())?;
-        self.nation_badge(game, images, &nation, division.badge)
+        let nation = self.banners.of_template.get(&Id::from(template))?.clone();
+        self.nation_badge(game, images, nation.as_str(), badge)
     }
 
     fn image(
@@ -309,8 +304,7 @@ struct Plate {
 impl Plate {
     /// The plate that's the shape named `shape` in the model at `model`.
     fn read(game: &GameData, model: &str, shape: &str) -> Plate {
-        let nif =
-            (game.read(model)).and_then(|b| Nif::parse(&b).map_err(|e| warn!("{model}: {e}")).ok());
+        let nif = game.read(model).and_then(|b| parse_nif(&b, model));
         Plate {
             image: plate_image(game, nif.as_ref(), model, shape),
             framing: nif.and_then(|nif| plate_framing(&nif, shape)),
@@ -444,10 +438,6 @@ pub fn ground_mark_material(image: Option<Handle<Image>>, colour: Color) -> Deca
     }
 }
 
-/// Where marks laid on the ground sort: after every layer of decals,
-/// before the water.
-const MARK_SORT: f32 = crate::decals::UNDER_ALL / 2.0 - 10_000.0;
-
 /// A mark on the ground: one of the overlay's flat squares.
 #[derive(Component)]
 #[require(Mesh3d, NotShadowCaster, Pickable = Pickable::IGNORE)]
@@ -498,7 +488,7 @@ pub fn draped_square(ground: &Ground, position: [f32; 2], facing: [f32; 2], size
 
 /// [`draped_square`] with its points given from `origin`, for something
 /// placed there.
-pub fn draped_square_about(
+pub(crate) fn draped_square_about(
     ground: &Ground,
     position: [f32; 2],
     facing: [f32; 2],
@@ -608,8 +598,7 @@ fn curve_over(ground: &Ground, corners: &[[f32; 2]]) -> Vec<Vec3> {
     let heights: Vec<f32> = (runs(&flat).into_iter())
         .map(|(from, to)| (from..=to).map(height).sum::<f32>() / (to - from + 1) as f32)
         .collect();
-    let places = spline(&guides(&flat));
-    (places.into_iter().zip(spline(&heights)))
+    (curve(corners).into_iter().zip(spline(&heights)))
         .map(|(p, h)| p.extend(h))
         .collect()
 }

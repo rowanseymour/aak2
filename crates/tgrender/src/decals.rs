@@ -28,6 +28,15 @@ const LAYER_LIFT: f32 = 0.01;
 /// within a map.
 pub(crate) const UNDER_ALL: f32 = -100_000.0;
 
+/// Where marks laid on the ground sort: after every layer of decals,
+/// before the water.
+pub(crate) const MARK_SORT: f32 = WATER_SORT - 10_000.0;
+
+/// Where the water sorts: after what's laid on the ground beneath it and
+/// before every model's blending shapes, as the game draws it. Sorted by
+/// its centre alone, the map-wide surface could veil the shore's waves.
+pub(crate) const WATER_SORT: f32 = UNDER_ALL / 2.0;
+
 /// A decal's material: drawn like a standard one, but lifted over the
 /// ground by its own depth offset rather than the one its sorting takes.
 pub type DecalMaterial = ExtendedMaterial<StandardMaterial, Lifted>;
@@ -213,8 +222,8 @@ mod tests {
         assert!(low.base.depth_bias < -10_000.0);
         assert!(low.base.depth_bias < high.base.depth_bias);
         // And under the water, even the topmost layer.
-        assert!(laid(u8::MAX).base.depth_bias < crate::water::SORT_BIAS);
-        const { assert!(crate::water::SORT_BIAS < -10_000.0) };
+        assert!(laid(u8::MAX).base.depth_bias < WATER_SORT);
+        const { assert!(WATER_SORT < -10_000.0) };
         // Yet lifted over the ground, higher layers more.
         assert!(0 < low.extension.lift && low.extension.lift < high.extension.lift);
     }
