@@ -2304,9 +2304,9 @@ pub struct WorldRule {
     pub name: Option<String>,
     /// What it's set to unless changed, a number or a choice's id.
     pub default: Option<String>,
-    /// `enum` for a choice of its `enum_value`s, `enum_specified` for one
-    /// of the blocks named as its id, `fixed` or `int` for a number, or
-    /// `bool`.
+    /// `enum` or `enumeration` for a choice of its `enum_value`s,
+    /// `enum_specified` for one of the blocks named as its id, `fixed` or
+    /// `int` for a number, or `bool`.
     #[serde(rename = "type")]
     pub kind: Option<String>,
     /// What it can be set to, where it's a choice.

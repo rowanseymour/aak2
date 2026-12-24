@@ -2409,6 +2409,39 @@ mod tests {
     }
 
     #[test]
+    fn a_world_rule_is_a_choice_as_an_enum_or_an_enumeration_in_any_case() {
+        for kind in ["enum", "enumeration", "Enumeration"] {
+            let rules = format!(
+                "[WorldRule]\n{{\nids = Fog\nname = \"Fog\"\ntype = {kind}\ndefault = EXPLORED\n\
+                 [EnumValue]\n{{\nids = EXPLORED\nname = \"Explored\"\n}}\n\
+                 [EnumValue]\n{{\nids = NONE\nname = \"Clear\"\n}}\n}}\n"
+            );
+            let dir = folder(
+                &format!("rule-choices-{kind}"),
+                &[
+                    ("index.lst", "Game/world_rules.tgi\n"),
+                    ("Game/world_rules.tgi", &rules),
+                ],
+            );
+            let mut game = empty();
+            game.add_depot(&dir).unwrap();
+            let offered = game.lobby_rules();
+            let values: RuleValues = [(Id::from("Fog"), "none".into())].into();
+            let shown = game.rules_shown(&values);
+            let _ = std::fs::remove_dir_all(dir);
+
+            let choices =
+                [("EXPLORED", "Explored"), ("NONE", "Clear")].map(|(id, name)| RuleChoice {
+                    id: Id::from(id),
+                    name: name.into(),
+                });
+            assert_eq!(offered.len(), 1, "{kind}");
+            assert_eq!(offered[0].kind, RuleKind::Choice(choices.into()), "{kind}");
+            assert_eq!(shown, [("Fog".into(), "Clear".into())], "{kind}");
+        }
+    }
+
+    #[test]
     fn a_saves_preview_shows_every_rule_set_otherwise_in_the_saves_order() {
         let rules = "[WorldRule]\n{\nids = Multiplayer\nname = \"Multiplayer\"\ntype = bool\ndefault = false\n}\n\
                      [WorldRule]\n{\nids = Money\nname = \"Money\"\ntype = fixed\nstring default = 500\n}\n\
