@@ -99,6 +99,25 @@ A thing has room when all of these hold:
 '''
 
 [[topic.rule]]
+id = "room-at-snapped-spot"
+tags = ["code", "game"]
+text = '''
+Room for a `tile_locked` thing is judged where it will stand, not where it was asked for: the spot is first moved to the nearest half tile ([tile-locked](#tile-locked)), and everything in [room-conditions](#room-conditions), the map's edge and the tiles included, is tested with the shape there. The padding stays in full.
+- This holds for every check of whether a thing may be put down at a spot: a truck unpacking, alone or leading a regiment, whoever gave the order; a player's aim; a building site as it appears; a thing a trigger makes, as it's put down; a computer player's choice of spot; and a map loading.
+- The search for a clear spot that comes before a trigger or a special operation makes something is the exception: it tests its points exactly as they fall ([triggers](triggers.toml#clear-spot-search)), and the half tile comes in only as the thing is put down.
+- So a truck that stops a little off the grid can have room, or lack it, where its exact position would say otherwise. In Allied mission 2 (`allies02_guadalcanal`) the opening sends a Corps HQ truck to (41.945, 282.266), where the padded square would overlap the player's own artillery bunker. The HQ is tested, and stands, at (42, 282), where its padded edge only touches the bunker's circle, so it unpacks.
+'''
+
+[[topic.rule.example]]
+given = { thing = "tile_locked SQUARE 10, padded by 2, asked for at (41.945217, 282.2665), facing (0, -1)", obstacle = "static blocking CIRCLE r 2 at (35, 291)" }
+then = { tested_at = "(42, 282)", room = true }
+note = "The padded square runs from (35, 275) to (49, 289); its edge is exactly 2 from the circle's centre, and touching isn't overlapping. Unsnapped, the gap would be about 1.73 and they'd overlap."
+
+[[topic.rule.example]]
+given = { thing = "tile_locked SQUARE 10, padded by 2, asked for at (42, 282.6), facing (0, -1)", obstacle = "static blocking CIRCLE r 2 at (35, 291)" }
+then = { tested_at = "(42, 283)", room = false }
+
+[[topic.rule]]
 id = "enemy-units-only"
 tags = ["code"]
 text = '''In play, apart from unpacking (where no unit counts, [above](#room-conditions)), when the thing being placed is **static** and has a side (a building being aimed, put up or made by a trigger), a thing that can move is in its way only if that side stands `ENEMY` to the mover's side ([players](players.toml#how-a-stands-to-b)), or the mover has no side: its own, allied and neutral units are no obstacle to it. A thing that can move, being placed, has every blocking thing in its way.'''
@@ -391,7 +410,7 @@ text = '''A stored thing whose template has no definition (after renames, see [d
 [[topic.rule]]
 id = "tile-locked"
 tags = ["code"]
-text = '''Things flagged `tile_locked` move to the nearest multiple of half a tile in x and y when they're placed on the map. A building's placement preview snaps more coarsely, to whole tiles or tile centres ([construction](construction.toml#preview-snap)), so one placed from it lands where it was shown.'''
+text = '''Things flagged `tile_locked` move to the nearest multiple of half a tile in x and y when they're placed on the map (a coordinate exactly midway goes to the higher one), and are tested for room there ([room-at-snapped-spot](#room-at-snapped-spot)). A building's placement preview snaps more coarsely, to whole tiles or tile centres ([construction](construction.toml#preview-snap)), so one placed from it lands where it was shown.'''
 
 [[topic.rule]]
 id = "no-room-dropped"
