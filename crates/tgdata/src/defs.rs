@@ -1754,6 +1754,11 @@ pub struct ActorCommand {
     /// Whether it's offered only with one thing selected.
     #[serde(default)]
     pub non_group_command: bool,
+    /// Whether a right click on a thing, or on a place, may give it.
+    #[serde(default)]
+    pub can_hot_command_actor: bool,
+    #[serde(default)]
+    pub can_hot_command_location: bool,
 }
 
 /// A mouse cursor, drawn from numbered frames that loop.

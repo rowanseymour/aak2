@@ -130,7 +130,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use cli::{Options, usage};
 use clock::keep_time;
-use commanding::{choose_formation, command, keep_selection, select, selection_sounds};
+use commanding::{choose_formation, keep_selection, select, selection_sounds};
 use loading::{
     LoadingScreen, Pending, StageWords, join, load, open_screen, own_game, ready, stop_awaiting,
 };
@@ -1073,7 +1073,7 @@ fn plays(app: &mut App) {
                     focus,
                     (
                         select,
-                        (command, actions::narrowed_right_click)
+                        actions::right_click
                             .run_if(minimap::pointer_away)
                             .run_if(ui::pointer_away),
                     )

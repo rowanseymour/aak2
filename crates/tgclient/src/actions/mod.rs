@@ -22,7 +22,7 @@ mod looks;
 mod press;
 mod tips;
 
-pub(crate) use aim::{aim, narrowed_right_click};
+pub(crate) use aim::{aim, right_click};
 pub(crate) use card_buttons::{
     AimedFor, CARD_BUTTON, CardButton, card_order, hold_card_button, let_go_card_buttons,
     press_card_button, show_card_buttons,

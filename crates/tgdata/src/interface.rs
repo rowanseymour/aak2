@@ -135,6 +135,15 @@ pub struct Command {
     pub group_offset: bool,
     /// Whether it's offered only with one thing selected.
     pub alone: bool,
+    /// Whether a right click may give it.
+    pub hot: Hot,
+}
+
+/// What a right click may give a command on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Hot {
+    pub thing: bool,
+    pub place: bool,
 }
 
 /// An action button that isn't a command, such as the one opening the
@@ -176,6 +185,10 @@ fn command(strings: &crate::Strings, c: defs::ActorCommand) -> Option<Command> {
         marker: c.command_vfx_ids_actor,
         group_offset: c.apply_group_offset.unwrap_or(true),
         alone: c.non_group_command,
+        hot: Hot {
+            thing: c.can_hot_command_actor,
+            place: c.can_hot_command_location,
+        },
     })
 }
 

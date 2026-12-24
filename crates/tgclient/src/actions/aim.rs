@@ -1,7 +1,6 @@
 //! Giving an aimed order where the player clicks.
 
 use bevy::prelude::*;
-use tgdata::CommandId;
 
 use crate::control_groups::ControlGroups;
 use crate::messages::{About, By, Failed, Refused};
@@ -9,6 +8,7 @@ use crate::pointing::Pointing;
 use crate::{Loaded, Local, Orders, Selection, Sim};
 
 use super::card_buttons::AimedFor;
+use super::layout::GameHas;
 use super::looks::Looks;
 use super::tips::fill;
 use super::{Aim, Give, ORDERS, Page, Target, UNPACK_FACING};
@@ -322,15 +322,20 @@ pub fn aim(
     }
 }
 
-/// A right click narrowed to one command, by Alt or by the swap setting
-/// without it, gives that command as its button and a click there would,
-/// to those selected that have it; the rest are left alone, or as a group
-/// join it all the same, and with none to take it nothing happens. On the
-/// ground it needs a command a right click gives on a place, Move, among
-/// the selection, and is given as that would be, once the button's let
-/// go.
+/// A right click gives the selected organizations one order, on what it's
+/// on or at the place it points to: the first in the game's order of
+/// commands that they have, that the data lets a right click give there
+/// and whose demands that meets ([commands#right-click-command]). Alt, or
+/// the swap setting without it, narrows the choice to the one command the
+/// data names. It goes to those that have it; the rest are left alone, or
+/// as a group join it all the same, and with none to take it nothing
+/// happens. On the ground, one that takes a facing waits for the button to
+/// be let go, facing along any drag ([`crate::facing`]). With a building
+/// that commissions selected, the full choice sets its rally point.
+///
+/// [commands#right-click-command]: ../../../../docs/spec/commands.toml
 #[allow(clippy::too_many_arguments)]
-pub fn narrowed_right_click(
+pub fn right_click(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
     pointer: crate::pointing::Pointer,
     loaded: Res<Loaded>,
@@ -348,26 +353,38 @@ pub fn narrowed_right_click(
     if !buttons.just_pressed(MouseButton::Right) {
         return;
     }
-    let Some(narrowed) = menus.narrowed(crate::commanding::alt(&keys)) else {
-        return;
-    };
     let (Some(player), Some(at)) = (local.0, pointer.at(&loaded.map.ground)) else {
         return;
     };
     let sim = &sim.0;
     // Others' things take no orders.
-    let (Some(i), Pointing::Ground(point), true) = (
-        narrowed,
-        at,
-        crate::selection::commanded(sim, local.0, &selection),
-    ) else {
+    let (Pointing::Ground(point), true) =
+        (at, crate::selection::commanded(sim, local.0, &selection))
+    else {
+        return;
+    };
+    let narrowed = menus.narrowed(crate::commanding::alt(&keys));
+    let selected = selection.organizations();
+    if let (None, Some(building)) = (narrowed, selection.building()) {
+        // A rally point takes only places, so a click on a thing is on the
+        // ground under it. Buildings that don't commission have none to set.
+        if menus.has.hot_rally.place {
+            let at = Some(point);
+            let _ = orders.give(sim, player, tgsim::Command::Rally { building, at });
+        }
+        return;
+    }
+    let chosen = match narrowed {
+        Some(named) => named,
+        None => hot(sim, player, selected, menus.has, *focus),
+    };
+    let Some(i) = chosen else {
         return;
     };
     let Some(Give::Aim(aim)) = ORDERS[i].1 else {
         debug!("{} isn't given on a target", ORDERS[i].0);
         return;
     };
-    let selected = selection.organizations();
     let given = takers(sim, local.0, selected, menus.has, i, *focus);
     if given.is_empty() {
         return;
@@ -378,9 +395,7 @@ pub fn narrowed_right_click(
         true => selected.to_vec(),
         false => given,
     };
-    // On the ground it's the plain right click's drag, given once the
-    // button's let go.
-    if *focus == crate::Focus::Nothing {
+    if *focus == crate::Focus::Nothing && (narrowed.is_some() || crate::facing::takes_facing(aim)) {
         dragging.0 = Some(crate::facing::Drag {
             button: MouseButton::Right,
             at: point,
@@ -405,18 +420,91 @@ pub fn narrowed_right_click(
     };
     giving.orders.queue(crate::commanding::queuing(&keys));
     groups.gather(giving.orders, player, &given);
-    giving.order(aim, &given, *focus, at);
+    match (aim, focus.piece()) {
+        // Its target is judged already, and may be a site, which the
+        // Repair cursor refuses.
+        (Aim::Repair, Some(piece)) if narrowed.is_none() => {
+            giving.give_all(&given, |organization| tgsim::Command::Repair {
+                organization,
+                piece,
+            });
+        }
+        _ => {
+            giving.order(aim, &given, *focus, at);
+        }
+    }
+}
+
+/// Which of [`ORDERS`] a right click by `player` with `selected` gives on
+/// what's at `focus`, as [`right_click`] says.
+fn hot(
+    sim: &tgsim::World,
+    player: u32,
+    selected: &[usize],
+    has: GameHas,
+    focus: crate::Focus,
+) -> Option<usize> {
+    let on_place = focus == crate::Focus::Nothing;
+    (0..ORDERS.len()).find(|&i| {
+        let allowed = match on_place {
+            true => has.hot[i].place,
+            false => has.hot[i].thing,
+        };
+        let Some(Give::Aim(aim)) = ORDERS[i].1 else {
+            return false;
+        };
+        allowed
+            && meets(sim, player, selected, aim, focus)
+            && !takers(sim, Some(player), selected, has, i, focus).is_empty()
+    })
+}
+
+/// Whether what's at `focus` meets the demands `aim` makes of a right
+/// click's target ([commands#command-targets], and for a repair
+/// [commands#right-click-repair]). The orders a right click never chooses
+/// for itself, whatever the data allows, take nothing.
+///
+/// [commands#command-targets]: ../../../../docs/spec/commands.toml
+/// [commands#right-click-repair]: ../../../../docs/spec/commands.toml
+fn meets(
+    sim: &tgsim::World,
+    player: u32,
+    selected: &[usize],
+    aim: Aim,
+    focus: crate::Focus,
+) -> bool {
+    match aim {
+        Aim::Move => true,
+        // A flare is never an enemy's.
+        Aim::Attack | Aim::Bombard => {
+            !matches!(focus, crate::Focus::Flare(_))
+                && !matches!(attack_at(sim, player, focus), Struck::Friend(_))
+        }
+        Aim::Guard => enemy_at(sim, player, focus).is_none(),
+        Aim::Repair => focus.piece().is_some_and(|piece| {
+            let repair = |&organization: &usize| tgsim::Command::Repair {
+                organization,
+                piece,
+            };
+            sim.sides.friendly(player, sim.piece_owner(piece))
+                && (selected.iter()).any(|r| sim.check(player, &repair(r)).is_ok())
+        }),
+        Aim::Run | Aim::Unpack | Aim::Explore => false,
+    }
 }
 
 /// Those of `selected` that take the `i`th of [`ORDERS`] from a right
-/// click narrowed to it on what's at `focus`: those that have it, unless
-/// it's on the ground and none of the selection has Move, which a right
-/// click gives on a place.
+/// click on what's at `focus`: those that have it. One that takes a facing
+/// is given on the ground only by dragging, which needs one of the
+/// selection to have such a command that the data lets a right click give
+/// on a place ([commands#alt-right-click-facing]).
+///
+/// [commands#alt-right-click-facing]: ../../../../docs/spec/commands.toml
 fn takers(
     sim: &tgsim::World,
     player: Option<u32>,
     selected: &[usize],
-    has: super::layout::GameHas,
+    has: GameHas,
     i: usize,
     focus: crate::Focus,
 ) -> Vec<usize> {
@@ -426,9 +514,10 @@ fn takers(
     let offered = |i: usize, r: usize| {
         (one || !has.alone[i]) && super::layout::offered(sim, player, &[r], has, None)[i]
     };
-    let on_ground = focus.piece().is_none() && !matches!(focus, crate::Focus::Flare(_));
-    let moves = ORDERS.iter().position(|(o, _)| *o == CommandId::Move);
-    if on_ground && !moves.is_some_and(|m| selected.iter().any(|&r| offered(m, r))) {
+    let faces =
+        |i: usize| matches!(ORDERS[i].1, Some(Give::Aim(a)) if crate::facing::takes_facing(a));
+    let drags = |i: usize| has.hot[i].place && faces(i) && selected.iter().any(|&r| offered(i, r));
+    if focus == crate::Focus::Nothing && faces(i) && !(0..ORDERS.len()).any(drags) {
         return Vec::new();
     }
     (selected.iter().copied())
@@ -656,7 +745,16 @@ impl Giving<'_, '_> {
                 let focus = at.ground().map_or(crate::Focus::Nothing, |_| focus);
                 self.run(given, focus, point)
             }
-            Aim::Move | Aim::Explore => {
+            Aim::Move => {
+                let focus = at.ground().map_or(crate::Focus::Nothing, |_| focus);
+                self.acknowledge(given);
+                let (sim, player) = (self.sim, self.player);
+                let (rest, point) =
+                    crate::commanding::onto(sim, self.orders, player, given, focus, point);
+                self.send(&rest, point, aim);
+                Aimed::Done
+            }
+            Aim::Explore => {
                 self.acknowledge(given);
                 self.send(given, point, aim);
                 Aimed::Done
@@ -677,7 +775,7 @@ impl Giving<'_, '_> {
             .filter(|&r| sim.check(player, &run(r)).is_ok())
             .collect();
         let (rest, point) =
-            crate::commanding::onto(sim, self.orders, player, &running, focus, point, false);
+            crate::commanding::onto(sim, self.orders, player, &running, focus, point);
         if !running.is_empty() {
             self.acknowledge(&running);
         }
@@ -804,6 +902,8 @@ impl Giving<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use tgdata::CommandId;
+
     use super::*;
 
     fn order(ids: &str) -> usize {
@@ -813,16 +913,82 @@ mod tests {
             .unwrap()
     }
 
+    /// What the data lets a right click give, each command with whether on
+    /// a thing and on a place.
+    fn allowing(allowed: &[(&str, bool, bool)]) -> GameHas {
+        let mut has = GameHas::default();
+        for &(ids, thing, place) in allowed {
+            has.hot[order(ids)] = tgdata::Hot { thing, place };
+        }
+        has
+    }
+
+    /// As both games' data has it.
+    fn stock() -> GameHas {
+        allowing(&[("move", true, true), ("repair", true, false)])
+    }
+
     #[test]
     fn a_narrowed_right_click_goes_to_those_that_have_its_command() {
         let sim = crate::orders::testing::fresh();
-        let has = super::super::layout::GameHas::default();
-        let takers = |i, focus| takers(&sim, Some(1), &[0], has, i, focus);
+        let takers = |i, focus, has| takers(&sim, Some(1), &[0], has, i, focus);
         // Run on the ground, and on any thing, the enemy's included.
-        assert_eq!(takers(order("retreat"), crate::Focus::Nothing), [0]);
-        assert_eq!(takers(order("retreat"), crate::Focus::Organization(1)), [0]);
+        let run = order("retreat");
+        assert_eq!(takers(run, crate::Focus::Nothing, stock()), [0]);
+        assert_eq!(takers(run, crate::Focus::Organization(1), stock()), [0]);
         // Only a packed truck has Unpack.
-        assert!(takers(order("unpack"), crate::Focus::Nothing).is_empty());
+        assert!(takers(order("unpack"), crate::Focus::Nothing, stock()).is_empty());
+        // With nothing a right click gives on a place, there's no drag to
+        // give it on the ground (`commands#alt-right-click-facing`).
+        let things = allowing(&[("move", true, false)]);
+        assert!(takers(run, crate::Focus::Nothing, things).is_empty());
+        assert_eq!(takers(run, crate::Focus::Organization(1), things), [0]);
+    }
+
+    #[test]
+    fn a_right_click_gives_the_first_command_the_data_allows_there() {
+        // `commands#right-click-command`
+        use crate::Focus::{Flare, Nothing, Organization};
+        let mut sim = crate::orders::testing::fresh();
+        sim.units[0].fighter = Some(tgdata::Fighter {
+            weapons: vec![tgdata::Weapon {
+                range: 10.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let given = |focus, has| hot(&sim, 1, &[0], has, focus);
+        let (attack, moves) = (Some(order("kill")), Some(order("move")));
+        for focus in [Nothing, Organization(0), Organization(1), Flare(1)] {
+            assert_eq!(given(focus, stock()), moves);
+            assert_eq!(given(focus, allowing(&[])), None);
+        }
+        let attacking = allowing(&[("kill", true, false), ("move", true, true)]);
+        assert_eq!(given(Organization(1), attacking), attack);
+        assert_eq!(given(Organization(0), attacking), moves, "its own");
+        assert_eq!(given(Flare(1), attacking), moves);
+        assert_eq!(given(Nothing, attacking), moves, "only on things");
+        // Not among those a right click chooses from.
+        let running = allowing(&[("retreat", true, true)]);
+        assert_eq!(given(Nothing, running), None);
+    }
+
+    #[test]
+    fn a_right_click_repairs_its_own_sides_buildings_and_sites_but_moves_to_a_neutrals() {
+        // `commands#right-click-repair`, player 3 being neutral.
+        for constructing in [false, true] {
+            for (owner, command) in [(1, "repair"), (3, "move")] {
+                let mut sim = crate::orders::testing::damaged_building(owner);
+                sim.buildings[0].constructing = constructing;
+                let on = crate::Focus::Building(0);
+                assert_eq!(hot(&sim, 1, &[0], stock(), on), Some(order(command)));
+            }
+        }
+        // Nor one that isn't damaged.
+        let mut sim = crate::orders::testing::damaged_building(1);
+        sim.buildings[0].health = 100.0;
+        let on = crate::Focus::Building(0);
+        assert_eq!(hot(&sim, 1, &[0], stock(), on), Some(order("move")));
     }
 
     #[test]

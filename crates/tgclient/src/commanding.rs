@@ -11,8 +11,8 @@ use crate::orders::Orders;
 use crate::pointing::GroundCursor;
 use crate::ui_scale::place_on_map;
 use crate::{
-    Drawn, Focus, Loaded, Local, Selection, Sim, actions, banners, control_groups, fog, minimap,
-    selection, sound, ui, waypoints,
+    Drawn, Focus, Loaded, Local, Selection, Sim, actions, banners, fog, minimap, selection, sound,
+    ui,
 };
 
 /// Plays the callout of an organization of the player's newly added to the
@@ -261,96 +261,10 @@ pub(crate) fn alt(keys: &ButtonInput<KeyCode>) -> bool {
     keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
 }
 
-/// Right click sends the selected organizations where it points, each keeping
-/// its place relative to the rest, or after the enemy organization it's on,
-/// those that can't fight it going there instead; with Shift or Ctrl held,
-/// after what they've been told already. On the ground, the move waits for
-/// the button to be let go, facing along any drag ([`crate::facing`]).
-/// With a building that commissions selected, it sets its rally point
-/// there. A click narrowed to one command, by Alt or the swap setting, is
-/// [`actions::narrowed_right_click`]'s.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn command(
-    (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
-    cursor: GroundCursor,
-    loaded: Res<Loaded>,
-    local: Res<Local>,
-    focus: Res<Focus>,
-    (looks, menus): (Res<waypoints::Looks>, Res<actions::Looks>),
-    sim: Res<Sim>,
-    mut orders: ResMut<Orders>,
-    selection: Res<Selection>,
-    (groups, mut dragging): (
-        Res<control_groups::ControlGroups>,
-        ResMut<crate::facing::Dragging>,
-    ),
-    time: Res<Time>,
-    mut sounds: ResMut<sound::Sounds>,
-) {
-    let Some(player) = local.0 else {
-        return;
-    };
-    // Others' things take no orders.
-    if !buttons.just_pressed(MouseButton::Right)
-        || !selection::commanded(&sim.0, local.0, &selection)
-        || menus.narrowed(alt(&keys)).is_some()
-    {
-        return;
-    }
-    let ground = &loaded.map.ground;
-    let Some(point) = cursor.at(ground) else {
-        return;
-    };
-    let selected = selection.organizations();
-    if selected.is_empty() {
-        // Buildings that don't commission have no rally point to set.
-        if let Some(b) = selection.building() {
-            let rally = tgsim::Command::Rally {
-                building: b,
-                at: Some(point),
-            };
-            let _ = orders.give(&sim.0, player, rally);
-        }
-        return;
-    }
-    if *focus == Focus::Nothing {
-        dragging.0 = Some(crate::facing::Drag {
-            button: MouseButton::Right,
-            at: point,
-            aim: actions::Aim::Move,
-            given: selected.to_vec(),
-        });
-        return;
-    }
-    acknowledge(
-        &sim.0,
-        Some(&loaded.map.ground),
-        &mut sounds,
-        &time,
-        player,
-        selected,
-    );
-    orders.queue(queuing(&keys));
-    groups.gather(&mut orders, player, selected);
-    let (moving, point) = onto(&sim.0, &mut orders, player, selected, *focus, point, true);
-    let aim = actions::Aim::Move;
-    let together = (aim, looks.together(aim));
-    send(
-        &sim.0,
-        &mut orders,
-        player,
-        &moving,
-        (point, None),
-        together,
-        ground.size(),
-    );
-}
-
 /// Moves organizations onto what's at `focus`: a flare, following what
 /// it's on until it goes, or onto any thing, which for an enemy is an
-/// attack, those that can `repair` it repairing it instead if it's their
-/// side's or an ally's. Returns those left to go to a place, and the
-/// place: the flare's, or else `point`.
+/// attack. Returns those left to go to a place, and the place: the
+/// flare's, or else `point`.
 pub(crate) fn onto(
     sim: &World,
     orders: &mut Orders,
@@ -358,7 +272,6 @@ pub(crate) fn onto(
     organizations: &[usize],
     focus: Focus,
     point: [f32; 2],
-    repair: bool,
 ) -> (Vec<usize>, [f32; 2]) {
     if let Focus::Flare(id) = focus
         && let Some(flare) = sim.flare(id)
@@ -373,16 +286,6 @@ pub(crate) fn onto(
     }
     let mut moving = organizations.to_vec();
     if let Some(piece) = focus.piece() {
-        // A site is worked on too, though the Repair cursor refuses one
-        // ([commands#right-click-repair]).
-        //
-        // [commands#right-click-repair]: ../../../docs/spec/commands.toml
-        if repair && sim.sides.friendly(player, sim.piece_owner(piece)) {
-            (_, moving) = give_each(sim, orders, player, &moving, |r| tgsim::Command::Repair {
-                organization: r,
-                piece,
-            });
-        }
         (_, moving) = approach(sim, orders, player, &moving, piece);
     }
     (moving, point)
@@ -627,47 +530,11 @@ mod tests {
         let sim = crate::orders::testing::fresh();
         let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
         let point = [30.0, 30.0];
-        let (rest, at) = onto(
-            &sim,
-            &mut orders,
-            1,
-            &[0],
-            Focus::Organization(1),
-            point,
-            false,
-        );
+        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Organization(1), point);
         assert!(rest.is_empty(), "it pursues");
         assert_eq!(at, point);
-        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point, false);
+        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point);
         assert_eq!((rest, at), (vec![0], point));
-    }
-
-    /// What a right click by player 1's engineers has them do to a damaged
-    /// building of `owner`'s, player 3 being neutral, `constructing` or not.
-    fn right_clicked(owner: u32, constructing: bool) -> tgsim::World {
-        let mut sim = crate::orders::testing::damaged_building(owner);
-        sim.buildings[0].constructing = constructing;
-        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
-        let on = Focus::Building(0);
-        let (rest, _) = onto(&sim, &mut orders, 1, &[0], on, [20.0, 20.0], true);
-        assert!(rest.is_empty());
-        for _ in 0..3 {
-            orders.step(&mut sim);
-        }
-        sim
-    }
-
-    #[test]
-    fn a_right_click_repairs_its_own_sides_buildings_and_sites_but_moves_to_a_neutrals() {
-        // `commands#right-click-repair`
-        let building = Some(tgsim::Piece::Building(0));
-        for constructing in [false, true] {
-            let sim = right_clicked(1, constructing);
-            assert_eq!(sim.organizations[0].task.mending, building);
-            let sim = right_clicked(3, constructing);
-            assert_eq!(sim.organizations[0].task.mending, None);
-            assert!(sim.underway(0), "it moves there");
-        }
     }
 
     #[test]
