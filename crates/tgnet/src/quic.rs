@@ -131,7 +131,7 @@ impl Link for Remote {
 
     fn loss(&self) -> Option<f32> {
         let path = self.carried.connection.stats().path;
-        (path.sent_packets > 0).then(|| path.lost_packets as f32 / path.sent_packets as f32)
+        (path.sent_packets > 0).then_some(path.lost_packets as f32 / path.sent_packets as f32)
     }
 
     fn address(&self) -> Option<SocketAddr> {

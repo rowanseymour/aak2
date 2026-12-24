@@ -418,7 +418,7 @@ fn path(route: &Route, start: [f32; 2]) -> MovePath {
 
 fn unit_vector([x, y]: [f32; 2]) -> Option<[f32; 2]> {
     let length = libm::hypotf(x, y);
-    (length > 1e-6).then(|| [x / length, y / length])
+    (length > 1e-6).then_some([x / length, y / length])
 }
 
 #[cfg(test)]

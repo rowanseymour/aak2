@@ -877,7 +877,7 @@ impl World {
             return None;
         };
         let organization = &self.organizations[r];
-        (organization.morale_max > 0.0).then(|| organization.morale / organization.morale_max)
+        (organization.morale_max > 0.0).then_some(organization.morale / organization.morale_max)
     }
 
     /// Whether `t` is itself in the state the game numbers `state`.
