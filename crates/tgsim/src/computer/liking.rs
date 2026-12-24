@@ -555,5 +555,5 @@ pub(super) fn distance_to(picture: &Picture, r: usize, to: usize, held: bool) ->
 /// [computer-players#travel-speed]: ../../../../docs/spec/computer-players.toml
 pub(super) fn travel_time(world: &World, r: usize, distance: f32) -> Option<f32> {
     let speed = world.unhurried_speed(r);
-    (speed > 0.0).then(|| distance / speed)
+    (speed > 0.0).then_some(distance / speed)
 }

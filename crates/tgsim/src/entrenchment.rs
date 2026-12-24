@@ -78,7 +78,7 @@ impl World {
         let on = [crate::targets::Thing::Organization(r)];
         let bearing = self.bearing_with_own(&e.rates, |e| &e.requires, owner, template, held, &on);
         let rate = 1.0 + bearing.map(|e| e.rate).sum::<f32>();
-        (rate > 0.0).then(|| time / rate)
+        (rate > 0.0).then_some(time / rate)
     }
 
     /// Whether the organization at `r`'s leader can move at all: one led

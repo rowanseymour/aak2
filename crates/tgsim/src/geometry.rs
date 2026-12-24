@@ -44,7 +44,7 @@ pub(crate) fn bounding_radius(shape: Shape) -> f32 {
 
 pub(crate) fn normalised([x, y]: [f32; 2]) -> Option<[f32; 2]> {
     let length = libm::hypotf(x, y);
-    (length > 1e-6).then(|| [x / length, y / length])
+    (length > 1e-6).then_some([x / length, y / length])
 }
 
 /// Which way `to` lies from `from`, unless they are the same point.

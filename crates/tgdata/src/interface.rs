@@ -989,6 +989,124 @@ fn labelled(block: &tgi::Block) -> Option<&str> {
         .or_else(|| block.blocks().find_map(labelled))
 }
 
+/// One of the interface's fonts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontLook {
+    /// Its face, where it names one.
+    pub face: Option<Typeface>,
+    /// Its size as Windows gives it: points of a 96 dots-per-inch screen
+    /// for a face the data holds, pixels for one of the system's.
+    pub size: f32,
+    pub bold: bool,
+    /// Whether its glyphs are outlined.
+    pub outline: bool,
+    /// How opaque the shadow behind its glyphs is, where it has one.
+    pub shadow: Option<f32>,
+    /// The font it's drawn in instead when it would be drawn too small.
+    pub backup: Option<Backup>,
+}
+
+/// The face a font's glyphs are drawn in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typeface {
+    /// The archive path of its file, or of the one standing in for it,
+    /// where there's one.
+    pub file: Option<String>,
+    /// Whether it's a system face the data names rather than holds.
+    pub system: bool,
+}
+
+/// What a font is drawn in instead when it's drawn smaller than `below`,
+/// in the same units as its size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Backup {
+    pub face: Option<Typeface>,
+    pub size: f32,
+    pub below: f32,
+}
+
+/// A picture blinked on the minimap, between two colours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blip {
+    pub icon: String,
+    /// At the middle of the map rather than the thing.
+    pub centred: bool,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub blinks: u32,
+}
+
+impl Blip {
+    fn of(fxc: &defs::Fxc) -> Option<Blip> {
+        Some(Blip {
+            icon: ui_path(fxc.radar_icon.as_deref()?)?,
+            centred: (fxc.at.as_deref()).is_some_and(|at| at.eq_ignore_ascii_case("MAP_CENTER")),
+            from: fxc.src_color.unwrap_or([1.0, 1.0, 0.0]),
+            to: fxc.dst_color.unwrap_or([1.0; 3]),
+            blinks: fxc.blink_count.unwrap_or(3),
+        })
+    }
+}
+
+/// How fast the view scrolls, by edge or key: `scale` × s map units a
+/// second, where s starts at `speed`, grows by `acceleration` each second
+/// it keeps scrolling and stops at `top`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraScroll {
+    pub speed: f32,
+    pub acceleration: f32,
+    pub top: f32,
+    pub scale: f32,
+}
+
+/// How fast the view turns: `per_pixel` degrees clockwise for each pixel
+/// the pointer moves right while dragging, and by key `scale` × the
+/// scroll's starting speed in degrees a second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraTurn {
+    pub per_pixel: f32,
+    pub scale: f32,
+}
+
+impl CameraScroll {
+    /// What `speed`, `acceleration` and `top` are held to, however
+    /// they're set.
+    pub const SPEEDS: [f32; 2] = [1.0, 20.0];
+    pub const ACCELERATIONS: [f32; 2] = [0.0, 20.0];
+    pub const TOPS: [f32; 2] = [1.0, 30.0];
+
+    /// How fast it scrolls where the data doesn't say.
+    pub const BUILT_IN: CameraScroll = CameraScroll {
+        speed: 2.0,
+        acceleration: 4.0,
+        top: 10.0,
+        scale: 10.0,
+    };
+
+    /// This scroll with its top speed set to `top`, as the options' slider
+    /// sets it, and its starting speed and acceleration scaled with it, so
+    /// it takes as long to reach the top. Scaling against these, the
+    /// data's, rather than the last setting's keeps changes from
+    /// compounding.
+    pub fn topping_at(&self, top: f32) -> CameraScroll {
+        let [lo, hi] = Self::TOPS;
+        let top = top.clamp(lo, hi);
+        let by = top / self.top;
+        let held = |v: f32, [lo, hi]: [f32; 2]| v.clamp(lo, hi);
+        CameraScroll {
+            speed: held(self.speed * by, Self::SPEEDS),
+            acceleration: held(self.acceleration * by, Self::ACCELERATIONS),
+            top,
+            scale: self.scale,
+        }
+    }
+
+    /// Map units a second, `seconds` into scrolling.
+    pub fn rate(&self, seconds: f32) -> f32 {
+        self.scale * (self.speed + self.acceleration * seconds).min(self.top)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1109,123 +1227,5 @@ mod tests {
         let block = descendant(&parsed.root, &|b| is_button(b, "gototeamcommands")).unwrap();
         assert_eq!(block.parse_value::<usize>("index"), Some(8));
         assert!(descendant(&parsed.root, &|b| is_button(b, "ActionButtons")).is_none());
-    }
-}
-
-/// One of the interface's fonts.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FontLook {
-    /// Its face, where it names one.
-    pub face: Option<Typeface>,
-    /// Its size as Windows gives it: points of a 96 dots-per-inch screen
-    /// for a face the data holds, pixels for one of the system's.
-    pub size: f32,
-    pub bold: bool,
-    /// Whether its glyphs are outlined.
-    pub outline: bool,
-    /// How opaque the shadow behind its glyphs is, where it has one.
-    pub shadow: Option<f32>,
-    /// The font it's drawn in instead when it would be drawn too small.
-    pub backup: Option<Backup>,
-}
-
-/// The face a font's glyphs are drawn in.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Typeface {
-    /// The archive path of its file, or of the one standing in for it,
-    /// where there's one.
-    pub file: Option<String>,
-    /// Whether it's a system face the data names rather than holds.
-    pub system: bool,
-}
-
-/// What a font is drawn in instead when it's drawn smaller than `below`,
-/// in the same units as its size.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Backup {
-    pub face: Option<Typeface>,
-    pub size: f32,
-    pub below: f32,
-}
-
-/// A picture blinked on the minimap, between two colours.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Blip {
-    pub icon: String,
-    /// At the middle of the map rather than the thing.
-    pub centred: bool,
-    pub from: [f32; 3],
-    pub to: [f32; 3],
-    pub blinks: u32,
-}
-
-impl Blip {
-    fn of(fxc: &defs::Fxc) -> Option<Blip> {
-        Some(Blip {
-            icon: ui_path(fxc.radar_icon.as_deref()?)?,
-            centred: (fxc.at.as_deref()).is_some_and(|at| at.eq_ignore_ascii_case("MAP_CENTER")),
-            from: fxc.src_color.unwrap_or([1.0, 1.0, 0.0]),
-            to: fxc.dst_color.unwrap_or([1.0; 3]),
-            blinks: fxc.blink_count.unwrap_or(3),
-        })
-    }
-}
-
-/// How fast the view scrolls, by edge or key: `scale` × s map units a
-/// second, where s starts at `speed`, grows by `acceleration` each second
-/// it keeps scrolling and stops at `top`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CameraScroll {
-    pub speed: f32,
-    pub acceleration: f32,
-    pub top: f32,
-    pub scale: f32,
-}
-
-/// How fast the view turns: `per_pixel` degrees clockwise for each pixel
-/// the pointer moves right while dragging, and by key `scale` × the
-/// scroll's starting speed in degrees a second.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CameraTurn {
-    pub per_pixel: f32,
-    pub scale: f32,
-}
-
-impl CameraScroll {
-    /// What `speed`, `acceleration` and `top` are held to, however
-    /// they're set.
-    pub const SPEEDS: [f32; 2] = [1.0, 20.0];
-    pub const ACCELERATIONS: [f32; 2] = [0.0, 20.0];
-    pub const TOPS: [f32; 2] = [1.0, 30.0];
-
-    /// How fast it scrolls where the data doesn't say.
-    pub const BUILT_IN: CameraScroll = CameraScroll {
-        speed: 2.0,
-        acceleration: 4.0,
-        top: 10.0,
-        scale: 10.0,
-    };
-
-    /// This scroll with its top speed set to `top`, as the options' slider
-    /// sets it, and its starting speed and acceleration scaled with it, so
-    /// it takes as long to reach the top. Scaling against these, the
-    /// data's, rather than the last setting's keeps changes from
-    /// compounding.
-    pub fn topping_at(&self, top: f32) -> CameraScroll {
-        let [lo, hi] = Self::TOPS;
-        let top = top.clamp(lo, hi);
-        let by = top / self.top;
-        let held = |v: f32, [lo, hi]: [f32; 2]| v.clamp(lo, hi);
-        CameraScroll {
-            speed: held(self.speed * by, Self::SPEEDS),
-            acceleration: held(self.acceleration * by, Self::ACCELERATIONS),
-            top,
-            scale: self.scale,
-        }
-    }
-
-    /// Map units a second, `seconds` into scrolling.
-    pub fn rate(&self, seconds: f32) -> f32 {
-        self.scale * (self.speed + self.acceleration * seconds).min(self.top)
     }
 }
