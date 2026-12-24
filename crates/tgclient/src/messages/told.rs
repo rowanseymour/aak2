@@ -27,8 +27,8 @@ pub enum By {
     Aim(Aim),
     /// The selected airfield's air attack.
     AirAttack,
-    /// A team command's flare.
-    Flare,
+    /// A team command, such as one that places a flare.
+    Team,
     /// Give Building, for this reason.
     GiveBuilding(tgsim::Refused),
 }
@@ -81,7 +81,7 @@ pub fn refuse(
             About::Building(b) => log.look.building(&sim.0, b),
         };
         let text = match by {
-            Some(By::Flare) => {
+            Some(By::Team) => {
                 let said = log.look.said(
                     "ui_error_team_command_target_invalid|s",
                     "%s is not a valid target",
@@ -97,7 +97,7 @@ pub fn refuse(
                 let order = match by {
                     By::Aim(aim) => looks.order(*aim),
                     By::AirAttack => &looks.air_attack.1.name,
-                    By::Flare | By::GiveBuilding(_) => unreachable!("said above"),
+                    By::Team | By::GiveBuilding(_) => unreachable!("said above"),
                 };
                 fill(&said, &[&name, order])
             }
@@ -750,6 +750,25 @@ pub(crate) fn told(
                 String::new().into(),
             ];
             Told::Event("resource_request_received", with, None)
+        }
+        // team-commands#request-building: both are told the asker's name.
+        Notice::RequestedBuilding { player, to, asked } if ours(player) || ours(to) => {
+            let (name, place) = match asked {
+                tgsim::Asked::Thing(tgsim::Piece::Building(b)) => {
+                    (look.building(sim, b), at(About::Building(b)))
+                }
+                tgsim::Asked::Thing(tgsim::Piece::Organization(r)) => {
+                    (look.organization(sim, r), at(About::Organization(r)))
+                }
+                tgsim::Asked::Flare(id) => {
+                    let flare = sim.flare(id)?;
+                    let at = sim.flare_position(flare);
+                    let place = Place { about: None, at };
+                    (look.name(flare.template.as_str()), Some(place))
+                }
+            };
+            let with = vec![side(player), name.into()];
+            Told::Event("actor_request_received", with, place)
         }
         Notice::Sold {
             player,

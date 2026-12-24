@@ -89,7 +89,7 @@ fn company(
 
 /// Every structure a settlement could ever have: its centres at every
 /// level, the structures it can build, and what those upgrade into.
-fn possible_structures(
+pub(crate) fn possible_structures(
     settlement: &defs::SettlementComponent,
     upgrades: &HashMap<Id, Vec<Id>>,
 ) -> HashSet<Id> {

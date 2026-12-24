@@ -268,6 +268,7 @@ impl World {
             dealt: Vec::new(),
             dealt_before: 0,
             requests: BTreeMap::new(),
+            things_asked: BTreeMap::new(),
             fog,
             numbers: BTreeMap::new(),
         };

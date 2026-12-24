@@ -144,30 +144,9 @@ fn flare(
     };
     match orders.give(sim, player, order) {
         Ok(()) => {}
-        Err(tgsim::Refused::InvalidTarget) => match (focus, log) {
-            (crate::Focus::Flare(id), Some(log)) => {
-                if let Some(under) = sim.flare(id) {
-                    let said = log.look.said(
-                        "ui_error_team_command_target_invalid|s",
-                        "%s is not a valid target",
-                    );
-                    let name = log.look.name(under.template.as_str());
-                    failed.write(Failed {
-                        text: fill(&said, &[&name]),
-                        about: None,
-                        at: Some(sim.flare_position(under)),
-                    });
-                }
-            }
-            _ => {
-                if let Some(piece) = focus.piece() {
-                    refused.write(Refused {
-                        about: About::from(piece),
-                        by: Some(By::Flare),
-                    });
-                }
-            }
-        },
+        Err(tgsim::Refused::InvalidTarget) => {
+            super::tribute::refuse_target(sim, (refused, failed), log, focus);
+        }
         Err(e) => debug!("can't place {command}: {e:?}"),
     }
 }
@@ -246,12 +225,29 @@ pub fn aim(
         },
         Page::Flaring(i, target) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
+            let focus = super::tribute::picked(giving.sim, focus);
+            // team-commands#building-targeting: a place does nothing.
+            let building = menus.gives_building(i) || menus.requests_building(i);
+            if building && focus == crate::Focus::Nothing {
+                return;
+            }
+            // team-commands#thing-clicked: accepted or refused, but for
+            // Explore, which takes only places.
+            let explores =
+                (menus.team.get(i)).is_some_and(|t| t.ids == tgdata::CommandId::TeamExplore);
+            if let Some(piece) = focus.piece().filter(|_| !explores) {
+                giving.orders.flash(piece);
+            }
             if let (true, Target::Side(to)) = (menus.gives_building(i), target) {
-                // team-commands#building-targeting: a place does nothing.
-                if focus == crate::Focus::Nothing {
-                    return;
-                }
                 tributes.give(
+                    (giving.sim, giving.orders),
+                    (&mut *giving.refused, &mut *giving.failed),
+                    giving.log,
+                    (player, to),
+                    focus,
+                );
+            } else if let (true, Target::Side(to)) = (menus.requests_building(i), target) {
+                super::tribute::request(
                     (giving.sim, giving.orders),
                     (&mut *giving.refused, &mut *giving.failed),
                     giving.log,

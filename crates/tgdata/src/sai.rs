@@ -825,7 +825,8 @@ pub struct Packing {
     pub pack_out_of_supply_priority: f32,
 }
 
-/// When it gives money to its allies, asked for it or not, and how much.
+/// When it gives money to its allies, asked for it or not, and how much,
+/// and when it gives them a building they ask for.
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Give {
@@ -847,6 +848,20 @@ pub struct Give {
     pub resource_with_request_base_priority: f32,
     #[default(2.0)]
     pub resource_with_request_amount_mult: f32,
+    #[default(-100.0)]
+    pub actor_base_priority: f32,
+    #[default(1.0)]
+    pub actor_my_stockpile_mult: f32,
+    #[default(-1.0)]
+    pub actor_their_stockpile_mult: f32,
+    #[default(5.0)]
+    pub actor_my_income_mult: f32,
+    #[default(-5.0)]
+    pub actor_their_income_mult: f32,
+    #[default(10.0)]
+    pub actor_my_building_count_mult: f32,
+    #[default(-10.0)]
+    pub actor_their_building_count_mult: f32,
 }
 
 /// When it sells, razes or disbands its own things.
