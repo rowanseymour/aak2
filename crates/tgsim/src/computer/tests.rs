@@ -2655,6 +2655,26 @@ fn a_regiment_with_a_member_that_cant_move_counts_as_static_strength() {
     assert!(enemy_static[0] > 0.0);
 }
 
+#[test]
+fn a_border_is_felt_by_its_own_side_as_by_its_enemies() {
+    let mut w = testing::with_buildings(
+        testing::open_ground(),
+        &[testing::building(90, 1, [10.0, 40.0])],
+    );
+    halves(&mut w);
+    rate(&mut w, "house", 50.0);
+    let borders = |w: &World| {
+        let p = super::picture::Picture::new(w, 1, &mut Vec::new());
+        (p.friendly_border, p.enemy_border, p.friendly_static)
+    };
+    let (friendly, enemy, held) = borders(&w);
+    // It reaches the other half, which the house itself doesn't.
+    assert!(friendly[1] > 0.0 && held[1] == 0.0);
+    assert_eq!(enemy, [0.0, 0.0]);
+    w.buildings[0].owner = 2;
+    assert_eq!((borders(&w).0, borders(&w).1), (enemy, friendly));
+}
+
 /// Player 1's static strength in each half, with a house of its own in
 /// each place `houses` names, changed by `change`.
 fn statically_pictured(houses: &[[f32; 2]], change: impl Fn(&mut World)) -> Vec<f32> {
@@ -3170,6 +3190,38 @@ fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
         piece: site_of(&w),
     };
     assert!(orders.contains(&repair), "{orders:?}");
+}
+
+#[test]
+fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
+    let w = builder();
+    let worth = |most: f32, held: bool, set: &[Member]| {
+        let mut ego = mood();
+        ego.goal_engine.construction.construct_max_multiplier = most;
+        let mut p = planner(vec![ego]);
+        let key = super::planner::Key::Construct(0);
+        if held {
+            p.serve(Member::Organization(0), key.clone());
+        }
+        let goal = super::planner::Goal {
+            key,
+            priority: 100.0,
+            cost: 0.0,
+            work: super::planner::Work::Unit {
+                organization: 0,
+                order: None,
+            },
+        };
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        super::choosing::worth_with(&p, &picture, vec![goal], 0, set)
+    };
+    let engineer = [Member::Organization(0)];
+    assert_eq!(worth(3.0, false, &engineer), 100.0);
+    assert_eq!(worth(3.0, true, &engineer), 200.0);
+    assert_eq!(worth(3.0, true, &[]), 0.0);
+    assert_eq!(worth(0.5, true, &engineer), 75.0);
+    assert_eq!(worth(1.0, true, &engineer), 100.0);
 }
 
 #[test]

@@ -36,6 +36,7 @@ pub(super) struct Strength {
     enemy: Vec<f32>,
     friendly_static: Vec<f32>,
     enemy_static: Vec<f32>,
+    friendly_border: Vec<f32>,
     enemy_border: Vec<f32>,
     owned: Vec<f32>,
     owned_static: Vec<f32>,
@@ -60,6 +61,7 @@ impl Strength {
             enemy: picture.enemy,
             friendly_static: picture.friendly_static,
             enemy_static: picture.enemy_static,
+            friendly_border: picture.friendly_border,
             enemy_border: picture.enemy_border,
             owned: picture.owned,
             owned_static: picture.owned_static,
@@ -89,7 +91,8 @@ pub(super) struct Picture<'w> {
     pub friendly_static: Vec<f32>,
     pub enemy_static: Vec<f32>,
     /// Each region's strength of buildings felt further off, which marks
-    /// borders.
+    /// borders: that of its side and allies, and of its enemies.
+    pub friendly_border: Vec<f32>,
     pub enemy_border: Vec<f32>,
     /// Each region's strength of its own side's alone, units and buildings.
     pub owned: Vec<f32>,
@@ -152,6 +155,7 @@ impl<'w> Picture<'w> {
             enemy,
             friendly_static,
             enemy_static,
+            friendly_border,
             enemy_border,
             owned,
             owned_static,
@@ -162,6 +166,7 @@ impl<'w> Picture<'w> {
         picture.enemy = enemy;
         picture.friendly_static = friendly_static;
         picture.enemy_static = enemy_static;
+        picture.friendly_border = friendly_border;
         picture.enemy_border = enemy_border;
         picture.owned = owned;
         picture.owned_static = owned_static;
@@ -195,6 +200,7 @@ impl<'w> Picture<'w> {
             enemy: vec![0.0; regions],
             friendly_static: vec![0.0; regions],
             enemy_static: vec![0.0; regions],
+            friendly_border: vec![0.0; regions],
             enemy_border: vec![0.0; regions],
             owned: vec![0.0; regions],
             owned_static: vec![0.0; regions],
@@ -321,11 +327,12 @@ impl<'w> Picture<'w> {
                 weakening,
             );
         }
-        if self.enemy_of(owner) {
-            let border = &mut self.enemy_border;
-            let reach = self.analysis.border_influence_range;
-            spread(border, travel, value, reach, reach, weakening);
-        }
+        let border = match friend {
+            true => &mut self.friendly_border,
+            false => &mut self.enemy_border,
+        };
+        let reach = self.analysis.border_influence_range;
+        spread(border, travel, value, reach, reach, weakening);
     }
 
     /// Where `side`'s economy stands.

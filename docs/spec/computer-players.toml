@@ -395,7 +395,7 @@ Each planning think, for every goal:
 
    travel factor × (V + S) × M
 
-   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for explore goals their own reckoning of the explorer ([explore-worth](#explore-worth)); for other goals the priority itself.
+   - V is the priority from steps 1 to 3 as it applies to those units: for fighting goals, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), how well they match the strength wanted ([How much strength it sends](#how-much-strength-it-sends)); for repair and construct goals the priority × a factor for the builders on it ([builder-factor](#builder-factor)); for explore goals their own reckoning of the explorer ([explore-worth](#explore-worth)); for other goals the priority itself.
    - S and M come from the `[ActorPreference]` entries of the kind's `[GoalPriority]`. For each entry, a company matches if it or any of its members has the entry's `property_IDS` or is its `actor_IDS`. Its `value` is added to S once for a matching company with `count_value_once_per_company` (the default), else once for the company if it matches plus once for each matching member. Its `multiplier` multiplies M once for the whole goal with `count_multiplier_once_per_goal` (the default), else once per matching company with `count_multiplier_once_per_company`, else once per matching company and member. S is added even when V is 0.
    - The travel factor is (max(0.2, 1 − 0.8 × t ÷ `max_travel_time`))^`travel_time_exponent`, t being the average travel time to the goal (distance ÷ speed) of its units that can move (300 seconds and 2 in stock data). With no such unit t is 0 and the factor 1.
 5. A goal it can't afford ([Money](#money)) is worth 0.
@@ -404,7 +404,7 @@ Each planning think, for every goal:
 [[topic.rule]]
 id = "empty-goal-worth"
 tags = ["code"]
-text = '''A set with no units has S = 0, M = 1 and a travel factor of 1, so its worth is V alone. That worth is used: it's what a goal holding no units has stored, and so what its first unit's gain is measured from ([goal-worth](#goal-worth)).'''
+text = '''A set with no units has S = 0, M = 1 and a travel factor of 1, so its worth is V alone (0 for the kinds that need a unit, [carried-out-goals](#carried-out-goals)). That worth is used: it's what a goal holding no units has stored, and so what its first unit's gain is measured from ([goal-worth](#goal-worth)).'''
 
 [[topic.rule]]
 id = "aa-goal-boosts"
@@ -439,7 +439,7 @@ text = '''A goal that concerns one particular unit (that unit's recover goal, sa
 id = "goal-filling"
 tags = ["code"]
 text = '''
-Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit):
+Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
 2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there;
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
@@ -453,7 +453,7 @@ text = '''As each goal is settled, its place in the order moves to suit its new 
 [[topic.rule]]
 id = "carried-out-goals"
 tags = ["code"]
-text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). An explore goal is the exception: with no explorer it's worth 0 ([explore-worth](#explore-worth)), and with one it can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
+text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). Some kinds are the exception, being worth 0 without the unit they need: a repair or construct goal with no builder ([builder-factor](#builder-factor)), an unpack goal without its truck, and an explore goal with no explorer ([explore-worth](#explore-worth)), which even with one can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -807,12 +807,51 @@ With nothing left that one of its things can build, the goal's priority is 0, th
 [[topic.rule]]
 id = "building-kept"
 tags = ["code"]
-text = '''Once a building is chosen, the goal keeps it and its spot, weighing nothing else, only while a site of it still going up stands at that spot; its priority then is that building's weight there before flares. Otherwise it chooses afresh each think. A building under way gets `construct_in_progress_bonus` (2000).'''
+text = '''Once a building is chosen, the goal keeps it and its spot, weighing nothing else, only while a site of it still going up stands at that spot; its priority then is that building's weight there before flares. Otherwise it chooses afresh each think.'''
+
+[[topic.rule]]
+id = "construct-in-progress"
+tags = ["code", "data"]
+text = '''`construct_in_progress_bonus` (2000) is added to the construct goal's worth, not its priority, for a set of units in which one is carrying out its order to work on the site of the chosen building at its spot. A site nobody on the goal is working on gets none. It comes after the builder factor ([builder-factor](#builder-factor)), which doesn't multiply it, and before the escorts' curve ([construct-escorts](#construct-escorts)), which does.'''
+
+[[topic.rule]]
+id = "builder-factor"
+tags = ["code", "data"]
+text = '''
+`construct_max_multiplier` (m; 1 in both games' data) changes what a repair or construct goal is worth with the builders on it, and no other kind of goal: unpack goals and Kohan II's settlement goals ignore it. The goal's priority, with everything already in it (flares, the mood's multiplier and bonus, the random amount and inertia), is multiplied by
+
+m − (m − 1) ÷ 2^(n − 1)
+
+so × 1 at n = 1, halfway from 1 to m at n = 2, and nearer to m with each one more, never quite reaching it. Below 1 the same curve falls towards m. With no builder in the set the goal is worth 0, whatever m is (but see [repair-settlement-part](#repair-settlement-part) for Kohan II). The factor changes only the worth, not the priority the goals are first ordered by. n is a plain count, the builders' repair rates playing no part:
+- repair: the builders in the set. As a repair goal never takes a second ([repair-builder](#repair-builder)), n is 1 and m changes nothing;
+- construct: the units the goal holds at that moment, escorts included, + the builders in the set being weighed. Only a unit that can build the chosen building is a builder here. So the first builder is weighed at n = 1, but once it's on the goal n is 2.
+'''
+quirk = '''A construct goal's builders are counted twice, once among its units and once as builders, and its escorts once, so m above 1 raises a construct goal that has a single builder. The count was evidently meant to be of builders alone, a lone one giving × 1 as it does for repairs.'''
+
+[[topic.rule.example]]
+given = { construct_max_multiplier = 3, goal = "construct", units_held = 0, builders_in_set = 1 }
+then = { n = 1, factor = 1 }
+note = "Trying the first builder."
+
+[[topic.rule.example]]
+given = { construct_max_multiplier = 3, goal = "construct", units_held = 1, builders_in_set = 1 }
+then = { n = 2, factor = 2 }
+note = "The goal as it stands with its one builder."
+
+[[topic.rule.example]]
+given = { construct_max_multiplier = 3, goal = "construct", units_held = 1, builders_in_set = 2 }
+then = { n = 3, factor = 2.5 }
+note = "Trying a second builder."
+
+[[topic.rule.example]]
+given = { construct_max_multiplier = 3, goal = "construct", units_held = 1, builders_in_set = 0 }
+then = { factor = 0 }
+note = "Trying the goal without its one builder."
 
 [[topic.rule]]
 id = "construct-escorts"
 tags = ["code", "data"]
-text = '''A construct goal, and an unpack goal ([unpack-region](#unpack-region)), in a region where the enemy has influence wants fighting strength as well as its builder or truck: its worth with a set of units goes through the attack goal's curve ([strength-worth-curve](#strength-worth-curve)) from its priority, with strength wanted T = the enemy's influence there × `[OffensiveCV]` `cv_advantage_target` and enough M = T × `cv_advantage_max`, `min_cv_to_assign` playing no part, and C the combat value of the units on it. So a lone engineer or truck sent into contested ground is worth less, and fighting units raise the goal's worth and are drawn onto it as its escort. Where the enemy has no influence it's worth its plain priority. `[DefendConstructGoalCV]` `disable_construct_goal_defense` set true turns this off, both goals then being worth their priority whatever units they hold; it's false in both games' data.'''
+text = '''A construct goal, and an unpack goal ([unpack-region](#unpack-region)), in a region where the enemy has influence wants fighting strength as well as its builder or truck: its worth with a set of units goes through the attack goal's curve ([strength-worth-curve](#strength-worth-curve)) from its priority (for a construct goal, after [builder-factor](#builder-factor) and [construct-in-progress](#construct-in-progress)), with strength wanted T = the enemy's influence there × `[OffensiveCV]` `cv_advantage_target` and enough M = T × `cv_advantage_max`, `min_cv_to_assign` playing no part, and C the combat value of the units on it. So a lone engineer or truck sent into contested ground is worth less, and fighting units raise the goal's worth and are drawn onto it as its escort. Fighting units join a construct goal only once it has a builder; until the units' combat value reaches T it goes on taking units, a second builder among them if one gains it anything. Where the enemy has no influence there's no curve, and a construct goal takes one builder and no more. `[DefendConstructGoalCV]` `disable_construct_goal_defense` set true turns the curve off; it's false in both games' data.'''
 
 [[topic.rule]]
 id = "defence-buildings"
@@ -867,7 +906,12 @@ text = '''An ally's building is worth what it is to the ally: its economic worth
 [[topic.rule]]
 id = "repair-builder"
 tags = ["code"]
-text = '''It takes one builder: a thing of its side that can repair (in AA, engineers). The builder is given the repair order on the building, unless its own recover goal outbids the repair.'''
+text = '''It takes one builder, whatever `construct_max_multiplier` says ([builder-factor](#builder-factor)): a thing of its side that can repair (in AA, engineers). The builder is given the repair order on the building, unless its own recover goal outbids the repair.'''
+
+[[topic.rule]]
+id = "repair-settlement-part"
+tags = ["code"]
+text = '''Kohan II only: the repair goal of a building that belongs to a settlement counts the settlement as its one builder, so it takes none, and is worth its priority with nobody on it.'''
 
 [[topic.rule]]
 id = "units-not-repaired"
@@ -1027,8 +1071,35 @@ under = "Fighting"
 
 [[topic.rule]]
 id = "region-defend-priority"
-tags = ["code", "guess"]
-text = '''A region's defend goal looks at its own and its allies' things there. For the most valuable, priority = (its worth)^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2) + enemy influence^…exponent × `enemy_influence_multiplier` (0.5) + enemy border influence × 0.2 + friendly border influence × 0; × `enemy_forces_bonus` (3) when an enemy unit it can see is within `enemy_forces_threat_distance` (80) of the region's centre; × `capture_risk_bonus` (2) when the enemy is at least `capture_risk_ratio` (1) times as strong there (or it has no strength there); × its learnt defend factor ([learning-defend](#learning-defend)); × `defend_friendly_kingdom_actor_multiplier` (0.2) for an ally's thing. Then + defend flares.'''
+tags = ["code", "data"]
+text = '''
+A region's defend goal looks at its own side's and its allies' things there that can't move: buildings, and regiments with a member that can't. For the most valuable (its worth to defend = (its worth ([Worth](#worth)) + its `[ActorPriority]`)^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2)), the priority is that worth, if above 0:
+- + (enemy influence)^`enemy_influence_exponent` (1) × `enemy_influence_multiplier` (0.5);
+- + (enemy border influence)^`enemy_border_influence_exponent` (1) × `enemy_border_influence_multiplier` (0.2);
+- + (friendly border influence)^`friendly_border_influence_exponent` (1) × `friendly_border_influence_multiplier` (0), counting its own side's and its allies' together ([friendly-enemy-influence](#friendly-enemy-influence));
+- then the sum × `enemy_forces_bonus` (3) when an enemy unit it can see is within `enemy_forces_threat_distance` (80) of the region's centre; × `capture_risk_bonus` (2) when the enemy has any influence there ([defend-capture-risk](#defend-capture-risk)); × its learnt defend factor ([learning-defend](#learning-defend)); × `defend_friendly_kingdom_actor_multiplier` (0.2) for an ally's thing;
+- then + defend flares ([region-defend-flares](#region-defend-flares)).
+
+No step has a floor. A negative multiplier can take the sum below 0; the factors then multiply the negative figure, the region has nothing to defend, and flares are added to what's left. At 0 or less after flares the goal is idle.
+'''
+
+[[topic.rule]]
+id = "defend-capture-risk"
+tags = ["code"]
+text = '''`capture_risk_bonus` applies whenever the enemy has any influence in the region, however strong its own side is there. `capture_risk_ratio` (1) never changes anything.'''
+quirk = '''The ratio of enemy to friendly influence is compared with `capture_risk_ratio` only where friendly influence is 0, where it always passes; anywhere else the bonus is given without comparing. It evidently meant the reverse: the bonus where there's no friendly influence, or where the ratio is reached.'''
+
+[[topic.rule]]
+id = "region-defend-side-by-side"
+tags = ["code"]
+text = '''
+With allies, the sum of [region-defend-priority](#region-defend-priority) is worked out side by side, over its own side and its allies in the map's order of sides, carrying one running priority (0 at first):
+- if a thing of this side is worth more to defend than the running priority, it becomes the one to defend and its worth replaces the running priority;
+- then, if the running priority is above 0, the influence terms are added and the factors applied, the ally's factor going by whether this side is an ally. This happens even when this side has nothing better there, or nothing at all, so what an earlier side's thing came to gets the terms and factors again.
+
+A side is passed over only when neither it nor any side after it in the order, enemies included, has had a thing that can't move in the region.
+'''
+quirk = '''The terms and factors were evidently meant to be applied once, to the thing chosen. As it is, an ally later in the order cuts the priority of the computer player's own thing by `defend_friendly_kingdom_actor_multiplier`, and the other factors pile up with each ally.'''
 
 [[topic.rule]]
 id = "thing-defend-goal"
@@ -1928,6 +1999,8 @@ text = '''
 Loaded but never read, so they change nothing:
 - `attack_allied_influence_cv_multiplier`, `defend_allied_influence_cv_multiplier`, `max_defense_depth`, `static_defensive_cv_mult`, `unit_retreat_cycles_til_reconsider`;
 - the special operations' `[GeneralRequirements]`. Not loaded at all: `region_retreat_*`, `halt_retreat_cv_ratio` and the special operations' `[ActorEconomy]`.
+
+`capture_risk_ratio` is read, but no value of it changes anything ([defend-capture-risk](#defend-capture-risk)).
 '''
 
 [[open]]
