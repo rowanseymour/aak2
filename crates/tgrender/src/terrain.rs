@@ -9,6 +9,7 @@ use tgdata::{DepthColor, GameData, Id, TextureAnimation};
 use tgmap::Ground;
 
 use crate::blend::{self, Blend, GroundMaterial};
+use crate::light::Filled;
 use crate::space::world;
 use crate::water::{self, Water, WaterMaterial};
 use crate::{meshes, textures};
@@ -59,6 +60,7 @@ pub struct Prepared {
     water: Option<PreparedWater>,
     /// The share of the sun's light a shadow takes away.
     pub(crate) shade: f32,
+    pub(crate) filled: Filled,
 }
 
 struct PreparedGround {
@@ -222,6 +224,7 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
             ground: None,
             water,
             shade: game.shadow_shade(),
+            filled: Filled::by(ground),
         };
     }
 
@@ -242,6 +245,7 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
     let textures = textures::texture_array(kinds.into_iter().map(|k| k.image).collect());
     Prepared {
         shade: game.shadow_shade(),
+        filled: Filled::by(ground),
         ground: Some(PreparedGround {
             mesh,
             layers: blend::Layers {

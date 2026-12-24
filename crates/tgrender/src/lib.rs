@@ -137,6 +137,9 @@ impl Plugin for MapRenderPlugin {
                     rig::carry_skins
                         .after(bevy::transform::TransformSystems::Propagate)
                         .after(rig::catch_up),
+                    light::fit_shadows.before(
+                        bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades,
+                    ),
                     screen::judge_on_screen
                         .after(bevy::camera::visibility::VisibilitySystems::UpdateFrusta),
                     rig::catch_up
@@ -226,8 +229,7 @@ pub fn spawn_map(
 ) -> Models {
     let fade = assets.edge.fade();
     let prepared = terrain::prepare(game, &map.ground, &map.terrain, fade);
-    let size = map.ground.size();
-    if let Some(material) = spawn_land(commands, assets, prepared, &map.sun, size, ()) {
+    if let Some(material) = spawn_land(commands, assets, prepared, &map.sun, ()) {
         commands.insert_resource(GroundFog(material));
     }
     spawn_objects(commands, assets, game, map, markers, |t| !leave_out(t), ())
@@ -280,18 +282,17 @@ pub fn spawn_objects(
     models
 }
 
-/// Spawns the ground and water [`terrain::prepare`]d for a map `size`
-/// across, and its sun's light, each with `tag`. The ground's material is
+/// Spawns the ground and water [`terrain::prepare`]d for a map, and its
+/// sun's light, each with `tag`. The ground's material is
 /// returned, for its fog of war.
 pub fn spawn_land(
     commands: &mut Commands,
     assets: &mut MapAssets,
     prepared: terrain::Prepared,
     sun: &Sun,
-    size: f32,
     tag: impl Bundle + Clone,
 ) -> Option<Handle<GroundMaterial>> {
-    let shade = prepared.shade;
+    let (shade, filled) = (prepared.shade, prepared.filled);
     let built = prepared.finish(&mut assets.images);
     let ground = built.ground.map(|(mut mesh, material)| {
         if assets.picking.0 {
@@ -318,7 +319,7 @@ pub fn spawn_land(
             tag.clone(),
         ));
     }
-    for light in light::spawn(commands, sun, size, shade)
+    for light in light::spawn(commands, sun, filled, shade)
         .into_iter()
         .flatten()
     {

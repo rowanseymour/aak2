@@ -216,9 +216,9 @@ title = "Shadows"
 kind = "presentation"
 plays-out = "same"
 rules = ["models#draw-passes", "lighting#shadow-kinds", "lighting#shadow-texture-required", "lighting#shadow-detail-setting", "lighting#stencil-shadow", "lighting#stencil-shadow-no-shape", "lighting#texture-shadow", "lighting#texture-shadow-centred", "deliveries#plane-shadow", "deliveries#falling-shadow"]
-text = '''Every model casts a shadow of its own shape from the sun onto everything, by shadow mapping, which needn't match what the original shades or the shapes it gives. The original gives units, a paratrooper under his canopy among them, a round blob on the ground beneath them, and vehicles and aircraft the outline of a simpler shape kept in their model. A shadow takes away the share of the sun's light the data's `DynamicShadowSunModulate` gives, as the original's do.'''
-why = '''Shadows cast by the models themselves are more accurate than the original's stand-ins.'''
-see = ["crates/tgrender/src/lib.rs"]
+text = '''Every model casts a shadow of its own shape from the sun onto everything, by shadow mapping, which needn't match what the original shades or the shapes it gives. The original gives units, a paratrooper under his canopy among them, a round blob on the ground beneath them, and vehicles and aircraft the outline of a simpler shape kept in their model. Its scenery has either: palms the hard-edged outline, and other trees and bushes often a flat picture of a shadow laid on the ground. Ours have softer edges than its outlines. A shadow takes away the share of the sun's light the data's `DynamicShadowSunModulate` gives, as the original's do.'''
+why = '''Shadows cast by the models themselves follow what's drawn more closely than the original's stand-ins.'''
+see = ["crates/tgrender/src/light.rs"]
 
 [[group.divergence]]
 id = "portrait-lighting"
