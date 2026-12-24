@@ -2,6 +2,7 @@
 //! breaking off.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use tgmap::{Obstacle, Tile, Zone};
 
@@ -854,7 +855,7 @@ impl World {
 
     /// The tiles within an organization's control range of its own
     /// position.
-    pub(crate) fn control_zone(&self, r: usize) -> Zone {
+    pub(crate) fn control_zone(&self, r: usize) -> Arc<Zone> {
         let organization = &self.organizations[r];
         let reach = organization.control(&self.rules.guard_rules);
         self.pathing.zone(organization.banner.at, reach)

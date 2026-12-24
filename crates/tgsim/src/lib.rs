@@ -297,6 +297,8 @@ pub struct World {
     next_wave: u32,
     /// The obstacles that aren't buildings, such as trees and rocks.
     pub scenery: Vec<Obstacle>,
+    /// The buildings and scenery that block, as last listed by tile.
+    statics: bumping::StaticsKept,
     /// The sight-givers and markers placed and made, those gone included.
     pub props: Vec<Prop>,
     /// The scenery still standing that a building going up clears away,
@@ -2252,7 +2254,7 @@ digest!(World {
     rules, tile_terrains, scenery, regions, sunlight,
     // Follow from the buildings standing and the scenery cleared, or from
     // the terrain alone.
-    pathing, clearable, main_land,
+    pathing, clearable, main_land, statics,
     // Taken by whatever shows them, whenever it does.
     notices,
     // Read by computer players, which only the host runs.

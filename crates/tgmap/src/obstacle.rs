@@ -7,7 +7,7 @@ use crate::pathing::{covered, span, spanned, spans_meet};
 use crate::tile::Tile;
 
 /// An object that keeps movers off the ground under it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Obstacle {
     /// In world units.
     pub position: [f32; 2],
