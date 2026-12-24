@@ -72,7 +72,7 @@ impl Up {
     /// Text put up for `seconds`, counted to the thousandth; below 0 for
     /// ever.
     fn new(text: String, seconds: f32) -> Up {
-        let held = (seconds >= 0.0).then(|| (seconds * 1000.0).trunc() / 1000.0);
+        let held = (seconds >= 0.0).then_some((seconds * 1000.0).trunc() / 1000.0);
         Up {
             text,
             held,
@@ -199,7 +199,7 @@ fn spawn(
         Text::default(),
         text_font,
         TextColor(Color::srgb_from_array(label.colour)),
-        TextLayout::new(Justify::Left, LineBreak::WordBoundary),
+        TextLayout::new(Justify::Left, LineBreak::WordOrCharacter),
         Node {
             width: Val::Percent(100.0),
             ..default()

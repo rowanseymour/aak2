@@ -239,7 +239,7 @@ fn spawn(
             Text::default(),
             text_font,
             TextColor(Color::srgb_from_array(label.colour)),
-            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            TextLayout::new(Justify::Center, LineBreak::WordOrCharacter),
             Visibility::Hidden,
             Pickable::IGNORE,
             ChildOf(holder),

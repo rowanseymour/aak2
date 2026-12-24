@@ -868,7 +868,7 @@ impl World {
             Thing::Building(b) => (self.buildings[b].health, self.building_max_health(b)),
             Thing::Organization(_) | Thing::Prop(_) => return None,
         };
-        (most > 0.0).then(|| health.max(0.0) / most)
+        (most > 0.0).then_some(health.max(0.0) / most)
     }
 
     /// The share of its most morale a regiment has; none for anything else.
@@ -877,7 +877,7 @@ impl World {
             return None;
         };
         let organization = &self.organizations[r];
-        (organization.morale_max > 0.0).then(|| organization.morale / organization.morale_max)
+        (organization.morale_max > 0.0).then_some(organization.morale / organization.morale_max)
     }
 
     /// Whether `t` is itself in the state the game numbers `state`.

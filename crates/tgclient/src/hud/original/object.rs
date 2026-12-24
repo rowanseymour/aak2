@@ -348,7 +348,7 @@ impl Painter<'_> {
                     .value("multiline")
                     .is_some_and(|m| m.eq_ignore_ascii_case("true"));
                 let lines = match wraps {
-                    true => LineBreak::WordBoundary,
+                    true => LineBreak::WordOrCharacter,
                     false => LineBreak::NoWrap,
                 };
                 let text = self

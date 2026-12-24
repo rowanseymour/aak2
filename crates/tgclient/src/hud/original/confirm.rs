@@ -96,7 +96,8 @@ pub(super) fn place(sizes: Sizes, text: Vec2, buttons: usize) -> Placed {
 }
 
 /// `words` broken into lines no wider than `width`, as `measure` measures
-/// them, at their own line breaks and then between words.
+/// them, at their own line breaks, then between words, and within a word only
+/// where it's wider than a line.
 pub(super) fn lines(words: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
     let mut lines = Vec::new();
     for given in words.split('\n') {
@@ -111,10 +112,30 @@ pub(super) fn lines(words: &str, width: f32, measure: impl Fn(&str) -> f32) -> V
             } else {
                 line = longer;
             }
+            while let Some(cut) = over(&line, width, &measure) {
+                let rest = line.split_off(cut);
+                lines.push(std::mem::replace(&mut line, rest));
+            }
         }
         lines.push(line);
     }
     lines
+}
+
+/// Where `word` is cut to fit `width`, one character at the least, if it's
+/// wider.
+fn over(word: &str, width: f32, measure: impl Fn(&str) -> f32) -> Option<usize> {
+    if measure(word) <= width {
+        return None;
+    }
+    let cuts = word.char_indices().map(|(i, _)| i).skip(1);
+    let mut cuts = cuts.peekable();
+    let first = *cuts.peek()?;
+    Some(
+        cuts.take_while(|&i| measure(&word[..i]) <= width)
+            .last()
+            .unwrap_or(first),
+    )
 }
 
 /// What the box is drawn from, read from its layout as the interface goes
@@ -340,7 +361,11 @@ mod tests {
         let measure = |l: &str| l.len() as f32;
         let broken = lines("one two three\nfour", 8.0, measure);
         assert_eq!(broken, ["one two", "three", "four"]);
-        // A word longer than the width keeps a line of its own.
-        assert_eq!(lines("abcdefghij x", 8.0, measure), ["abcdefghij", "x"]);
+        // A word wider than a line starts one, and is broken to fit.
+        assert_eq!(
+            lines("x abcdefghij y", 8.0, measure),
+            ["x", "abcdefgh", "ij y"]
+        );
+        assert_eq!(lines("ab", 0.5, measure), ["a", "b"]);
     }
 }

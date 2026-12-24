@@ -263,11 +263,14 @@ fn write(
     saying: &Saying,
 ) {
     let text = |words: &str, colour: Color| letters.text(&pane.font, words, colour);
+    // A line of its own, a word wider than the pane broken to fit.
+    let broken = TextLayout::linebreak(LineBreak::WordOrCharacter);
+    let line = |words: &str, colour: Color| (text(words, colour), broken);
     // A title in the title's font, its line as tall as that font's, and
     // for a tooltip, the blank line the game puts after it.
     let title = |lines: &mut ChildSpawnerCommands, name: &Marked, more: bool| {
         lines
-            .spawn(letters.text(&pane.title, &name.before, pane.body))
+            .spawn((letters.text(&pane.title, &name.before, pane.body), broken))
             .with_children(|line| {
                 let span = |words: &str, colour| {
                     (
@@ -303,7 +306,7 @@ fn write(
                     for piece in pieces {
                         match piece {
                             Piece::Words(words, colour) => {
-                                line.spawn(text(&words, colour.unwrap_or(pane.body)));
+                                line.spawn((text(&words, colour.unwrap_or(pane.body)), broken));
                             }
                             Piece::Glyph(id) => {
                                 let glyph = glyphs.and_then(|g| g.get(&id)).cloned();
@@ -313,7 +316,7 @@ fn write(
                     }
                 });
             } else if !hint.is_empty() {
-                lines.spawn(text("", pane.body)).with_children(|line| {
+                lines.spawn(line("", pane.body)).with_children(|line| {
                     for (words, colour) in crate::ui::stretches(hint) {
                         line.spawn((
                             TextSpan::new(words),
@@ -331,7 +334,7 @@ fn write(
                 || tip.why.is_some();
             title(lines, &tip.title, more);
             if let Some(help) = &tip.help {
-                lines.spawn(text(help, pane.body));
+                lines.spawn(line(help, pane.body));
             }
             if !tip.table.is_empty() {
                 let table = Node {
@@ -377,10 +380,10 @@ fn write(
                     });
             }
             for note in &tip.notes {
-                lines.spawn(text(note, pane.body));
+                lines.spawn(line(note, pane.body));
             }
             if let Some(why) = &tip.why {
-                lines.spawn(text(why, pane.short));
+                lines.spawn(line(why, pane.short));
             }
         }
     }
