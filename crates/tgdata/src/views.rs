@@ -57,6 +57,8 @@ pub struct View {
     /// How far across and along the ground its normal model reaches, where
     /// the data sets it.
     pub ground_size: Option<[f32; 2]>,
+    /// The nodes of its models its turrets turn.
+    pub turrets: Vec<Id>,
 }
 
 /// A model of a face for the object display to show, by its own camera.
@@ -368,6 +370,10 @@ impl GameData {
             ground_reach: (ground_size.map(|[across, along]| across.max(along)))
                 .filter(|reach| *reach > 0.0),
             ground_size: ground_size.filter(|s| s.iter().any(|&d| d > 0.0)),
+            turrets: (thing.performer_component.iter())
+                .flat_map(|p| &p.turret)
+                .filter_map(|t| not_null(t.turret_ids.clone()))
+                .collect(),
         })
     }
 }

@@ -277,6 +277,14 @@ pub(super) fn notice(
         effects.create(Source::Scenery(e), &object.0.head.template, at);
         commands.entity(e).insert(Scenery);
     }
+    // What's just been queued was aimed at things where they are now.
+    for (_, play) in &mut effects.queued {
+        if play.aimed.is_none()
+            && let Some(target) = play.target
+        {
+            play.aimed = Some(Spot::aimed(sim, ground, target).in_world(Some(ground)));
+        }
+    }
 }
 
 /// Queues the effects and sounds of the landings, special operations, hits

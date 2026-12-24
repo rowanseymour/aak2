@@ -46,6 +46,22 @@ pub struct Vfx {
     pub fitted: Option<Fitted>,
     /// For a line of text, how.
     pub text: Option<VfxText>,
+    /// For a tracer, how it flies.
+    pub tracer: Option<VfxTracer>,
+}
+
+/// How a [`Vfx`] that's a line flying from a gun to its target shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VfxTracer {
+    pub colour: [f32; 3],
+    /// World units a second.
+    pub speed: f32,
+    /// World units.
+    pub length: f32,
+    /// How far from where it's aimed it may end, along each axis.
+    pub spread: [f32; 3],
+    /// It flies the way its source faces, not to the target.
+    pub match_orientation: bool,
 }
 
 /// How a [`Vfx`] that's a line of text in the world shows.
@@ -384,6 +400,14 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &S
         colour: v.color.unwrap_or([1.0; 3]),
         rise: v.rise_to_height.unwrap_or(0.0),
     });
+    let tracer = VfxTracer {
+        colour: v.color.unwrap_or([1.0; 3]),
+        speed: v.speed.unwrap_or(0.0),
+        length: v.length.unwrap_or(0.0),
+        spread: v.spread.unwrap_or([0.0; 3]),
+        match_orientation: v.match_orientation.unwrap_or(false),
+    };
+    let tracer = Some(tracer).filter(|t| category == "VFXTRACER" && t.speed > 0.0);
     let layer = |kind: &str| {
         DECAL_LAYERS
             .iter()
@@ -435,6 +459,7 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &S
         random_orientation: flagged.or(v.random_orientation) == Some(true),
         gyroscope: v.gyroscope.unwrap_or(true),
         text,
+        tracer,
         tint: v.color.filter(|_| !is_text).map(|colour| VfxTint {
             colour,
             max: v.tint_max.unwrap_or(1.0),
@@ -719,8 +744,30 @@ mod tests {
                 decal: None,
                 fitted: None,
                 text: None,
+                tracer: None,
             }
         );
+    }
+
+    #[test]
+    fn a_tracer_says_how_it_flies() {
+        let v: defs::Vfx = crate::tests::read(
+            "[Template VFXTracer]\n{\n\tcategory = VFXTRACER\n\tpoint3 color\n\
+             \tfloat speed\n\tfloat length\n\tpoint3 spread = 0,0,0\n\
+             \tbool match_orientation = false\n}\n\
+             [VFX Template=VFXTracer]\n{\n\tIDS = shot\n\tcolor = .7,.7,.4\n\
+             \tspeed = 200\n\tlength = 5\n\tmatch_orientation = true\n}\n",
+            "VFX",
+        );
+        let v = vfx(v, None, None, &Strings::default());
+        let want = VfxTracer {
+            colour: [0.7, 0.7, 0.4],
+            speed: 200.0,
+            length: 5.0,
+            spread: [0.0; 3],
+            match_orientation: true,
+        };
+        assert_eq!(v.tracer, Some(want));
     }
 
     #[test]

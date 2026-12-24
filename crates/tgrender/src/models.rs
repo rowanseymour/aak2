@@ -1267,7 +1267,8 @@ impl Models {
     }
 
     /// A model that plays the animation its own nodes carry, as a rig if
-    /// they're animated, its textures found as `view` finds them.
+    /// they're animated, its textures found as `view` finds them. Its
+    /// turrets, if it has any, are never turned.
     fn own_animation(
         &mut self,
         assets: &mut ModelAssets,
@@ -1278,6 +1279,10 @@ impl Models {
         if let Some(model) = self.models.get(&key) {
             return model.clone();
         }
+        let view = &View {
+            turrets: Vec::new(),
+            ..view.clone()
+        };
         let model = self
             .parse(path)
             .and_then(|nif| self.build(assets, &nif, path, view, Some(Clips::default())));
@@ -1523,8 +1528,10 @@ impl Models {
         let mut loader = self.loader(assets, nif, path, view);
         let particles = loader.particles(&nodes.frames);
         // A model that plays nothing still needs a rig to turn its
-        // billboards.
-        let clips = clips.or_else(|| nodes.face_camera().then(Clips::default));
+        // billboards or turrets.
+        let turned = nodes.has_any(&view.turrets);
+        let clips = (clips.or_else(|| (turned || nodes.face_camera()).then(Clips::default)))
+            .map(|clips| Clips { turned, ..clips });
         if let Some(clips) = clips {
             let meshes = loader.rig_meshes(&nodes);
             if let Some(rig) = nodes.rig(nif, meshes, &clips, assets) {
@@ -1588,6 +1595,8 @@ struct ModelKey {
     /// The clips it plays, by [`clip_key`], or none if it plays its own
     /// nodes' animation.
     clips: Option<Vec<String>>,
+    /// The nodes it's turned at.
+    turrets: Vec<Id>,
     lookup: Lookup,
 }
 
@@ -1598,6 +1607,7 @@ impl ModelKey {
         ModelKey {
             path: path.to_string(),
             clips: None,
+            turrets: Vec::new(),
             lookup: Lookup::of(path, view),
         }
     }
@@ -1608,6 +1618,7 @@ impl ModelKey {
         ModelKey {
             path: path.to_string(),
             clips: Some(clips.into_iter().collect()),
+            turrets: view.turrets.clone(),
             lookup: Lookup::of(path, view),
         }
     }
@@ -2166,6 +2177,13 @@ mod tests {
         let own = ModelKey::own("Flag.nif", &view);
         assert!(own != ModelKey::playing("Flag.nif", [], &view));
         assert!(own == ModelKey::own("Flag.nif", &view));
+        // One with a turret is a rig, where another's use of it needn't be.
+        let armed = View {
+            turrets: vec![Id::from("Turret")],
+            ..view.clone()
+        };
+        let still = |view| ModelKey::playing("Flag.nif", [], view);
+        assert!(still(&armed) != still(&view));
     }
 
     #[test]
