@@ -2237,6 +2237,12 @@ pub struct AVars {
     pub ping_icon_red_glyph_info: Option<Id>,
     pub server_browser_low_ping_cutoff: Option<u32>,
     pub server_browser_medium_ping_cutoff: Option<u32>,
+    /// The characters that stand in text for `<`, `>`, `"`, `\` and `&`.
+    pub text_markup_character_start_remap: Option<u32>,
+    pub text_markup_character_end_remap: Option<u32>,
+    pub text_quote_remap: Option<u32>,
+    pub text_backslash_remap: Option<u32>,
+    pub text_ampersand_remap: Option<u32>,
     /// The release, and which game it is, that machines must share to
     /// play together.
     pub version: Option<String>,

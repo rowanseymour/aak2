@@ -50,7 +50,32 @@ impl GameData {
     /// (`name_3954`) or a side (`independent_5`), from its string table as
     /// stored, in `.tgi` syntax.
     pub fn map_strings(&self, table: &[u8]) -> Strings {
-        table_strings([&tgi::parse_bytes(table)], &self.glyph_chars())
+        let table = tgi::parse_bytes(table);
+        table_strings([&table], &self.glyph_chars(), &self.stand_ins())
+    }
+
+    /// `text` as it's shown, for text kept with its escapes already read, as
+    /// a saved game's is. The strings here are read as shown.
+    pub fn shown(&self, text: &str) -> String {
+        marked(text, &self.stand_ins())
+    }
+
+    /// The characters that stand for marks awkward to write in quoted text,
+    /// each with the mark it's shown as
+    /// ([interface#stand-in-characters](../../../docs/spec/interface.toml)).
+    fn stand_ins(&self) -> Arc<HashMap<char, char>> {
+        self.kept("stand_ins", || {
+            let marks = [
+                (self.avar(|v| v.text_markup_character_start_remap), '<'),
+                (self.avar(|v| v.text_markup_character_end_remap), '>'),
+                (self.avar(|v| v.text_quote_remap), '"'),
+                (self.avar(|v| v.text_backslash_remap), '\\'),
+                (self.avar(|v| v.text_ampersand_remap), '&'),
+            ];
+            (marks.into_iter())
+                .filter_map(|(index, mark)| Some((char::from_u32(index?)?, mark)))
+                .collect()
+        })
     }
 
     fn glyph_chars(&self) -> Arc<HashMap<Id, char>> {
@@ -68,7 +93,7 @@ impl GameData {
         let files = self.parse_tgis(|n| {
             n.starts_with("localization/") && !n.starts_with("localization/hotkeys/")
         });
-        table_strings(files.iter().map(|(_, p)| &**p), &glyphs)
+        table_strings(files.iter().map(|(_, p)| &**p), &glyphs, &self.stand_ins())
     }
 
     /// The characters quoted text names by id, such as `n` for a newline
@@ -165,17 +190,27 @@ pub(crate) fn image_name(glyph: &defs::Glyph) -> Option<String> {
     Some(glyph.display_name.as_deref()?.replace(' ', ""))
 }
 
-/// The strings of the tables' `Text` blocks, the first text of a key kept.
+/// The strings of the tables' `Text` blocks as they're shown, the first
+/// text of a key kept.
 fn table_strings<'a>(
     tables: impl IntoIterator<Item = &'a tgi::Parsed>,
     glyphs: &HashMap<Id, char>,
+    stand_ins: &HashMap<char, char>,
 ) -> Strings {
     let mut out = HashMap::new();
     let blocks = tables.into_iter().flat_map(|t| t.root.blocks_of("Text"));
     for (key, text) in blocks.flat_map(text_strings) {
-        out.entry(key).or_insert_with(|| unescape(&text, glyphs));
+        out.entry(key)
+            .or_insert_with(|| marked(&unescape(&text, glyphs), stand_ins));
     }
     Strings(out)
+}
+
+/// `text` with its stand-in characters as the marks they're shown as.
+fn marked(text: &str, stand_ins: &HashMap<char, char>) -> String {
+    (text.chars())
+        .map(|c| stand_ins.get(&c).copied().unwrap_or(c))
+        .collect()
 }
 
 /// A `Text` block's strings by lower-case key, which keeps any `|` and
@@ -249,7 +284,7 @@ mod tests {
     fn a_maps_strings_are_read_in_its_own_encoding() {
         // Windows-1252's right quote, which Latin-1 has as a control code.
         let table = b"[Text language=Default]\n{\n\tids = map_strings_table\n\tName_3954 = \"Rommel\x92s HQ\"\n}\n";
-        let strings = table_strings([&tgi::parse_bytes(table)], &HashMap::new());
+        let strings = table_strings([&tgi::parse_bytes(table)], &HashMap::new(), &HashMap::new());
         assert_eq!(strings.get("name_3954").unwrap(), "Rommel\u{2019}s HQ");
         assert!(strings.get("ids").is_none());
     }
@@ -306,5 +341,33 @@ mod tests {
         assert_eq!(read(r"50%% \\ \& && R&D"), r"50%% \ & & R&D");
         // What names no glyph stays as written, a trailing escape too.
         assert_eq!(read(r"\q &nope. é\"), r"\q &nope. é\");
+    }
+
+    #[test]
+    fn control_characters_are_shown_as_the_marks_they_stand_for() {
+        let dir = crate::tests::folder(
+            "stand-ins",
+            &[
+                ("index_x.lst", "Localization/*.tgi"),
+                (
+                    "AVars.tgi",
+                    "[Vars]\n{\nint TextMarkupCharacterStartRemap = 17\n\
+                     int TextMarkupCharacterEndRemap = 18\nint TextQuoteRemap = 19\n\
+                     int TextBackslashRemap = 20\nint TextAmpersandRemap = 21\n}",
+                ),
+                (
+                    "Localization/strings_x.tgi",
+                    "[Text]\n{\nmarks = \"\u{11}a\u{12} \u{14}n \u{15}b.\"\n}",
+                ),
+            ],
+        );
+        let mut game = crate::tests::empty();
+        game.add_depot(&dir).unwrap();
+        // What they stand for isn't read as an escape.
+        assert_eq!(game.strings().get("marks").unwrap(), r"<a> \n &b.");
+        assert_eq!(game.shown("\u{13}Team\u{13} \\n"), r#""Team" \n"#);
+        let table = b"[Text]\n{\nhint = \"the \x13Team Commands\x13 button\"\n}\n";
+        let strings = game.map_strings(table);
+        assert_eq!(strings.get("hint").unwrap(), "the \"Team Commands\" button");
     }
 }

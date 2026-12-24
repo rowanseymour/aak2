@@ -445,7 +445,7 @@ impl Map {
         // A map with no string table names nothing of its own, and a saved
         // game keeps the text beside each id instead.
         let strings = match saved {
-            true => or_warn(saved_strings(&mut map), "strings", &mut warnings),
+            true => or_warn(saved_strings(game, &mut map), "strings", &mut warnings),
             false => or_warn(
                 map.string_table().map(|t| game.map_strings(&t)),
                 "strings",
@@ -988,12 +988,13 @@ fn title<R: std::io::Read + std::io::Seek>(
 ///
 /// [saved-games#display-strings]: ../../../docs/spec/saved-games.toml
 fn saved_strings<R: std::io::Read + std::io::Seek>(
+    game: &GameData,
     map: &mut tgck::Map<R>,
 ) -> tgck::Result<tgdata::Strings> {
     let mut strings = tgdata::Strings::default();
     let mut put = |id: &str, text: Option<&String>| {
         if let Some(text) = text.filter(|_| !id.is_empty()) {
-            strings.insert(id, text.clone());
+            strings.insert(id, game.shown(text));
         }
     };
     let header = map.header()?;

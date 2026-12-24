@@ -713,7 +713,7 @@ text = '''These apply to every quoted string in every data file, as it's read, n
 [[topic.rule]]
 id = "glyph-blocks"
 tags = ["code"]
-text = '''Glyphs are defined by `[Glyph]` blocks in `Fonts/special_glyphs*.tgi`: `ids` names the glyph, `index` is the character it stands for. Most indices are 128–159, characters the font draws as icons (`ch_gem` 132, `ch_rank1` 134); a few are ordinary characters (`n` 10, `ch_amp` 38, `ch_semicolon` 59). Glyph names are compared ignoring case.'''
+text = '''Glyphs are defined by `[Glyph]` blocks in `Fonts/special_glyphs*.tgi`: `ids` names the glyph, `index` is the character it stands for. Most indices are 128–159, and 28–30, characters the font draws as icons (`ch_gem` 132, `ch_rank1` 134); a few are ordinary characters (`n` 10, `ch_amp` 38, `ch_semicolon` 59). Glyph names are compared ignoring case.'''
 
 [[topic.rule]]
 id = "backslash-escape"

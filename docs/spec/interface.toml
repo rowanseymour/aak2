@@ -96,6 +96,47 @@ tags = ["code"]
 text = '''Where a widget is sized to its text, the text's size in pixels is turned back into layout units (divided by the window's width over 1024 and height over 768) before padding is added, and the whole is then stretched again with the layout. Text wraps at its width in layout units turned into pixels the same way.'''
 
 [[topic]]
+title = "Special and missing characters"
+under = "Layout units and placement"
+intro = '''What the player sees for characters that aren't ordinary letters, in any text the interface draws, and where its lines break. The `&name.` and `\n` escapes are already turned into characters by then ([data](data.toml#escapes)).'''
+
+[[topic.rule]]
+id = "stand-in-characters"
+tags = ["code", "game", "data"]
+text = '''Five control characters stand for marks that are awkward to write inside a quoted string, and each is drawn and measured exactly as that mark, in every font: 17 is `<`, 18 is `>`, 19 is `"`, 20 is `\` and 21 is `&`. A `<` or `>` made this way is only ever shown, never read as markup. So the first Allies mission's hint, with the byte 19 (0x13) on each side of Team Commands, reads: clicking the "Team Commands" button. The numbers are `TextMarkupCharacterStartRemap`, `TextMarkupCharacterEndRemap`, `TextQuoteRemap`, `TextBackslashRemap` and `TextAmpersandRemap` in `AVars.tgi`, the same in both games.'''
+
+[[topic.rule]]
+id = "icon-before-font"
+tags = ["code", "game", "data"]
+text = '''A character that a `[Glyph]` block defines ([glyph blocks](data.toml#glyph-blocks)) is drawn as its icon when the font has an image for it, control characters included: in AA 28 is the red staging ping, 29 the tank and 30 the halftrack.'''
+
+[[topic.rule]]
+id = "missing-in-system-font"
+tags = ["code", "game", "data"]
+text = '''In a system font (`small_bold`), any other character the font has no glyph for is drawn as character 149, and takes that icon's width: `ch_infantry`, the rifleman, in AA, and `ch_rank4` in Kohan II. That includes 127 and every control character but the stand-ins and the line breaks, tab too. Where the font has no image for 149 either, it's a `#`. The two are `TextDefaultUndisplayableCharacter` and `TextFallbackDefaultUndisplayableCharacter` in `AVars.tgi`. A character inside the range of a character set (`Fonts/character_sets.tgi`) uses that set's `undisplayable_character` instead of the first: 149 again for `base` (32 to 383), but 152 for `han`, so a missing Chinese character is AA's aeroplane.'''
+quirk = '''149 was meant to be a mark for "not in this font", as its comment in `AVars.tgi` says, but both games reuse the number for an icon of their own.'''
+
+[[topic.rule]]
+id = "missing-in-font-file"
+tags = ["code", "game", "data"]
+text = '''In a font loaded from a file (`small`), a control character the file has no glyph for, 127 included, isn't replaced by that icon: it's drawn as the file's own missing-character shape, at that shape's width. In `A&A.ttf` that is a tall hollow box half an em wide, 8 pixels for `small` at 768 high, and it's what 1 to 8, 11, 12, 16, 22 to 27 and 127 show. Tab and 31 show nothing and take no room, a pixel at most.'''
+
+[[topic.rule]]
+id = "missing-letter-in-font-file"
+tags = ["code", "game"]
+text = '''Any other character missing from a font file (`A&A.ttf` has no `ń` or Cyrillic) is drawn from another installed font that has it, at that glyph's width and the same size, and as the file's hollow box when none does. Which font stands in is Windows' choice, so it depends on the computer.'''
+
+[[topic.rule]]
+id = "line-break-characters"
+tags = ["code", "game"]
+text = '''Besides newline (10), the characters 13 and 14 start a new line where text is drawn, and show no mark themselves. A block measured for its size counts only the newlines: there 13 and 14 are one more letter, as wide as a `t` (`TextDefaultSpacingStandinCharacter`), so a widget sized to such text is a line too short for each.'''
+
+[[topic.rule]]
+id = "wrap-only-at-spaces"
+tags = ["code", "game"]
+text = '''Text too wide for its line wraps at the last space (32) on it, and only there: tab, the other control characters, stand-ins, icons and missing characters all count as letters, by the width they're drawn at. A single word wider than the line is broken between two of its characters.'''
+
+[[topic]]
 title = "Widget names"
 intro = '''How the game matches the names in the widget files when it picks out a widget or one of its parts: a screen's panels and buttons, a widget's children, and the labels, bars and icons a widget draws.'''
 
