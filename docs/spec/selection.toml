@@ -190,23 +190,30 @@ intro = '''The marks drawn on the map at a selected thing and at the thing under
 
 [[topic.rule]]
 id = "selected-mark"
-tags = ["code", "data"]
-text = '''A selected thing shows the VFX its `[View]` names in `selected_vfx`, attached to it, for as long as it stays selected, alongside its health bar ([object display](object-display.toml#health-bars)), whose rules for when they show it shares. The default is `selected_circle_vfx` (`Templates/template_object.tgi`); buildings use `selected_square_vfx`, regiments `banner_selection_vfx`, flares `flare_selection_vfx`. A thing without a body gets the mark without a bar.'''
+tags = ["code", "game", "data"]
+text = '''
+A selected thing shows its health bar ([object display](object-display.toml#health-bar-when)) or, only if it has no body and so no bar, the VFX its `[View]` names in `selected_vfx`, attached to it for as long as it stays selected. It never shows both, and no option changes that. So during a match, in both games:
+- units and buildings show the bar and no mark. Their `selected_circle_vfx` (the default, `Templates/template_object.tgi`) and `selected_square_vfx` are named by the data but never seen on them;
+- a regiment has no body, so it gets its `banner_selection_vfx`, but that VFX's model is an empty one (`/special/empty.NIF`) and nothing is seen. Its men show their bars, and it shows its [morale bar](object-display.toml#map-banner-bar);
+- a flare has no body and shows its mark ([team commands](team-commands.toml#flare-marks)).
+
+The World War map is the exception: there `selected_vfx` shows and health bars never do ([world war](world-war.toml#selection-look)).
+'''
 
 [[topic.rule]]
 id = "focus-mark"
-tags = ["code", "data"]
-text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` instead (default `focused_circle_vfx`; buildings `focused_square_vfx`, flares `flare_focus_vfx`). A thing both selected and pointed at shows both.'''
+tags = ["code", "game", "data"]
+text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` (default `focused_circle_vfx`; buildings `focused_square_vfx`, regiments `banner_focus_vfx`, AA's flares `flare_focus_vfx`). A regiment's units show theirs with it, and so do all of a city's buildings when one of them is pointed at. It comes on top of whatever the thing shows for being selected, so a selected unit under the pointer shows its ring and its health bar.'''
 
 [[topic.rule]]
 id = "mark-size-and-place"
 tags = ["code", "data"]
-text = '''The circle and square marks (the default ones and buildings') are ground decals sized to the thing's footprint and turned with its facing ([effects](effects.toml#decal-oval)); regiments' and flares' marks are models. For a ship the marks lie on the sea bed under it, beneath the water ([effects](effects.toml#decal-under-water)).'''
+text = '''The circle and square marks (the default ones and buildings') are ground decals sized to the thing's footprint and turned with its facing ([effects](effects.toml#decal-oval)); regiments' marks and those of AA's flares are models. For a ship the marks lie on the sea bed under it, beneath the water ([effects](effects.toml#decal-under-water)).'''
 
 [[topic.rule]]
 id = "mark-standing-colour"
 tags = ["code"]
-text = '''Both marks are tinted by the thing's standing towards the viewing player (self, ally, neutral, enemy), the same standing [Who goes together](#who-goes-together) ranks by.'''
+text = '''The selected and focus marks are tinted by the thing's standing towards the viewing player (self, ally, neutral, enemy), the same standing [Who goes together](#who-goes-together) ranks by.'''
 
 [[topic.rule]]
 id = "target-flash"

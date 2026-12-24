@@ -386,8 +386,8 @@ text = '''Selecting a territory shows its name, its owner (coloured green for th
 
 [[topic.rule]]
 id = "selection-look"
-tags = ["data"]
-text = '''A territory under the pointer brightens (`territory_focus_vfx`); a selected one shows `territory_select_vfx` (`mg_territories.tgi`, `mg_vfx.tgi`).'''
+tags = ["code", "data"]
+text = '''A territory under the pointer brightens (`territory_focus_vfx`); a selected one shows `territory_select_vfx` (`mg_territories.tgi`, `mg_vfx.tgi`). An army under the pointer shows its `focused_vfx`, `selected_circle` (`Arrows/Select.nif`), and a selected one its `selected_vfx`, `selected_circle_stationary` (`Arrows/SelectStationary.nif`). No health bar shows on this map, though armies have a body.'''
 
 [[topic.rule]]
 id = "reach-tint"
