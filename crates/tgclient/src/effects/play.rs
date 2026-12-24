@@ -6,9 +6,10 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use tgdata::{Decal, Id, Shape, Targets, Vfx, VfxCue};
+use tgrender::Playing;
 use tgrender::models::{Footprint, ModelClock};
 use tgrender::screen::{Blocks, OnScreen, ScreenTest, Standing};
-use tgrender::space::map_point;
+use tgrender::space::{map_point, world};
 use tgrender::{MapAssets, MapObject};
 use tgsim::{State, Target, World};
 
@@ -19,6 +20,7 @@ use crate::{Drawn, Loaded, Screen, Sim};
 use super::follow::{Fading, Lying, fade_in, opacity};
 use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
+use super::tracers::Tracer;
 use super::{
     Aim, Cause, Effect, Effects, Follow, InSight, NightOnly, NotInFilm, Source, Stopped, Subject,
     Tied, tie,
@@ -83,6 +85,8 @@ pub(super) struct Placed<'a> {
     /// The model it's drawn with: while it packs or unpacks, its packing
     /// model, unpacking if this is true.
     pub(super) packing: Option<bool>,
+    /// What poses that model, if it moves.
+    pub(super) playing: Option<&'a Playing>,
     /// The way it faces across the ground, a unit vector.
     pub(super) facing: Vec2,
     /// What it covers of the ground.
@@ -91,6 +95,20 @@ pub(super) struct Placed<'a> {
     pub(super) living: bool,
     /// What it's armed with, if it fights.
     pub(super) fighter: Option<&'a tgdata::Fighter>,
+}
+
+/// What's read of how a thing is drawn.
+type Drawing = (
+    &'static Transform,
+    &'static MapObject,
+    Option<&'static Footprint>,
+);
+
+/// Whether an attack's effect, placed `at` a spot, is lost with its
+/// attacker, who's now `dead`: only those on the attacker itself are
+/// ([effects](../../../../docs/spec/effects.toml#missing-source-or-target)).
+pub(super) fn lost_with_attacker(at: &str, weapon: Option<usize>, dead: bool) -> bool {
+    dead && weapon.is_some() && at == "SELF"
 }
 
 /// Plays the queued commands that are due.
@@ -106,7 +124,7 @@ pub(super) fn play(
     mut assets: MapAssets,
     units: Query<(Entity, &UnitView, Option<&Footprint>)>,
     buildings: Query<(Entity, &BuildingView, Option<&Footprint>)>,
-    things: Query<(&Transform, &MapObject, Option<&Footprint>)>,
+    (things, rigs): (Query<Drawing>, Query<&Playing>),
     playing: Query<(Entity, &Effect, Has<Fading>)>,
     texts: Query<(Entity, &super::text::Standing)>,
     (blocks, screens): (Option<Res<Blocks>>, Query<&OnScreen>),
@@ -152,6 +170,7 @@ pub(super) fn play(
                     root: *transform,
                     thing: &object.0,
                     packing: None,
+                    playing: rigs.get(e).ok(),
                     facing: Vec2::new(x, y).try_normalize().unwrap_or(Vec2::NEG_Y),
                     footprint: rect(footprint),
                     living: true,
@@ -177,6 +196,7 @@ pub(super) fn play(
             root: *transform,
             thing: &object.0,
             packing,
+            playing: rigs.get(anchor).ok(),
             facing: Vec2::from(facing).try_normalize().unwrap_or(Vec2::NEG_Y),
             footprint,
             living,
@@ -215,6 +235,14 @@ pub(super) fn play(
             }
             continue;
         }
+        let dead = match p.source {
+            Source::Thing(Target::Unit(u)) => !sim.units[u].alive(),
+            Source::Thing(Target::Building(b)) => !sim.buildings[b].standing(),
+            _ => false,
+        };
+        if lost_with_attacker(&cue.at, p.weapon, dead) {
+            continue;
+        }
         let Some(vfx) = effects.vfx.get(&cue.vfx).cloned() else {
             continue;
         };
@@ -242,7 +270,7 @@ pub(super) fn play(
             continue;
         }
         let path = vfx.model.as_deref().filter(|_| vfx.category == "VFXMODEL");
-        if path.is_none() && vfx.decal.is_none() && vfx.text.is_none() {
+        if path.is_none() && vfx.decal.is_none() && vfx.text.is_none() && vfx.tracer.is_none() {
             continue;
         }
         // One for the night is still made by day, hidden, so as to show
@@ -293,7 +321,7 @@ pub(super) fn play(
             // A temporary one is held back off screen or in the fog, as a
             // model would be.
             if lasts.is_some() {
-                let anchor = attach.map(|(anchor, _)| anchor);
+                let anchor = attach.as_ref().map(|(anchor, _)| *anchor);
                 let at = transform.translation;
                 let seen = starts_on_screen(blocks.as_deref(), &screens, anchor, at);
                 let fogged = fog.at(map_point(at)) != tgsim::Seen::Visible;
@@ -322,8 +350,8 @@ pub(super) fn play(
                 made: now,
                 rising: super::text::rising(lasts),
                 ends: lasts.map(|s| now + s),
-                anchor: attach.map(|(anchor, _)| anchor),
-                in_sight: in_sight(attach.map(|(anchor, _)| anchor), lasts.is_none()),
+                anchor: attach.as_ref().map(|(anchor, _)| *anchor),
+                in_sight: in_sight(attach.as_ref().map(|(anchor, _)| *anchor), lasts.is_none()),
                 building,
                 in_films: vfx.in_cutscenes,
                 names: text.format.is_some(),
@@ -338,13 +366,52 @@ pub(super) fn play(
         let length = path.and_then(|p| drawn.0.effect_timing(p).map(|t| t.length));
         let lasts = lifetime(&vfx, cue, length);
         let discard = lasts.is_some() && !vfx.never_discard;
-        let anchor = attach.map(|(anchor, _)| anchor);
+        let anchor = attach.as_ref().map(|(anchor, _)| *anchor);
         let seen = starts_on_screen(blocks.as_deref(), &screens, anchor, transform.translation);
         if discard && !seen {
             continue;
         }
         let fogged = fog.at(map_point(transform.translation)) != tgsim::Seen::Visible;
         if lasts.is_some() && fogged {
+            continue;
+        }
+        if let Some(tracer) = &vfx.tracer {
+            // An attached one starts at its offset as a place on the map
+            // ([effects](../../../../docs/spec/effects.toml#tracer-attached)).
+            let [x, y, z] = cue.translation;
+            let from = match anchor {
+                Some(_) => world(x, y, z),
+                None => transform.translation,
+            };
+            let mut rolls = [0.0; 3].map(|_: f32| effects.random()).into_iter();
+            // It goes for where its target is by now.
+            let place = Place {
+                placed: &|t| placed(t, sim.time),
+                ground: &map.ground,
+                bones: &effects.bones,
+                aim: effects.aim,
+            };
+            let random = || rolls.next().unwrap_or(0.5);
+            let Some(to) = place.tracer_end(&p, &mut drawn.0, tracer, from, random) else {
+                continue;
+            };
+            let flying = Tracer {
+                from,
+                to,
+                speed: tracer.speed,
+                length: tracer.length,
+                made: now,
+                anchor,
+            };
+            let Some(at) = flying.placed(0.0) else {
+                continue;
+            };
+            debug!("{}: from {from} to {to}", cue.vfx);
+            let test = anchor.map_or(ScreenTest::sphere(0.0), ScreenTest::As);
+            let line = assets.line(&mut effects.lines, tracer.colour);
+            let mut entity = commands.spawn((line, at, flying, effect(None, false, true)));
+            entity.insert((test, OnScreen(seen)));
+            gate(&mut entity);
             continue;
         }
         let turn = match vfx.random_orientation {
@@ -407,7 +474,7 @@ pub(super) fn play(
             let on_unit = |anchor: Entity| {
                 (views.iter()).any(|(t, v)| matches!(t, Target::Unit(_)) && v.0 == anchor)
             };
-            let on = attach.filter(|(anchor, _)| on_unit(*anchor));
+            let on = (attach.clone()).filter(|(anchor, _)| on_unit(*anchor));
             // One facing as a point of its thing does is put back to that
             // each frame, so never spins
             // ([effects](../../../../docs/spec/effects.toml#decal-at-location)).

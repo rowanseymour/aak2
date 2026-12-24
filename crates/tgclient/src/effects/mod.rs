@@ -14,6 +14,7 @@ mod play;
 mod projectiles;
 mod text;
 mod tint;
+mod tracers;
 
 use follow::{fade, follow, lay, show_by_time};
 use notice::{
@@ -34,7 +35,9 @@ use bevy::prelude::*;
 use tgck::map::CELL_SIZE;
 use tgdata::{GameData, Id, ObjectEffects, OperationCues, Vfx, VfxCue, Weapon};
 use tgmap::Map;
+use tgrender::Playing;
 use tgrender::decals::DecalCache;
+use tgrender::lines::LineCache;
 use tgsim::states::CONSTRUCTION;
 use tgsim::{Landing, Operated, ShotAt as Aim, Target};
 
@@ -54,6 +57,8 @@ pub struct Effects {
     bones: HashMap<Id, String>,
     /// What the pictures laid on the ground so far are drawn with.
     decals: DecalCache,
+    /// And what tracers so far are.
+    lines: LineCache,
     /// Each map tile's terrain group, row-major, `side` tiles a row.
     groups: Vec<Option<Id>>,
     side: usize,
@@ -103,6 +108,8 @@ struct Play {
     source: Source,
     /// What the event was aimed at, if anything.
     target: Option<Aim>,
+    /// Where that was as the event happened, in the game's space.
+    aimed: Option<[f32; 3]>,
     /// The game time it happened at.
     time: f32,
     /// For a projectile, where it landed; for a special operation, its
@@ -218,9 +225,11 @@ struct Follow {
 }
 
 /// Where on a thing an effect goes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct OnThing {
-    /// A point of the thing's model, from its origin in model units.
+    /// The model's node it's at, if it's at one.
+    node: Option<String>,
+    /// Where that was last, from the model's origin in model units.
     point: Transform,
     /// Moved this far, in world units, along the point's axes.
     offset: Vec3,
@@ -237,6 +246,14 @@ impl OnThing {
             translation: root.transform_point(self.point.translation) + rotation * self.offset,
             rotation: rotation * self.turn,
             scale: Vec3::ONE,
+        }
+    }
+
+    /// Moves it to where its node is as `playing` poses the model now.
+    fn keep_up(&mut self, playing: Option<&Playing>) {
+        let node = self.node.as_deref();
+        if let Some(point) = node.zip(playing).and_then(|(n, p)| p.point(n)) {
+            self.point = point;
         }
     }
 
@@ -280,6 +297,7 @@ impl Effects {
             properties,
             bones,
             decals: DecalCache::default(),
+            lines: LineCache::default(),
             groups,
             side: terrain.side,
             queued: Vec::new(),
@@ -348,6 +366,7 @@ impl Effects {
                 cue: cue.clone(),
                 source,
                 target,
+                aimed: None,
                 time: when.time,
                 landed: when.landed,
                 weapon: when.weapon,
@@ -652,6 +671,7 @@ impl Plugin for EffectsPlugin {
                 text::letter,
                 text::stand,
                 follow,
+                tracers::fly_on,
                 lay,
                 show_by_time,
                 fade,
@@ -1156,6 +1176,7 @@ mod tests {
             on: Some((
                 Entity::PLACEHOLDER,
                 OnThing {
+                    node: None,
                     point: Transform::IDENTITY,
                     offset: Vec3::ZERO,
                     turn: Quat::IDENTITY,
@@ -1239,7 +1260,19 @@ mod tests {
             decal: None,
             fitted: None,
             text: None,
+            tracer: None,
         }
+    }
+
+    #[test]
+    fn a_dead_attacker_fires_no_more_but_what_it_hit_still_shows() {
+        assert!(play::lost_with_attacker("SELF", Some(0), true));
+        assert!(!play::lost_with_attacker("SELF", Some(0), false));
+        assert!(!play::lost_with_attacker("TARGET_THING", Some(0), true));
+        // Nor is the ground it stood on lost with it.
+        assert!(!play::lost_with_attacker("SOURCE_GROUND", Some(0), true));
+        // Its own death's effects aren't an attack's.
+        assert!(!play::lost_with_attacker("SELF", None, true));
     }
 
     #[test]
@@ -1265,6 +1298,7 @@ mod tests {
             .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2))
             .with_scale(Vec3::splat(2.0));
         let on = OnThing {
+            node: None,
             point: Transform::from_xyz(0.0, 1.0, 1.0),
             offset: Vec3::ZERO,
             turn: Quat::IDENTITY,
@@ -1279,6 +1313,7 @@ mod tests {
     fn a_turned_effect_keeps_its_turn_from_a_thing_that_turns() {
         let root = Transform::from_rotation(Quat::from_rotation_y(1.0));
         let on = OnThing {
+            node: None,
             point: Transform::from_rotation(Quat::from_rotation_x(0.3)),
             offset: Vec3::ZERO,
             turn: Quat::from_rotation_z(0.2),
@@ -1362,6 +1397,7 @@ mod tests {
             discard: false,
         };
         let on = OnThing {
+            node: None,
             point: Transform::IDENTITY,
             offset: Vec3::ZERO,
             turn: Quat::IDENTITY,
@@ -1526,6 +1562,7 @@ mod tests {
             properties: HashMap::new(),
             bones: HashMap::new(),
             decals: DecalCache::default(),
+            lines: LineCache::default(),
             groups: Vec::new(),
             side: 0,
             queued: Vec::new(),

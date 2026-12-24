@@ -111,6 +111,7 @@ impl Effects {
             cue,
             source,
             target: Some(Aim::Thing(d.to)),
+            aimed: None,
             time: when.time,
             landed: None,
             weapon: None,

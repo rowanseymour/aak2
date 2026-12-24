@@ -2470,6 +2470,14 @@ pub struct Vfx {
     pub font_ids: Option<String>,
     /// Metres a text effect rises above where it's made.
     pub rise_to_height: Option<f32>,
+    /// World units a second a tracer flies.
+    pub speed: Option<f32>,
+    /// World units a tracer is long.
+    pub length: Option<f32>,
+    /// How far along each axis from where it's aimed a tracer may end.
+    pub spread: Option<[f32; 3]>,
+    /// A tracer flies the way its source faces.
+    pub match_orientation: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

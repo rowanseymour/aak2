@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use tgdata::Decal;
+use tgrender::Playing as Rigged;
 use tgrender::decals::{DecalMaterial, decal_colour, drape};
 use tgrender::screen::{OnScreen, ScreenTest};
 use tgrender::space::map_point;
@@ -130,7 +131,7 @@ pub(super) fn only_recalled(
 pub(super) type Playing<'a> = (
     Entity,
     &'a mut Effect,
-    Option<&'a Follow>,
+    Option<&'a mut Follow>,
     Option<&'a Tied>,
     Option<&'a InSight>,
     Option<&'a mut Fading>,
@@ -151,7 +152,7 @@ pub(super) fn follow(
     mut effects: Query<Playing>,
     (lit, fog): (Res<Effects>, Res<Fog>),
     anchors: Query<(&Transform, &Visibility, Option<&BuildingView>), Without<Effect>>,
-    screens: Query<&OnScreen>,
+    (rigs, screens): (Query<&Rigged>, Query<&OnScreen>),
 ) {
     let now = time.elapsed_secs_f64();
     // A building's view stays once it's gone, and fog hides one that's
@@ -223,7 +224,7 @@ pub(super) fn follow(
             };
             visibility.set_if_neq(with(shown));
         }
-        if let Some(f) = follow {
+        if let Some(mut f) = follow {
             let Some((root, shown, building)) = stays(f.anchor) else {
                 commands.entity(e).despawn();
                 continue;
@@ -239,6 +240,8 @@ pub(super) fn follow(
                 },
                 None => root,
             };
+            let rig = rigs.get(f.anchor).ok();
+            f.on.keep_up(rig);
             let placed = f.on.place(root);
             transform.translation = placed.translation;
             if !f.gyroscope {
@@ -296,6 +299,7 @@ pub(super) fn lay(
     time: Res<Time>,
     loaded: Res<Loaded>,
     anchors: Query<&Transform, Without<Lying>>,
+    rigs: Query<&Rigged>,
     mut laid: Query<(
         &mut Lying,
         &Mesh3d,
@@ -308,6 +312,9 @@ pub(super) fn lay(
     for (mut lying, mesh, mut transform, visibility, on_screen) in &mut laid {
         if *visibility == Visibility::Hidden || on_screen.is_some_and(|on| !on.0) {
             continue;
+        }
+        if let Some((anchor, on)) = &mut lying.on {
+            on.keep_up(rigs.get(*anchor).ok());
         }
         let root = lying.on.as_ref().and_then(|(a, _)| anchors.get(*a).ok());
         if !lying.step(root, time.delta_secs()) {

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use tgdata::{FlightKind, Footing, Id};
 use tgrender::MapObject;
+use tgrender::Playing;
 use tgrender::space::{map_point, world};
 use tgsim::{Landing, Projectile, Target};
 
@@ -136,7 +137,7 @@ pub(super) fn fly(
     mut drawn: ResMut<Drawn>,
     mut assets: tgrender::MapAssets,
     units: Query<(Entity, &UnitView)>,
-    buildings: Query<(Entity, &BuildingView)>,
+    (buildings, rigs): (Query<(Entity, &BuildingView)>, Query<&Playing>),
     mut things: Query<(&mut Transform, Option<&MapObject>)>,
     mut visibilities: Query<&mut Visibility>,
 ) {
@@ -183,6 +184,10 @@ pub(super) fn fly(
                         .zip(object)
                         .and_then(|(id, o)| {
                             let name = effects.bones.get(id).map_or(id.as_str(), |n| n);
+                            let rig = p.from.and_then(|t| rigs.get(*views.get(&t)?).ok());
+                            if let Some(point) = rig.and_then(|r| r.point(name)) {
+                                return Some(point);
+                            }
                             let path = drawn.0.model_path(o, None)?.to_string();
                             drawn.0.point(&path, name)
                         });

@@ -8,6 +8,7 @@ mod compiling;
 pub mod decals;
 mod glow;
 pub mod light;
+pub mod lines;
 mod lit;
 mod loader;
 pub mod log;

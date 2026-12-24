@@ -150,6 +150,9 @@ pub struct Clips {
     pub deaths: Vec<(String, Arc<Nif>, f32)>,
     /// What it plays in each look that has its own, by the look's ids.
     pub looks: Vec<(String, Clips)>,
+    /// Its nodes are turned, as turrets are, so it's a rig even if it
+    /// plays nothing.
+    pub turned: bool,
 }
 
 /// A rig's nodes as nif indices and the meshes hanging from them.
@@ -257,6 +260,17 @@ impl Nodes {
         out
     }
 
+    /// Whether it has a node named one of `names`, as [`Playing::turn`]
+    /// finds them.
+    pub fn has_any(&self, names: &[tgdata::Id]) -> bool {
+        let named = |n: &RigNode| {
+            names
+                .iter()
+                .any(|t| n.name.eq_ignore_ascii_case(t.as_str()))
+        };
+        self.nodes.iter().any(named)
+    }
+
     /// Whether any node is turned to face the camera, which only a rig
     /// can do.
     pub fn face_camera(&self) -> bool {
@@ -325,7 +339,7 @@ impl Nodes {
             .collect();
         let idle = match &clips.idle {
             Some((kf, length)) => self.clip(kf, *length)?,
-            None => self.own_clip(nif)?,
+            None => self.own_clip(nif, clips.turned)?,
         };
         let bound = |list: &[(String, Arc<Nif>, f32)]| {
             (list.iter())
@@ -420,8 +434,9 @@ impl Nodes {
 
     /// The keyframes and paths on the model's own nodes, looping as each
     /// controller says; a node with several plays them in its chain's
-    /// order, each on top of the last.
-    fn own_clip(&self, nif: &Nif) -> Option<Clip> {
+    /// order, each on top of the last. `None` if none are and it isn't
+    /// `turned` either.
+    fn own_clip(&self, nif: &Nif, turned: bool) -> Option<Clip> {
         let channels: Vec<Channel> = self
             .index
             .iter()
@@ -452,7 +467,7 @@ impl Nodes {
         let length = span(&channels);
         // A node that faces the camera moves with it, even in a model
         // that's otherwise still.
-        (!channels.is_empty() || self.face_camera()).then_some(Clip {
+        (!channels.is_empty() || turned || self.face_camera()).then_some(Clip {
             channels,
             speed: 1.0,
             length,
@@ -956,9 +971,8 @@ impl Playing {
         }
     }
 
-    /// Gives `put` each of its nodes' transforms for where its clocks are,
-    /// some more than once, the last to be kept.
-    fn pose(&self, mut put: impl FnMut(Entity, Transform)) {
+    /// The clip it's playing, and how far into its keys.
+    fn clip(&self) -> (&Clip, f32) {
         let set = set_of(&self.rig, self.look);
         let (clip, time) = match &self.once {
             Some(once) => {
@@ -972,7 +986,61 @@ impl Playing {
                 (clip, self.time)
             }
         };
-        let t = time * clip.speed;
+        (clip, time * clip.speed)
+    }
+
+    /// Where the node named `name`, exactly, is in the model as it's posed
+    /// now, its turrets' turns included, as [`Nodes::points`] has it at
+    /// rest; `None` if it has no such node.
+    pub fn point(&self, name: &str) -> Option<Transform> {
+        let nodes = &self.rig.nodes;
+        if nodes.first()?.name == name {
+            return Some(Transform::IDENTITY);
+        }
+        let node = match name {
+            "base" => 0,
+            _ => nodes.iter().position(|n| n.name == name)?,
+        };
+        let (clip, t) = self.clip();
+        let mut placed = Transform::IDENTITY;
+        let mut next = Some(node);
+        while let Some(n) = next {
+            let turned = self.turned.iter().find(|(on, _)| *on == n);
+            let here = match turned {
+                Some(&(_, yaw)) => self.turned_node(clip, t, n, yaw),
+                None => self.posed_node(clip, t, n),
+            };
+            placed = here * placed;
+            next = nodes[n].parent;
+        }
+        Some(placed)
+    }
+
+    /// Node `node`'s transform below its parent, `t` into `clip`'s keys.
+    fn posed_node(&self, clip: &Clip, t: f32, node: usize) -> Transform {
+        let channels = clip.channels.iter().filter(|c| c.node == node);
+        bevy_transform(&pose(channels, self.rig.nodes[node].rest, t, self.phase))
+    }
+
+    /// The same, turned by `yaw` about the model's up.
+    fn turned_node(&self, clip: &Clip, t: f32, node: usize, yaw: f32) -> Transform {
+        // The model's up as the node's parent has it.
+        let mut above = Quat::IDENTITY;
+        let mut parent = self.rig.nodes[node].parent;
+        while let Some(n) = parent {
+            above = self.posed_node(clip, t, n).rotation * above;
+            parent = self.rig.nodes[n].parent;
+        }
+        let up = above.inverse() * Vec3::Y;
+        let mut transform = self.posed_node(clip, t, node);
+        transform.rotation = Quat::from_axis_angle(up, yaw) * transform.rotation;
+        transform
+    }
+
+    /// Gives `put` each of its nodes' transforms for where its clocks are,
+    /// some more than once, the last to be kept.
+    fn pose(&self, mut put: impl FnMut(Entity, Transform)) {
+        let (clip, t) = self.clip();
         // Each node's channels are next to each other.
         for channels in clip.channels.chunk_by(|a, b| a.node == b.node) {
             let node = channels[0].node;
@@ -983,22 +1051,8 @@ impl Playing {
             }
             put(self.joints[node], transform);
         }
-        let posed = |node: usize| {
-            let channels = clip.channels.iter().filter(|c| c.node == node);
-            bevy_transform(&pose(channels, self.rig.nodes[node].rest, t, self.phase))
-        };
         for &(node, yaw) in &self.turned {
-            // The model's up as the node's parent has it.
-            let mut above = Quat::IDENTITY;
-            let mut parent = self.rig.nodes[node].parent;
-            while let Some(n) = parent {
-                above = posed(n).rotation * above;
-                parent = self.rig.nodes[n].parent;
-            }
-            let up = above.inverse() * Vec3::Y;
-            let mut transform = posed(node);
-            transform.rotation = Quat::from_axis_angle(up, yaw) * transform.rotation;
-            put(self.joints[node], transform);
+            put(self.joints[node], self.turned_node(clip, t, node, yaw));
         }
     }
 }
@@ -1318,11 +1372,25 @@ mod tests {
     /// The streamer's pose `t` seconds in.
     fn streamer_pose(nif: &Nif, t: f32) -> nif::Transform {
         let nodes = Nodes::new(nif);
-        let clip = nodes.own_clip(nif).expect("a path alone makes a clip");
+        let clip = nodes
+            .own_clip(nif, false)
+            .expect("a path alone makes a clip");
         assert_eq!(clip.length, 2.0);
         let streamer = nodes.index[&1];
         let channels = clip.channels.iter().filter(|c| c.node == streamer);
         pose(channels, nif::Transform::IDENTITY, t, None)
+    }
+
+    #[test]
+    fn a_still_model_is_a_rig_only_if_something_turns_it() {
+        let mut nif = path_model(0x32, 2, false);
+        nif.objects.truncate(1);
+        let nodes = Nodes::new(&nif);
+        assert!(nodes.own_clip(&nif, false).is_none());
+        assert!(nodes.own_clip(&nif, true).is_some());
+        let name = nodes.nodes[0].name.to_uppercase();
+        assert!(nodes.has_any(&[tgdata::Id::from(name.as_str())]));
+        assert!(!nodes.has_any(&[]) && !nodes.has_any(&[tgdata::Id::from("other")]));
     }
 
     #[test]
@@ -1642,7 +1710,11 @@ mod tests {
         // Leaning over, as a node modelled on its side is.
         root.rest.rotation = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
         let rig = Rig {
-            nodes: vec![root, rig_node("Turret", Some(0), [0.0, 0.0, 1.0])],
+            nodes: vec![
+                root,
+                rig_node("Turret", Some(0), [0.0, 0.0, 1.0]),
+                rig_node("Gun", Some(1), [2.0, 0.0, 0.0]),
+            ],
             index: HashMap::new(),
             meshes: Vec::new(),
             own: ClipSet {
@@ -1674,7 +1746,13 @@ mod tests {
             turned: Vec::new(),
             posed: false,
         };
+        let gun = p.point("Gun").expect("has a gun");
         p.turn("turret", FRAC_PI_2);
+        let aimed = p.point("Gun").expect("has a gun");
+        let base = p.point("base").expect("always has one");
+        let about = Transform::from_rotation(Quat::from_rotation_y(FRAC_PI_2));
+        let pivot = p.point("Turret").expect("has a turret").translation;
+        assert!(p.point("Scene Root") == Some(Transform::IDENTITY) && p.point("gun").is_none());
         world.spawn(p);
         world.run_system_once(play).expect("runs");
         let rotation = |e: Entity| world.get::<Transform>(e).expect("posed").rotation;
@@ -1683,6 +1761,12 @@ mod tests {
         // The game's counter-clockwise from above is Bevy's about +y.
         let want = Quat::from_rotation_y(FRAC_PI_2) * lean;
         assert!(turned.abs_diff_eq(want, 1e-5));
+        // What's on the turret goes round with it.
+        assert!(base.rotation.abs_diff_eq(lean, 1e-5));
+        assert!(aimed.rotation.abs_diff_eq(want, 1e-5));
+        let swung = pivot + about.rotation * (gun.translation - pivot);
+        assert!(aimed.translation.abs_diff_eq(swung, 1e-5));
+        assert!(!aimed.translation.abs_diff_eq(gun.translation, 0.1));
     }
 
     #[test]

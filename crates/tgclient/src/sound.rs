@@ -226,7 +226,7 @@ impl Spot {
     }
 
     /// Its three coordinates, on `ground` for one on the ground.
-    fn in_world(self, ground: Option<&tgmap::Ground>) -> [f32; 3] {
+    pub(crate) fn in_world(self, ground: Option<&tgmap::Ground>) -> [f32; 3] {
         match self {
             Spot::Ground([x, y]) => [x, y, ground.map_or(0.0, |g| g.height_at([x, y]))],
             Spot::At(at) => at,
