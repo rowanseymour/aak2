@@ -126,7 +126,7 @@ impl World {
     fn answers_fire(&self, r: usize) -> bool {
         // A move it's yet to plan has it on its way already.
         let walking = self.organizations[r].task.pending.is_some() || self.regiment_moving(r);
-        let unpacking = self.unpacking(r) || self.carrying_out(r) == "mind_unpacking";
+        let unpacking = self.unpacking(r) || self.activity(r) == "mind_unpacking";
         self.aggressive(r) || !(walking || unpacking)
     }
 
