@@ -210,7 +210,7 @@ pub(crate) fn label(
     commands.spawn((
         kit.letters
             .text(&font, &words, Color::srgb_from_array(part.colour)),
-        TextLayout::new(justify, LineBreak::WordBoundary),
+        TextLayout::new(justify, LineBreak::WordOrCharacter),
         ChildOf(holder),
     ));
     holder
@@ -283,7 +283,7 @@ pub(crate) fn line(
             .id();
         commands.spawn((
             letters.text(font, &words, colour),
-            TextLayout::new(Justify::Left, LineBreak::WordBoundary),
+            TextLayout::new(Justify::Left, LineBreak::WordOrCharacter),
             ChildOf(holder),
         ));
     }

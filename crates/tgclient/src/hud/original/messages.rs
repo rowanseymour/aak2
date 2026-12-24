@@ -129,7 +129,8 @@ pub(super) fn letter(
         if text {
             let lettered = letters.lettered(&look.font, &look.font);
             let shade = Shade(lettered.2.color.alpha());
-            commands.entity(part).insert((lettered, shade));
+            let layout = TextLayout::linebreak(LineBreak::WordOrCharacter);
+            commands.entity(part).insert((lettered, shade, layout));
         } else if icon && depth == 1 {
             commands.entity(part).insert(lettering::Measured {
                 size: Some(Vec2::new(look.icon.width(), look.icon.height())),

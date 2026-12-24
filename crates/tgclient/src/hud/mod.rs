@@ -41,28 +41,32 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((modern::ModernHudPlugin, original::OriginalHudPlugin))
-            .configure_sets(
-                Update,
-                (
-                    LayOut
-                        .after(crate::object_display::choose)
-                        .after(crate::formations::light)
-                        .before(crate::object_display::Refresh),
-                    Draw.after(crate::clock::disable_buttons)
-                        .after(crate::displays::Keys)
-                        .after(crate::actions::tell)
-                        .after(crate::object_display::portray)
-                        .after(crate::resource_bar::show)
-                        .after(crate::times::follow),
-                ),
-            )
-            .add_systems(
-                Update,
-                (crate::object_display::show_portrait)
-                    .in_set(Draw)
-                    .run_if(in_state(crate::Screen::Match)),
-            );
+        app.add_plugins((
+            modern::ModernHudPlugin,
+            original::OriginalHudPlugin,
+            original::wrapping::plugin,
+        ))
+        .configure_sets(
+            Update,
+            (
+                LayOut
+                    .after(crate::object_display::choose)
+                    .after(crate::formations::light)
+                    .before(crate::object_display::Refresh),
+                Draw.after(crate::clock::disable_buttons)
+                    .after(crate::displays::Keys)
+                    .after(crate::actions::tell)
+                    .after(crate::object_display::portray)
+                    .after(crate::resource_bar::show)
+                    .after(crate::times::follow),
+            ),
+        )
+        .add_systems(
+            Update,
+            (crate::object_display::show_portrait)
+                .in_set(Draw)
+                .run_if(in_state(crate::Screen::Match)),
+        );
     }
 }
 

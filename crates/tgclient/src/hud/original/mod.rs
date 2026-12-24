@@ -41,6 +41,7 @@ mod technologies;
 mod times;
 mod tips;
 mod windows;
+pub(super) mod wrapping;
 
 use lettering::LayoutScale;
 pub(crate) use object::{Cards, fill_bars};

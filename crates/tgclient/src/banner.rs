@@ -199,7 +199,7 @@ fn spawn(
         Text::default(),
         text_font,
         TextColor(Color::srgb_from_array(label.colour)),
-        TextLayout::new(Justify::Left, LineBreak::WordBoundary),
+        TextLayout::new(Justify::Left, LineBreak::WordOrCharacter),
         Node {
             width: Val::Percent(100.0),
             ..default()
