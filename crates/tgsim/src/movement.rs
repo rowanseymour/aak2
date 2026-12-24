@@ -1497,13 +1497,13 @@ impl World {
         unit.end_facing = facing;
     }
 
-    /// Puts the organization at `r`, given back a move it's yet to plan,
-    /// on the route it saved instead ([saved-games#load-route-kept]): its
-    /// leader drives on along it from where it stands, as does each member
-    /// that saved a copy of its own, by thing id in `saved`; the rest are
-    /// handed copies. It goes on facing the way it was saved, along the
-    /// leg its leader is on. Its tries are kept, but its time before it may
-    /// give up runs from now.
+    /// Puts the organization at `r`, given back a move it's yet to plan
+    /// or a rampage's leg, on the route it saved instead
+    /// ([saved-games#load-route-kept]): its leader drives on along it from
+    /// where it stands, as does each member that saved a copy of its own,
+    /// by thing id in `saved`; the rest are handed copies. It goes on facing
+    /// the way it was saved, along the leg its leader is on. Its tries are
+    /// kept, but its time before it may give up runs from now.
     ///
     /// [saved-games#load-route-kept]: ../../../docs/spec/saved-games.toml
     pub(crate) fn resume_route(
@@ -1521,6 +1521,11 @@ impl World {
                 organization.facing,
                 organization.turn_to.is_some(),
             ),
+            // A rampage's leg is no order, so it was given no move.
+            None if let Some(to) = organization.task.rampage.and_then(|s| s.leg) => {
+                let facing = heading(self.centre(r), to).unwrap_or(organization.facing);
+                (to, facing, false)
+            }
             None => return,
         };
         let (Some(l), Some(&end), Some(&next)) = (
@@ -1754,7 +1759,7 @@ impl World {
     /// Whether the moves of the organization at `r` have to end right
     /// where they're going: a regiment's never do, but those of a unit on
     /// its own sent to unpack, or onto a thing it doesn't attack, do.
-    fn exact_move(&self, r: usize) -> bool {
+    pub(crate) fn exact_move(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         let onto = organization.task.unpack_at.is_some() || organization.task.follow.is_some();
         onto && self.lone(r)

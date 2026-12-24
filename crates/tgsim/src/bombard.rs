@@ -242,7 +242,7 @@ impl World {
     }
 
     /// A bombard order on `target` where it is now.
-    fn bombardment(&self, target: Shelled) -> Bombardment {
+    pub(crate) fn bombardment(&self, target: Shelled) -> Bombardment {
         Bombardment {
             target,
             spot: self.spot(target),

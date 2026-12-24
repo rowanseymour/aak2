@@ -51,7 +51,6 @@ const KNOWN: &[(&str, Why)] = &[
         "instance_numbers",
         Why::Same("each template's numbering, listed in another order"),
     ),
-    (".speed", Why::Issue(972)),
     (".morale", Why::Issue(972)),
     (".leader", Why::Issue(972)),
     (".desired_formation", Why::Issue(972)),

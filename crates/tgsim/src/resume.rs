@@ -161,14 +161,55 @@ impl World {
             unit.walked_out_of = Some(deploy.from);
             unit.walk_out_checks = u8::try_from(deploy.blocked).unwrap_or(u8::MAX);
         }
-        // Units on the move carry on at the speed they had, not from a
-        // standstill ([saved-state#mover-speed]).
+        self.resume_own_routes(underway);
+        // Each carries on at the speed it had, not from a standstill
+        // ([saved-state#mover-speed]).
         //
         // [saved-state#mover-speed]: ../../../docs/spec/saved-state.toml
-        for unit in self.units.iter_mut().filter(|u| u.moving()) {
+        for unit in self.units.iter_mut().filter(|u| u.alive()) {
             if let Some(speed) = underway.get(&unit.id).and_then(|s| s.speed) {
                 unit.speed = speed;
             }
+        }
+    }
+
+    /// Has each unit still standing that saved a route of its own drive on
+    /// along it ([saved-games#load-route-kept]): one closing in on an enemy
+    /// or going back to its place has one its regiment doesn't.
+    ///
+    /// [saved-games#load-route-kept]: ../../../docs/spec/saved-games.toml
+    fn resume_own_routes(&mut self, underway: &HashMap<u32, Underway>) {
+        for u in 0..self.units.len() {
+            let unit = &self.units[u];
+            let r = unit.organization;
+            let Some(saved) = underway.get(&unit.id) else {
+                continue;
+            };
+            let Some(route) = saved.route.as_ref().filter(|r| !r.points.is_empty()) else {
+                continue;
+            };
+            let stays = !unit.alive()
+                || unit.awaited
+                || unit.in_air()
+                || unit.moving()
+                || saved.deploy.is_some()
+                || self.organizations[r].unpacked_into.is_some()
+                || self.flown(r);
+            if stays {
+                continue;
+            }
+            let exact = self.exact_move(r);
+            let unit = &mut self.units[u];
+            // What its orders gave it back to shell, it's driving to.
+            let shelling = unit.shelling;
+            unit.take(route.points.clone(), exact);
+            unit.shelling = shelling;
+            // Only a copy of its leader's route has it keep its place along
+            // that; each point of a way of its own is saved as its own source.
+            if route.sources != route.points {
+                unit.course.sources.clone_from(&route.sources);
+            }
+            unit.ways = u8::try_from(route.plans).unwrap_or(u8::MAX);
         }
     }
 
@@ -690,7 +731,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{at_war, battle, rifle, soldier};
+    use crate::testing::{at_war, battle, member, organization, rifle, soldier};
     use crate::testing::{
         move_to, near, order, pursue, raised_company, run, run_until, skirmish, world,
     };
@@ -847,6 +888,89 @@ mod tests {
         let loaded = saved_and_loaded(&w, world(pathing()));
         let loaded_speeds: Vec<f32> = loaded.units.iter().map(|u| u.speed).collect();
         assert_eq!(loaded_speeds, speeds);
+    }
+
+    #[test]
+    fn a_herd_loaded_walking_a_leg_walks_on_along_it_at_the_speed_it_had() {
+        let herd = || {
+            let o = organization(1, "herd", 7, member(2, [40.0, 40.0], 2.0));
+            let pathing = Pathing::uniform(40, Domain::Land);
+            let mut w = World::from_organizations(at_war(), pathing, &[o]);
+            let rampage = tgdata::Rampage {
+                wait_chance: 0.0,
+                points_to_try: 50,
+                direction: [-45.0, 45.0],
+                distance: [4.0, 8.0],
+                max_detached_ratio: 0.25,
+                aggressive: false,
+            };
+            w.rules.rampages.insert("herd".into(), rampage);
+            w
+        };
+        let mut w = herd();
+        run_until(&mut w, 5.0, |w| {
+            w.units[0].moving() && w.units[0].speed > 0.0
+        });
+        let speed = w.units[0].speed;
+        let mut loaded = saved_and_loaded(&w, herd());
+        assert_eq!(paths(&loaded, 0), paths(&w, 0));
+        assert_eq!(loaded.units[0].speed, speed);
+        w.tick();
+        loaded.tick();
+        assert_eq!(loaded.units[0].position, w.units[0].position);
+        assert_eq!(loaded.rampaging(0), w.rampaging(0));
+    }
+
+    #[test]
+    fn units_loaded_closing_in_on_an_enemy_drive_on_at_the_speed_they_had() {
+        let mut w = skirmish();
+        for unit in &mut w.units {
+            unit.acceleration = 1.0;
+        }
+        w.organizations[0].formations[0].aggressive = true;
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
+        let closing = |w: &World| {
+            let u = &w.units[0];
+            !w.organizations[0].engaged.is_empty() && u.closing.is_some() && u.moving()
+        };
+        run_until(&mut w, 20.0, closing);
+        run(&mut w, 0.25);
+        let speed = w.units[0].speed;
+        assert!(closing(&w) && speed > 0.0, "{speed}");
+        let mut fresh = skirmish();
+        for unit in &mut fresh.units {
+            unit.acceleration = 1.0;
+        }
+        let mut loaded = saved_and_loaded(&w, fresh);
+        assert_eq!(paths(&loaded, 0), paths(&w, 0));
+        assert_eq!(loaded.units[0].speed, speed);
+        // A way of its own, not one it keeps its place along.
+        assert!(loaded.units[0].course.sources.is_empty());
+        loaded.tick();
+        assert!(loaded.units[0].speed >= speed);
+    }
+
+    #[test]
+    fn a_unit_loaded_driving_to_shell_a_place_still_has_it_to_shell() {
+        let mut w = skirmish();
+        let shelling = Some(w.bombardment(Shelled::Place([10.0, 50.0])));
+        w.units[0].shelling = shelling;
+        let route = tgmap::SavedRoute {
+            to: [10.0, 50.0],
+            points: vec![[10.0, 50.0]],
+            sources: vec![[10.0, 50.0]],
+            plans: 1,
+            formation: None,
+            speed: 0.0,
+            precision: 0,
+        };
+        let underway = Underway {
+            route: Some(route),
+            ..Underway::default()
+        };
+        w.resume_underway(&HashMap::from([(w.units[0].id, underway)]));
+        assert!(w.units[0].moving());
+        assert_eq!(w.units[0].shelling, shelling);
     }
 
     #[test]
