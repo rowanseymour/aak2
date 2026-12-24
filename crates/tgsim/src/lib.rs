@@ -625,6 +625,13 @@ pub struct Looks {
 
 digest!(Looks { next, last });
 
+impl Looks {
+    /// Has the next look come at the first chance.
+    pub(crate) fn bring_on(&mut self) {
+        self.next = Some(0.0);
+    }
+}
+
 /// An organization's order to put up a building where it's going.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Build {
@@ -768,9 +775,16 @@ impl Organization {
     }
 
     /// Takes up `order` in place of whatever it was told before, which
-    /// it forgets. What it's engaged with it stays engaged with.
+    /// it forgets, and has it look this step ([movement#order-first-look]).
+    /// What it's engaged with it stays engaged with, and an order that waits
+    /// for that fight brings on no look.
+    ///
+    /// [movement#order-first-look]: ../../../docs/spec/movement.toml
     pub(crate) fn take_order(&mut self, order: Order) {
         self.order = order;
+        if self.engaged.is_empty() {
+            self.looks.bring_on();
+        }
         // The chase goes too: a new attack starts in formation, even on
         // the enemy it chased, and a fight it left for the order no longer
         // holds a chase back.
@@ -887,7 +901,7 @@ fn pick_weighted_index<T>(items: &[T], weight: impl Fn(&T) -> f32, chance: f32) 
         .or(items.len().checked_sub(1))
 }
 
-/// A move given to a standing organization, waiting for its next look.
+/// A move given to an organization, waiting for the look that plans it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pending {
     pub to: [f32; 2],
@@ -2759,7 +2773,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x6500_4eaa_79f6_97dd,
+            0xf0d8_31ab_26ad_9492,
             "{played}"
         );
     }

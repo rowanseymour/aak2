@@ -194,7 +194,9 @@ impl World {
             }
             command => match queued_for(&command) {
                 Some(r) if !self.takes_queued(r) || !self.organizations[r].queue.is_empty() => {
-                    self.organizations[r].queue.push(command);
+                    let organization = &mut self.organizations[r];
+                    organization.queue.push(command);
+                    organization.looks.bring_on();
                     Ok(())
                 }
                 _ => self.try_order(player, command, false),

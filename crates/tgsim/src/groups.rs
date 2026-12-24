@@ -42,6 +42,9 @@ pub struct Group {
     pub shared: Option<String>,
     /// While it's in a fight, the game time it next sees to it.
     pub fight: Option<f32>,
+    /// The game time it last took up an order, which it looks at its
+    /// regiments each second from.
+    pub ordered: f32,
     /// Whether it times every regiment that's moving, taking part or
     /// not, as a computer player's does.
     pub times_all: bool,
@@ -68,6 +71,7 @@ crate::digest!(Group {
     at,
     shared,
     fight,
+    ordered,
     times_all,
 });
 
@@ -195,6 +199,7 @@ impl World {
             at: None,
             shared,
             fight: None,
+            ordered: self.time,
             times_all,
         });
         self.take_up(id, orders, false)
@@ -253,7 +258,13 @@ impl World {
         let members = self.group(id).organizations.clone();
         let centre = (self.group(id).at).unwrap_or_else(|| self.group_centre(&members));
         let facing = self.order_facing(given.as_slice(), centre);
+        // Each goes at its own speed until the group first times them.
+        for &r in &members {
+            self.organizations[r].group_speed = None;
+        }
+        let now = self.time;
         let g = self.group_mut(id);
+        g.ordered = now;
         g.heading_for = heading_for;
         g.given = given;
         g.at = None;
@@ -806,7 +817,7 @@ impl World {
                 }
                 continue;
             }
-            if !self.on_beat(id as usize) {
+            if !crate::falls_due(now, self.step(), self.group(id).ordered, BEAT) {
                 continue;
             }
             self.reorder_on_sharing(id);
@@ -1605,15 +1616,39 @@ mod tests {
     }
 
     #[test]
+    fn a_groups_regiments_set_off_at_once_and_are_first_timed_a_second_later() {
+        let mut w = before(2, vec![rifle(10.0, 1.0)]);
+        run(&mut w, 0.3);
+        let (ordered, was) = (w.time, [w.centre(0), w.centre(1)]);
+        let to = [[30.0, 50.0], [30.0, 50.0]];
+        let orders = (to.into_iter().enumerate())
+            .map(|(organization, to)| Command::Move {
+                organization,
+                to,
+                facing: None,
+            })
+            .collect();
+        w.apply(1, group(orders)).unwrap();
+        run(&mut w, 2.0 * crate::TICK);
+        assert!((0..2).all(|r| w.centre(r) != was[r]));
+        while w.organizations[0].group_speed.is_none() {
+            w.tick();
+        }
+        // The step that starts a second after the order.
+        assert!((w.time - crate::TICK - ordered - 1.0).abs() < 0.01);
+    }
+
+    #[test]
     fn a_group_on_an_enemy_thing_with_a_guard_zone_arrives_at_its_edge_front_first() {
         use crate::Piece::{Building, Organization};
-        // Both have as far to go round it; the front one, 5 ahead of the
-        // centre, has 15 + 5 + 5 less of it to time and the back one
-        // 15 + 5 - 5, so it goes at 15/25 of the back one's speed.
+        // Both have as far to go round it, 33 when they're first timed, a
+        // second after the order; the front one, 5 ahead of the centre,
+        // has 15 + 5 + 5 less of it to time and the back one 15 + 5 - 5,
+        // so it goes at 8/18 of the back one's speed.
         for piece in [Building(0), Organization(2)] {
             let [front, back] = onto_guarded(piece, 2, Some(15.0));
             assert!(
-                (front / back - 0.6).abs() < 0.05,
+                (front / back - 8.0 / 18.0).abs() < 0.05,
                 "{piece:?} {front} {back}"
             );
         }

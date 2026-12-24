@@ -211,7 +211,7 @@ text = '''A reforming regiment takes up its formation where it stopped and regai
 [[topic.rule]]
 id = "reform-end"
 tags = ["code"]
-text = '''The reform ends once the regiment has stopped moving, its leader is gone, or after `ReformTime` (10 seconds), whichever comes first; it is then idle.'''
+text = '''The reform ends once the regiment has stopped moving, its leader is gone, or after `ReformTime` (10 seconds), whichever comes first. It then goes on with the order a fight interrupted, if that's what it reformed after, or else takes the next in its queue ([commands](commands.toml#queue-taken-when-idle)); with neither, it is idle.'''
 
 [[topic.rule]]
 id = "reforming-orders"
@@ -252,7 +252,7 @@ text = '''While routing or Exhausted (or at 0 morale) a regiment loses these ord
 [[topic.rule]]
 id = "kept-orders"
 tags = ["code"]
-text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (an Exhausted regiment takes it up at once, its units going to their places; a routing one once it has a formation again), and in Kohan II attaching or detaching a hero.'''
+text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (an Exhausted regiment takes it up as a resting one does, [movement](movement.toml#formation-change-look); a routing one once it has a formation again), and in Kohan II attaching or detaching a hero.'''
 
 [[topic.rule]]
 id = "rout-order"

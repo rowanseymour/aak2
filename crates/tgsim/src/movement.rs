@@ -316,8 +316,9 @@ impl Unit {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
         (self.walking_out, self.walked_out_of, self.rejoins) = (false, None, false);
-        // Setting off cuts short what it's using, rather than waiting on it.
-        if !path.is_empty() {
+        // Setting off cuts short what it's using, rather than waiting on it;
+        // being sent right where it stands isn't setting off.
+        if (path.iter()).any(|&p| !within(p, self.position, SAME_POINT)) {
             self.drop_use();
             self.told = false;
         }
@@ -742,8 +743,8 @@ impl World {
             return;
         }
         // Somewhere other than where it stands or is headed, a regiment
-        // plans at its next look, and until then carries on as it was:
-        // standing, entrenchment and all, or on its way.
+        // plans at the look the move brings on, and until then carries on
+        // as it was: standing, entrenchment and all, or on its way.
         let elsewhere = !within(
             self.organizations[organization].position,
             target,
@@ -1248,9 +1249,16 @@ impl World {
         }
     }
 
-    /// Whether the organization at `r` is due to look this step.
+    /// Whether the organization at `r` is due to look this step, as one
+    /// with a move to plan always is ([movement#order-first-look]).
+    ///
+    /// [movement#order-first-look]: ../../../docs/spec/movement.toml
     fn look_due(&self, r: usize) -> bool {
-        match self.organizations[r].looks.next {
+        let organization = &self.organizations[r];
+        if organization.task.pending.is_some() {
+            return true;
+        }
+        match organization.looks.next {
             Some(next) => self.time >= next,
             None => self.on_beat(r),
         }
@@ -3006,15 +3014,10 @@ mod tests {
     #[test]
     fn a_regiments_time_before_it_gives_up_runs_from_the_order() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
-        // Just past its look, so it plans most of a second later.
-        w.just_looked(0);
-        w.tick();
         let ordered = w.time;
         move_to(&mut w, 7, 0, [10.0, 35.0]);
-        while w.organizations[0].task.pending.is_some() {
-            w.tick();
-        }
-        assert!(w.time > ordered + 5.0 * TICK);
+        w.time += 5.0 * TICK;
+        w.plan_pending();
         assert_eq!(w.organizations[0].sent, ordered);
     }
 
@@ -3943,7 +3946,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_order_on_the_way_takes_effect_at_the_regiments_next_look() {
+    fn a_new_order_on_the_way_takes_effect_that_step() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 60.0]);
         run(&mut w, 1.0);
@@ -3951,9 +3954,7 @@ mod tests {
         move_to(&mut w, 7, 0, [60.0, 10.0]);
         let old = w.units[1].course.path.clone();
         w.tick();
-        assert_eq!(w.units[1].course.path, old);
         assert!(w.underway(0));
-        run(&mut w, 1.0);
         assert_ne!(w.units[1].course.path, old);
         let place = w.destination_places(0)[0].1;
         assert_eq!(w.organizations[0].route_end, Some(place));
@@ -4308,7 +4309,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_order_on_the_way_that_cant_be_made_is_given_up_at_the_next_look_where_it_is() {
+    fn a_new_order_on_the_way_that_cant_be_made_is_given_up_that_step_where_it_is() {
         let mut w = island_beyond_water();
         move_to(&mut w, 7, 0, [10.0, 0.5]);
         w.plan_pending();
@@ -4316,8 +4317,6 @@ mod tests {
         w.just_looked(0);
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.tick();
-        assert!(w.organizations[0].travelling && w.underway(0));
-        run(&mut w, 1.0);
         let r = &w.organizations[0];
         assert!(!r.travelling && r.route_end.is_none());
         // It rests where its own position had trailed to, not where it
@@ -4837,31 +4836,35 @@ mod tests {
     }
 
     #[test]
-    fn a_standing_regiment_plans_its_move_at_its_first_look() {
+    fn a_standing_regiment_plans_its_move_that_step_and_drives_the_next() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        run(&mut w, 0.3);
-        let before: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
-        let position = w.organizations[0].position;
-        move_to(&mut w, 7, 0, [10.0, 30.0]);
-        // Underway, but nobody moves and it's where it was until it looks,
-        // within a look of the order.
-        assert!(w.underway(0) && w.destination(0) == [10.0, 30.0]);
-        let mut waited = 0;
-        while w.organizations[0].task.pending.is_some() {
-            let now: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
-            assert_eq!(
-                (now, w.organizations[0].position),
-                (before.clone(), position)
-            );
+        let positions = |w: &World| w.units.iter().map(|u| u.position).collect::<Vec<_>>();
+        // Wherever in its second between looks the order comes.
+        for _ in 0..crate::testing::steps_in(2.0) {
             w.tick();
-            waited += 1;
+            let mut w = w.clone();
+            let before = positions(&w);
+            move_to(&mut w, 7, 0, [10.0, 30.0]);
+            assert!(w.underway(0) && w.destination(0) == [10.0, 30.0]);
+            w.tick();
+            assert!(w.organizations[0].task.pending.is_none());
+            assert_eq!(positions(&w), before);
+            w.tick();
+            let now = positions(&w);
+            assert!(now.iter().zip(&before).all(|(n, b)| n != b));
         }
-        assert!(
-            waited > 1 && waited <= crate::testing::steps_in(1.0),
-            "{waited}"
-        );
-        run(&mut w, 0.5);
-        assert!(w.units.iter().all(Unit::moving));
+    }
+
+    #[test]
+    fn an_order_brings_on_a_look_but_a_formation_does_not() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.just_looked(0);
+        w.set_formation(7, 0, 1).unwrap();
+        w.tick();
+        assert_ne!(w.organizations[0].looks.last, Some(w.time - TICK));
+        w.apply(7, Command::Stop { organization: 0 }).unwrap();
+        w.tick();
+        assert_eq!(w.organizations[0].looks.last, Some(w.time - TICK));
     }
 
     #[test]

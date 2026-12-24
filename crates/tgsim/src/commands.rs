@@ -873,7 +873,9 @@ impl World {
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
         let facing = r.facing;
-        self.send(organization, here, facing);
+        // Now rather than at the look it brings on, so that what follows a
+        // stop, such as an ability it's told to use, isn't undone by it.
+        self.send_now(organization, here, facing);
     }
 
     /// Whether `player` may give `organization` a guard order now: a unit

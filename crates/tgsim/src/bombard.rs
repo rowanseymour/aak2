@@ -290,8 +290,10 @@ impl World {
         organization.task.bombard = Some(bombardment);
         organization.task.bombarding = true;
         // Those that can't bombard go to their places and stand.
+        // It stops now, as planning that later would have those told what to
+        // shell drop it.
         let facing = organization.facing;
-        self.send(r, here, facing);
+        self.send_now(r, here, facing);
         self.order_bombarders(r);
     }
 
@@ -1299,6 +1301,33 @@ mod tests {
         assert!(w.organizations[0].task.bombard.is_some_and(|b| b.moving));
         run(&mut w, 3.0);
         assert!(w.organizations[0].task.bombard.is_none());
+    }
+
+    #[test]
+    fn a_regiment_on_the_move_shells_whats_in_reach_from_the_step_its_ordered() {
+        // Wherever in its second the order comes.
+        for ticks in 8..24 {
+            let mut w = shelling(vec![mortar(40.0)]);
+            let mut second = w.units[0].clone();
+            (second.id, second.position) = (77, [13.0, 6.0]);
+            w.units.push(second);
+            let u = w.units.len() - 1;
+            w.organizations[0].units.push(u);
+            for f in &mut w.organizations[0].formations {
+                f.offsets.push([3.0, -4.0]);
+            }
+            move_to(&mut w, 1, 0, [30.0, 10.0]);
+            for _ in 0..ticks {
+                w.tick();
+            }
+            assert!(w.units[0].moving() && w.units[u].moving());
+            w.apply(1, bombard(ENEMY)).unwrap();
+            for t in 0..4 {
+                w.tick();
+                let told = [0, u].map(|u| w.units[u].shelling.is_some());
+                assert_eq!(told, [true; 2], "ordered after {ticks}, {t} on");
+            }
+        }
     }
 
     #[test]

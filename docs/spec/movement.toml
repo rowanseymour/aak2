@@ -290,7 +290,7 @@ text = '''When the regiment arrives (within 0.5 of where it was sent), it faces 
 [[topic.rule]]
 id = "new-order-while-moving"
 tags = ["code"]
-text = '''**A new order while moving** takes effect for the whole regiment at its first look after the order: the route is planned and every member is handed its new route then, dropping the old one, wherever it is. The same fresh hand-out happens during a move when the regiment's formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage.'''
+text = '''**A new order while moving** takes effect for the whole regiment in the step the order is carried out ([order-first-look](#order-first-look)): the route is planned and every member is handed its new route then, dropping the old one, wherever it is. The same fresh hand-out happens during a move when the regiment's formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage.'''
 
 [[topic]]
 title = "Keeping place"
@@ -519,7 +519,7 @@ text = '''An order on a thing reaches each of its regiments as the same order on
 [[topic.rule]]
 id = "arrival-timing"
 tags = ["code"]
-text = '''Once a second, for each of its regiments that is moving and takes part (below), it works out the route the regiment has left and the time that takes at the regiment's own speed. Each regiment is then given the speed that makes its time equal the longest: its own speed × its time ÷ the longest time. The regiment furthest out in time goes at its own speed and the others slow down to match; none is ever sped up.'''
+text = '''Once a second, for each of its regiments that is moving and takes part (below), it works out the route the regiment has left and the time that takes at the regiment's own speed. Each regiment is then given the speed that makes its time equal the longest: its own speed × its time ÷ the longest time. The regiment furthest out in time goes at its own speed and the others slow down to match; none is ever sped up. The first time is 1.0 s after the group is given an order: until then every regiment, having set off at once as it would alone ([order-first-look](#order-first-look)), goes at its own speed.'''
 
 [[topic.rule]]
 id = "timed-speed-bounds"
@@ -1039,7 +1039,27 @@ text = '''A regiment's own position follows its leader's. While the regiment mov
 [[topic.rule]]
 id = "regiment-arrival"
 tags = ["code"]
-text = '''The regiment has arrived when its position is within 0.5 of where it was sent. If its leader has stopped and it hasn't arrived, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order, not its first plan at its next look; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), but the time doesn't.'''
+text = '''The regiment has arrived when its position is within 0.5 of where it was sent. If its leader has stopped and it hasn't arrived, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), but the time doesn't.'''
+
+[[topic.rule]]
+id = "order-first-look"
+tags = ["code"]
+text = '''
+A regiment acts on an order at once, not at its next regular look: it looks in the very simulation step that carries the order out. A move is planned and every member handed its route in that step, and the members drive the new route from the next step (1/16 s later).
+- So it is whatever the regiment was doing. One already moving keeps driving the old route up to that step, then turns onto the new one without stopping.
+- So it is for every order that gives the regiment something to do: move, attack (a thing or the ground), bombard, guard, repair, build, unpack, pack, explore, Run, Rout and Stop (which sends the members to their places in that step). Three kinds don't bring on this look: a choice of formation ([formation-change-look](#formation-change-look)), an order that has to wait for a fight to end ([combat](combat.toml#move-out-of-fight)), and a repeat of the order being carried out where the rules for that order say it changes nothing.
+- So it is whoever gives it: a player, a trigger, a computer player, or a group passing its order on.
+- A queued order given to an idle regiment is taken up on the next step. One given to a busy regiment waits its turn, but does bring the regiment's next look forward to the next step. When an order ends, the next in the queue is taken up and looked at in that same step.
+- A move the regiment decides on for itself (closing on an enemy, chasing, routing, reforming) starts in the step it's decided or the next. What can take up to a second is noticing the cause, for those it checks for on a beat, as for a chase ([combat](combat.toml#chase-start)).
+- A unit in no regiment does the same with its own orders.
+
+Nothing else comes between an order and the first movement: no unit has a reaction time. What passes between the player's click and the step that carries the order out is [multiplayer](multiplayer.toml#order-delay)'s; what then holds a unit back is only its own turning and acceleration.
+'''
+
+[[topic.rule]]
+id = "formation-change-look"
+tags = ["code"]
+text = '''Choosing a formation changes at once which places the members have, and whether the regiment is aggressive ([combat](combat.toml#formation-aggressiveness)), but doesn't bring on a look, so nobody moves to a new place until the regiment's next regular one: up to 1 second later on the move, up to 2 at rest.'''
 
 [[topic.rule]]
 id = "regiment-look-times"
@@ -1051,7 +1071,7 @@ Each time a regiment looks at its move, it sets when it looks next, counting fro
 - after a look that waits for a member handed too low a speed ([group-speed-minimum](#group-speed-minimum)): 1.0 s;
 - after a look that sends its leader again along the route it already has, or sends the whole regiment off afresh because its formation changed: 2.0 s.
 
-A new time replaces the one set before, so an early look restarts the rhythm: the next regular look comes 1.0 s after it, not on the old once-a-second beat.
+A new time replaces the one set before, so an early look restarts the rhythm: the next regular look comes 1.0 s after it, not on the old once-a-second beat. An order's own look ([order-first-look](#order-first-look)) is such a look.
 
 The regiment plans at a look when its route has run out short of where it was sent. That happens at its first look after the order, when it finishes a stage of a chain of areas, and when its leader has passed the last point of the route. It also plans when a thing it follows has moved far enough. Only these plans bring on the early look. A re-send along the route it has is not a plan. Its leader or a member planning a route of its own (as a unit does when its route runs out, [plan-limit](#plan-limit)) doesn't change when the regiment looks.
 '''
@@ -1286,7 +1306,7 @@ under = "Moves that can't be made"
 id = "regiment-move-failure"
 tags = ["code"]
 text = '''
-A regiment plans at its first look after the order, before any member moves, and again whenever it has no route left short of its destination (a long route's next stage, a target that moved). When that plan fails:
+A regiment plans in the step the order is carried out ([order-first-look](#order-first-look)), before any member moves, and again whenever it has no route left short of its destination (a long route's next stage, a target that moved). When that plan fails:
 - nothing is handed to the leader, so no member sets off, and the regiment doesn't start out: its position, facing, formation and entrenchment stay as they were ([stances](stances.toml#what-ends-it));
 - a move order, or an attack order whose way to the target fails, is dropped. The order it replaced was already dropped when it was given, so the regiment doesn't go back to it: it rests where it is, showing Resting, and its next queued order (Shift), if any, starts;
 - if the order carried a facing, the regiment turns to it at once as it comes to rest, its places with it, as it would on arriving;
@@ -1336,7 +1356,7 @@ text = '''An unpack order to a regiment sends the regiment to the ordered spot f
 [[topic.rule]]
 id = "unpack-on-arrival"
 tags = ["code"]
-text = '''Once the regiment has arrived (within 0.5, above), the member in its layout's `PrimarySlot` (the truck, which leads whenever that slot is filled) unpacks where it stands: the building goes at the truck's own position less its `packed_position_offset` (0, 0 on every stock truck), not the ordered spot, then moved to the half-tile grid like any `tile_locked` building, facing as the order says (see [buildings](buildings.toml#packed-position-offset)). With that slot empty, nothing unpacks and the message comes at once (below).'''
+text = '''On the step after the look that finds the regiment arrived (within 0.5, above), the member in its layout's `PrimarySlot` (the truck, which leads whenever that slot is filled) unpacks where it stands. An idle truck told to unpack where it already is therefore starts one step after the order ([order-first-look](#order-first-look)). The building goes at the truck's own position less its `packed_position_offset` (0, 0 on every stock truck), not the ordered spot, then moved to the half-tile grid like any `tile_locked` building, facing as the order says (see [buildings](buildings.toml#packed-position-offset)). With that slot empty, nothing unpacks and the message comes at once (below).'''
 
 [[topic.rule]]
 id = "unpack-room-only"
