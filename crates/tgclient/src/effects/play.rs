@@ -223,14 +223,16 @@ pub(super) fn play(
                     // One that fades goes in its own time.
                     match fades {
                         true => drop(commands.entity(e).insert(Stopped)),
-                        false => commands.entity(e).despawn(),
+                        // Each of several alike, such as a building's
+                        // windows, has a stop that reaches them all.
+                        false => commands.entity(e).try_despawn(),
                     }
                 }
             }
             for (e, text) in &texts {
                 let (vfx, from, cause) = &text.stops;
                 if by.is_some() && *from == by && reaches(cause) && *vfx == cue.vfx {
-                    commands.entity(e).despawn();
+                    commands.entity(e).try_despawn();
                 }
             }
             continue;
