@@ -73,13 +73,39 @@ A thing's standing is how the player's side stands towards the thing's owner, fr
 
 [[topic.rule]]
 id = "kinds"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 Kinds within one standing, highest first:
-1. Regiments, and other things that think for themselves and can move (an HQ truck while packed). Many can be selected together.
-2. Everything else that can't move or has no will of its own: a building, a city, an unpacked HQ, an emplacement. Only one at a time.
-3. Things that move but stand outside any regiment and aren't buildings in motion. Many together.
+1. Regiments that can move, and lone things that can move and pass the test below. Many can be selected together, regiments and lone things mixed.
+2. Things that can't move: a building, a city, an unpacked HQ, an emplacement. Only one at a time.
+3. Lone things that can move and fail the test. Many together.
+
+A lone thing is one in no regiment. It passes the test when its template, what it inherits included, has at least one of `[MobileDeploymentComponent]`, `[RecruitComponent]` and `[DenizenComponent]`, and it isn't a delivery's boat or plane ([deliveries](deliveries.toml#selecting-a-boat)). A regiment, a one-unit one included, needs no such component, and its members' don't matter.
 '''
+
+[[topic.rule]]
+id = "kinds-in-aa"
+tags = ["code", "data"]
+text = '''
+AA's movers by kind:
+
+| Thing | Kind |
+|---|---|
+| Any regiment, engineers and one-unit regiments included | 1 |
+| Division HQ, packed (a regiment whose member is its truck) | 1 |
+| Every lone `<nation>_truck_*`: depot (supply, ammo, oil), Corps HQ, airfield, motor pool, and brigade (artillery, engineer) | 1 |
+| Battleships and carriers | 1 |
+| A delivery's boat or plane | 3 |
+| Any other lone plane | 3 |
+| A lone soldier, tank or other fighting unit in no regiment | 3 |
+
+So a lone supply truck and a regiment of the same side are selected together, by Shift-click or by a box, while a box over a regiment and a lone tank takes only the regiment.
+'''
+
+[[topic.rule]]
+id = "kind-while-unpacking"
+tags = ["code"]
+text = '''A truck, or a packed Division HQ, counts as able to move until it reaches its spot and starts to unpack. From then on, and all through packing up again, it's of the one-at-a-time kind. One already selected with others stays selected with them as its kind changes: a lone truck's building takes its place in the selection ([buildings](buildings.toml#id-handed-over)), counting as the newest thing there, and the selection still takes in more things of the first kind.'''
 
 [[topic.rule]]
 id = "adding-rule"
@@ -419,6 +445,6 @@ by = "analysis"
 asked = 2026-11-14
 
 [[open]]
-q = '''Which things outside regiments rank in the lowest kind (moving, not in a regiment): aircraft, lone vehicles? And can wrecks, projectiles or scenery ever be under the pointer?'''
+q = '''Can wrecks, projectiles or scenery ever be under the pointer?'''
 by = "analysis"
 asked = 2026-11-14

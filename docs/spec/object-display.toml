@@ -1395,7 +1395,7 @@ text = '''The name line is written exactly as that thing's own display writes it
 [[topic.rule]]
 id = "group-mixes"
 tags = ["code", "data"]
-text = '''In practice a selection mixes only things that may be selected together ([selection](selection.toml)): regiments (and packed HQ trucks) with each other, or lone units with each other, never a regiment with a lone unit or a building. A one-unit regiment (the `regiment_single_unit` layout, used by the special operations' agents and saboteurs) counts as a regiment. A selection of enemies from two different sides shows the owner of the oldest one only.'''
+text = '''The cards can mix regiments and lone things, as the selection can ([selection](selection.toml#kinds)): a regiment and a supply truck selected together show the regiment's card and the truck's lone-thing card, in the usual order. The name and owner lines go by the [oldest](#group-oldest-thing) of them, the formation buttons by the [regiments alone](#formation-buttons-group), and the command grid shows what [either can do](commands.toml#whose-commands-show). A building is in a group only when a truck or packed HQ selected with others [has unpacked](selection.toml#kind-while-unpacking). A selection of enemies from two different sides shows the owner of the oldest one only.'''
 
 [[topic]]
 title = "The card's small health bars"
