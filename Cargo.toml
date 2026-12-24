@@ -17,6 +17,10 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# Keep the builder's own folders, which name their user, out of the programs.
+[profile.release]
+trim-paths = "object"
+
 # For CI's tests, which want fast builds rather than fast binaries. Custom
 # profiles inherit dev's package overrides, so undo the Bevy one explicitly.
 [profile.ci]
