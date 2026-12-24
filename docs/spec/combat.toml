@@ -78,7 +78,7 @@ A regiment's efficiency eases towards a target set by the properties the regimen
 - A value between 0 and `ModifierAttributeClampMultiply` (0.05) is raised to 0.05, so the target is never below 0.05.
 - The formation the regiment is in at the moment gives the desired value: in AA's data the Assault formation (`regiment_aggressive`, also the layouts' combat formation) has none, so 1; Aggressive (`regiment_defensive`) 0.75; Column 0.5; and no formation (the layout's Broken Formation property, while routing) 0.5.
 - The actual value comes from what the regiment is doing: the data gives an `ATTACK_EFFICIENCY_ACTUAL` modifier to the properties of three states, `actor_state_reforming`, `actor_state_resting` and `actor_state_chasing`, each with `amount = 0`. That's a value of 1, not 0: while the regiment holds one of them its target is full strength, and its formation's penalty doesn't apply.
-  - Reforming: after a rout ([morale](morale.toml#reforming)).
+  - Reforming: after a rout ([morale](morale.toml#reforming)) or a fight ([when-regiment-engages](#when-regiment-engages)).
   - Resting: what a regiment shows whenever it has nothing else to do, standing idle with no order. Also while it keeps company with a thing it was moved onto (below).
     - A unit standing alone with nothing to do holds `mind_resting` too, but it changes nothing for it: its attack efficiency is 1 anyway, and resupply and morale apply only to regiments.
     - A move order onto a thing (a right-click Move on it) that the regiment can't attack (its own or an ally's regiment, unit or building, or an enemy none of its units has an ability for) moves it towards that thing; one it can attack becomes an attack ([Attack orders](#attack-orders)).
@@ -1374,7 +1374,7 @@ title = "Engagement"
 [[topic.rule]]
 id = "when-regiment-engages"
 tags = ["code"]
-text = '''A regiment engages when an enemy shows up near it, and fights until it runs out of targets. An engagement interrupts whatever the regiment was doing, which resumes once the fight is over.'''
+text = '''A regiment engages when an enemy shows up near it, and fights until it runs out of targets. An engagement interrupts whatever the regiment was doing, which resumes once the fight is over and the regiment has reformed, as it does after a rout ([morale](morale.toml#reform-end)). It skips the reform and resumes at once when what was interrupted is an attack order and its leader is nearer to where that order was taking it than the regiment's own position is.'''
 
 [[topic.rule]]
 id = "engagement-triggers"
@@ -1425,7 +1425,7 @@ text = '''While engaged a regiment stops at its centre, takes up its combat form
 [[topic.rule]]
 id = "engagement-targets-drop"
 tags = ["code"]
-text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Leaving the control zone doesn't drop one, and nor does going into fog: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open. An engagement is never paused to be picked up again later: what takes the regiment away from it ends it outright, with its targets: an order ([move-out-of-fight](#move-out-of-fight)), Run ([run-ends-engagement](#run-ends-engagement)), routing ([morale](morale.toml)), or a chase of its attack target ([chase-start](#chase-start)). Each new engagement starts with only the enemy that started it.'''
+text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Leaving the control zone doesn't drop one, and nor does going into fog: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open. An engagement is never paused to be picked up again later: what takes the regiment away from it ends it outright, with its targets: an order that ends the fight ([move-out-of-fight](#move-out-of-fight)), Run ([run-ends-engagement](#run-ends-engagement)), routing ([morale](morale.toml)), or a chase of its attack target ([chase-start](#chase-start)). Each new engagement starts with only the enemy that started it.'''
 
 [[topic.rule]]
 id = "run-ends-engagement"
@@ -1436,11 +1436,15 @@ text = '''Run (retreat) ends every engagement and starts none until the regiment
 id = "move-out-of-fight"
 tags = ["code"]
 text = '''
-A Move, a Stop, an attack order (on a thing or on the ground), a bombard order or a guard order given while the regiment is engaged ends the engagement at once, even one naming the very enemy it was fighting; the regiment then carries out the new order. Nothing looks again at enemies already in its zone: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included.
-- That enemy draws it straight back in if it hits the regiment from within `operational_range` and the regiment is aggressive or standing (one told to Stop, say). In Column, a regiment on a Move or walking to a guard post isn't drawn back by hits until it stops.
-- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move, a Stop and a guard order's walk to its post keep the chosen formation's aggressiveness; an attack on the ground, an attack order or a bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness)).
-- An attack on a thing also engages its target once it's within the order's reach ([attack-thing](#attack-thing)), so an attack on the enemy it was fighting, close by, engages it again as soon as the order is carried out.
-- Once a new fight is over the order goes on. Run leaves without being drawn back in any formation ([run-ends-engagement](#run-ends-engagement)).
+What an order does to a regiment that is engaged depends on the formation the player has chosen for it when the order comes ([formation-aggressiveness](#formation-aggressiveness)):
+- An aggressive one (Assault or Aggressive): the order doesn't end the fight. The regiment forgets the order the fight interrupted, along with its queue, and fights on until it has no targets left; it then reforms ([morale](morale.toml#reform-end)) and only then carries out the new order. An attack on a thing counts sooner: from the moment it's given, its target is the regiment's attack target ([Picking targets](#picking-targets), tier 6).
+- One that isn't (Column): the order ends the engagement at once, even one naming the very enemy it was fighting, and is carried out in that step.
+- Stop never ends a fight, whatever the formation: the regiment forgets the interrupted order and its queue, fights on, and has nothing to do afterwards.
+- Run and Rout end the fight at once, whatever the formation ([run-ends-engagement](#run-ends-engagement), [morale](morale.toml#rout-order)).
+
+This is the same for an order on a place or a thing of any kind (move, attack, bombard, guard, repair, build), for unpacking and exploring, and whoever gives it. So the player gets a regiment out of a fight with Run or Rout, or by choosing Column and then giving the order.
+
+A regiment that left a fight in Column doesn't look again at enemies already in its zone; what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included. On a Move or walking to a guard post it isn't drawn back by hits until it stops. An attack or bombard order makes it aggressive, so a hit draws it back, as does that enemy coming into its control zone again: stepping onto another tile inside it, or being covered by the zone as it moves ([objects](objects.toml#entering-zone)). An attack on the enemy it was fighting, close by, engages it again as soon as the order is carried out ([attack-thing](#attack-thing)). Once a new fight is over the order goes on.
 '''
 
 [[topic.rule]]
@@ -1530,7 +1534,7 @@ Kohan II's sieges: an attack on something that belongs to an enemy settlement (o
 [[topic.rule]]
 id = "attack-ground"
 tags = ["code", "data"]
-text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives. Given while the regiment is fighting, it leaves that fight at once, as a plain Move does ([move-out-of-fight](#move-out-of-fight)), and sets off; being aggressive, it's drawn back in by the enemy it left as that rule has it for an aggressive formation.'''
+text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives. Given while the regiment is fighting, it does what any order does then ([move-out-of-fight](#move-out-of-fight)).'''
 
 [[topic]]
 title = "Chasing"
@@ -1549,7 +1553,7 @@ text = '''Only the regiment's attack target is chased: the unit, building or reg
 [[topic.rule]]
 id = "chase-start"
 tags = ["code"]
-text = '''When it starts: while the regiment is engaged, it checks about once a second whether its attack target, or the regiment that target belongs to, is still within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`), and is on the move: moving, retreating or routing (one that stands, fights, or is itself attacking or chasing something isn't chased). It's what the target regiment is shown doing at that moment that counts: one reforming after a rout isn't on the move, and one told to move away in the middle of a fight leaves the fight and shows as moving, so it is. If so, it breaks off the whole engagement and chases, even if other enemies were still in the fight. It also chases when the engagement runs out of targets with the attack target in that position.'''
+text = '''When it starts: while the regiment is engaged, it checks about once a second whether its attack target, or the regiment that target belongs to, is still within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`), and is on the move: moving, retreating or routing (one that stands, fights, or is itself attacking or chasing something isn't chased). It's what the target regiment is shown doing at that moment that counts: one reforming after a rout isn't on the move, and one that has left a fight to go elsewhere ([move-out-of-fight](#move-out-of-fight)) shows as moving or retreating, so it is. If so, it breaks off the whole engagement and chases, even if other enemies were still in the fight. It also chases when the engagement runs out of targets with the attack target in that position.'''
 
 [[topic.rule]]
 id = "chase-movement"
@@ -1639,7 +1643,7 @@ text = '''A regiment that refuses it carries on as it was; nothing is posted, ap
 [[topic.rule]]
 id = "repeat-bombard-order"
 tags = ["code"]
-text = '''Giving the same thing again changes nothing while the regiment is bombarding it. The same place again starts the order afresh, which looks the same, except that the regiment's units that can't bombard are sent back to their places in the formation. Either one, given while a fight has interrupted the bombardment, is taken as a new order, and the regiment leaves that engagement. So is any bombard order the regiment takes while it's fighting, on a new target or a first one: it leaves the fight at once and starts bombarding, though as a bombarding regiment is aggressive it may be drawn into a fresh engagement straight afterwards ([bombarding-state](#bombarding-state)).'''
+text = '''Giving the same thing again changes nothing while the regiment is bombarding it. The same place again starts the order afresh, which looks the same, except that the regiment's units that can't bombard are sent back to their places in the formation. Either one, given while a fight has interrupted the bombardment, is taken as a new order ([move-out-of-fight](#move-out-of-fight)).'''
 
 [[topic.rule]]
 id = "bombard-remembered-spot"
@@ -1741,7 +1745,7 @@ text = '''The order takes either a point on the ground or a thing. Carrying it o
 [[topic.rule]]
 id = "repeat-guard-order"
 tags = ["code"]
-text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order, and the regiment leaves that engagement as a Move does ([move-out-of-fight](#move-out-of-fight)) and goes back to its post; a guard of a thing still goes after any enemy that is fighting that thing ([guard-intruders](#guard-intruders)). Closing in on an intruder isn't such a fight: until the regiment has engaged it, the same order again changes nothing and it carries on after the intruder.'''
+text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order ([move-out-of-fight](#move-out-of-fight)): the regiment goes back to its post, at once or once the fight is over; a guard of a thing still goes after any enemy that is fighting that thing ([guard-intruders](#guard-intruders)). Closing in on an intruder isn't such a fight: until the regiment has engaged it, the same order again changes nothing and it carries on after the intruder.'''
 
 [[topic]]
 title = "Who can guard"

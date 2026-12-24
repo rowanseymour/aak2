@@ -635,14 +635,14 @@ text = '''A queued order that has a target (a place, a thing, or a template pick
 [[topic.rule]]
 id = "unqueued-order-clears-queue"
 tags = ["code"]
-text = '''Any order that isn't queued throws the regiment's queue away and replaces its current order. So does the regiment routing or regrouping.'''
+text = '''Any order that isn't queued throws the regiment's queue away and replaces its current order, at once ([movement](movement.toml#order-first-look)) or, in some fights, once the fight is over ([combat](combat.toml#move-out-of-fight)). Routing throws the queue away too.'''
 
 [[topic.rule]]
 id = "unqueued-order-not-carried-out"
 tags = ["code"]
 text = '''
 A regiment given an unqueued order it has the command for loses its queue whether or not it can then carry the order out:
-- While it's fighting or regrouping, it leaves that first, then takes the order up straight away as it would a queued one ([queue-taken-when-idle](#queue-taken-when-idle)): carried out, or, if it can't be, dropped, leaving the regiment idle. This is how an order given in a fight ends the fight ([combat](combat.toml#move-out-of-fight)).
+- In a fight that the order doesn't end ([combat](combat.toml#move-out-of-fight)), it becomes the only order in the queue and is taken up from there afterwards ([queue-taken-when-idle](#queue-taken-when-idle)); one that couldn't be queued ([queue-append](#queue-append)), such as Stop, is dropped.
 - Otherwise, if it can't carry the order out, the order is dropped and the regiment stops, as if told Stop. The player has already heard the reply ([queued-order-reply](#queued-order-reply)); there's no line.
 - An order a regiment has the command for and whose target passed the click's tests can't be carried out in practice only when the thing it names is gone by the time the order is carried out. What it can't do with a target that is still there is carried out some other way, not dropped: an attack on a thing it has nothing to hit with becomes a move onto it ([combat](combat.toml#attack-thing-it-cannot-hit)), and an unpack or build with no room left fails at the spot with its own line ([buildings](buildings.toml#unpack-aim)).
 '''
@@ -650,7 +650,7 @@ A regiment given an unqueued order it has the command for loses its queue whethe
 [[topic.rule]]
 id = "queue-taken-when-idle"
 tags = ["code"]
-text = '''Whenever the regiment runs out of orders and is idle, it takes the queued ones in the order given, carrying out the first it can and dropping, silently, any before it that it can't: in practice one whose target is gone ([unqueued-order-not-carried-out](#unqueued-order-not-carried-out) has what else becomes of an order it can't carry out as given). Each dropped order goes on its own and the rest of the queue stays; if none can be carried out, the queue ends empty and the regiment stays idle. At its turn an order is only tried: whether the regiment still has the command isn't asked again. A queued order given to an idle regiment starts at once.'''
+text = '''Whenever the regiment runs out of orders and is idle, it takes the queued ones in the order given, carrying out the first it can and dropping, silently, any before it that it can't: in practice one whose target is gone ([unqueued-order-not-carried-out](#unqueued-order-not-carried-out) has what else becomes of an order it can't carry out as given). Each dropped order goes on its own and the rest of the queue stays; if none can be carried out, the queue ends empty and the regiment stays idle. At its turn an order is only tried: whether the regiment still has the command isn't asked again. How soon it starts is [movement](movement.toml#order-first-look)'s.'''
 
 [[topic.rule]]
 id = "engagement-keeps-queue"
