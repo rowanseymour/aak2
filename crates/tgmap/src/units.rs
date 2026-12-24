@@ -324,8 +324,9 @@ pub struct Organization {
     pub template: Id,
     /// The owning [`Player::id`].
     pub owner: u32,
-    /// Where a map stands it, for one a building stands in: with no
-    /// members of its own to go by, and not always where its building is.
+    /// Its own position, where a building stands in it or it's from a
+    /// saved game: not always where its building or its leader is. None
+    /// for where its primary member stands.
     pub position: Option<[f32; 2]>,
     /// The way it faces, a unit vector.
     pub facing: [f32; 2],
@@ -370,6 +371,7 @@ impl Organization {
     /// `facing`.
     pub fn place(&mut self, position: [f32; 2], facing: [f32; 2]) {
         self.facing = facing;
+        self.position = None;
         let offsets = &self.formations[self.formation].offsets;
         for (i, (m, &offset)) in self.members.iter_mut().zip(offsets).enumerate() {
             // The primary slot's member stands at the position itself.

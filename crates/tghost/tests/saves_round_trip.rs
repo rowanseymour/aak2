@@ -6,11 +6,11 @@
 //! `AA_INSTALL`; without both it passes having checked nothing. The saves
 //! it was written against are tg-analysis's `resources/aa/saves`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use tgck::diff::Diff;
-use tgck::map::MapFile;
+use tgck::map::{MapFile, Thing};
 use tgdata::GameData;
 use tghost::Setup;
 use tghost::save::Saving;
@@ -51,13 +51,10 @@ const KNOWN: &[(&str, Why)] = &[
         "instance_numbers",
         Why::Same("each template's numbering, listed in another order"),
     ),
-    ("head.position", Why::Issue(972)),
-    ("head.facing", Why::Issue(972)),
     (".speed", Why::Issue(972)),
     (".morale", Why::Issue(972)),
     (".leader", Why::Issue(972)),
     (".desired_formation", Why::Issue(972)),
-    ("].position[][]", Why::Issue(972)),
     // A mind's record, three deep in the components.
     ("[][][].", Why::Issue(971)),
 ];
@@ -126,6 +123,29 @@ fn round_trip(game: &GameData, path: &Path, original: &MapFile) -> Result<MapFil
     map.load().map_err(|e| e.to_string())
 }
 
+/// Gives each of `again`'s things the height `original` has it at, but for
+/// planes. Loading sets heights afresh from the ground
+/// ([objects#load-height]), so what's saved makes no difference; AA saves
+/// a moving unit at the height of where it was a tick before.
+///
+/// [objects#load-height]: ../../../docs/spec/objects.toml
+fn pass_over_heights(original: &MapFile, again: &mut MapFile) {
+    fn put(thing: &mut Thing, heights: &HashMap<u32, f32>) {
+        let flies = thing.actor().is_some_and(|a| a.aircraft().is_some());
+        if let Some(&z) = heights.get(&thing.head.id).filter(|_| !flies) {
+            thing.head.position[2] = z;
+        }
+    }
+    let things = (original.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
+    let heights = things.map(|t| (t.head.id, t.head.position[2])).collect();
+    for thing in &mut again.things {
+        put(thing, &heights);
+        for member in thing.members_mut().into_iter().flatten() {
+            put(member, &heights);
+        }
+    }
+}
+
 #[test]
 fn aa_saves_keep_what_they_hold_through_loading_and_saving() {
     let (Some(install), Some(saves)) = (folder("AA_INSTALL"), folder("AA_SAVES")) else {
@@ -145,13 +165,14 @@ fn aa_saves_keep_what_they_hold_through_loading_and_saving() {
     let mut used = BTreeSet::new();
     for path in files {
         let original = MapFile::open(&path).unwrap();
-        let again = match round_trip(&game, &path, &original) {
+        let mut again = match round_trip(&game, &path, &original) {
             Ok(again) => again,
             Err(e) => {
                 failed.push(format!("{}: {e}", path.display()));
                 continue;
             }
         };
+        pass_over_heights(&original, &mut again);
         let mut diff = Diff::of(&original, &again);
         diff.changed.retain(|general, _| {
             let known = KNOWN.iter().position(|(part, _)| general.contains(part));
