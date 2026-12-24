@@ -27,11 +27,18 @@ pub struct Way {
 /// The way from `from` towards `to`. Where `to` can't be reached the way
 /// ends at the reachable tile nearest it, as it does where the way would be
 /// longer than [`MOST_STEPS`]; `None` where that cuts it short at the tile
-/// `from` is in.
-pub fn find(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> Option<Way> {
+/// `from` is in. `extra` is what a step from one tile to the next costs
+/// beyond its length, never less than nothing.
+pub fn find(
+    pathing: &Pathing,
+    domain: Domain,
+    from: [f32; 2],
+    to: [f32; 2],
+    extra: impl Fn(Tile, Tile) -> f32,
+) -> Option<Way> {
     let start = Tile::at(from);
     let goal = Tile::at(to);
-    let (tiles, stage) = search(pathing, domain, start, to);
+    let (tiles, stage) = search(pathing, domain, start, to, extra);
     let Some(&end) = tiles.last() else {
         return Some(Way::default());
     };
@@ -52,7 +59,10 @@ pub fn find(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> 
 pub fn reaches(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> bool {
     let goal = Tile::at(to);
     pathing.passable(goal, domain)
-        && search(pathing, domain, Tile::at(from), to).0.last() == Some(&goal)
+        && search(pathing, domain, Tile::at(from), to, |_, _| 0.0)
+            .0
+            .last()
+            == Some(&goal)
 }
 
 #[derive(PartialEq)]
@@ -78,8 +88,14 @@ impl PartialOrd for Open {
 /// The tiles from `start` to the tile `to` is in, or to the explored tile
 /// whose centre is nearest `to` if there's no way there or the search got
 /// [`MOST_STEPS`] out first, and whether it did. The start tile is left even
-/// if it's blocked.
-fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<Tile>, bool) {
+/// if it's blocked. `extra` is as [`find`] has it.
+fn search(
+    pathing: &Pathing,
+    domain: Domain,
+    start: Tile,
+    to: [f32; 2],
+    extra: impl Fn(Tile, Tile) -> f32,
+) -> (Vec<Tile>, bool) {
     let side = pathing.side;
     let goal = Tile::at(to);
     let Some(s) = start.index(side) else {
@@ -133,7 +149,7 @@ fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<
                 continue;
             }
             let step = if diagonal { DIAGONAL } else { 1.0 };
-            let c = cost[i] + step;
+            let c = cost[i] + step + extra(at, next);
             if c < cost[j] && steps[i] >= MOST_STEPS {
                 // One step further than a way goes: it settles for what
                 // it's reached.
@@ -223,6 +239,11 @@ fn along(a: [f32; 2], b: [f32; 2], fit: impl Fn(Tile) -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The way where every step costs its length alone.
+    fn find(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> Option<Way> {
+        super::find(pathing, domain, from, to, |_, _| 0.0)
+    }
 
     /// A 10-tile map with a wall down column 5 from row 0 to row 7.
     fn walled() -> Pathing {

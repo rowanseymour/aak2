@@ -24,6 +24,13 @@ pub struct TileTerrain {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TerrainIndex(u16);
 
+impl TerrainIndex {
+    /// Its place in [`TileTerrains::all`].
+    pub fn index(self) -> usize {
+        usize::from(self.0)
+    }
+}
+
 /// The terrain under each tile.
 #[derive(Debug, Clone)]
 pub struct TileTerrains {
@@ -107,10 +114,19 @@ impl TileTerrains {
         }
     }
 
+    /// Every terrain, by index.
+    pub fn all(&self) -> &[TileTerrain] {
+        &self.terrains
+    }
+
     /// The terrain of the tile a world position lies in.
     pub fn at(&self, position: [f32; 2]) -> TerrainIndex {
-        Tile::at(position)
-            .index(self.side)
+        self.of(Tile::at(position))
+    }
+
+    /// The terrain of `tile`.
+    pub fn of(&self, tile: Tile) -> TerrainIndex {
+        tile.index(self.side)
             .map_or_else(TerrainIndex::default, |i| self.tiles[i])
     }
 

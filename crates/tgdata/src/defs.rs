@@ -1913,6 +1913,9 @@ pub struct SVars {
     pub game_speed_max: Option<f32>,
     /// The lowest a terrain's speed limit comes to.
     pub terrain_minimum_move_speed: Option<f32>,
+    /// What stepping onto slower ground adds to a route's cost: see
+    /// [`TerrainRules`](crate::TerrainRules).
+    pub pathing_terrain_change_penalty: Option<f32>,
     /// Seconds a bombardment's hit keeps a regiment out of supply.
     pub bombard_target_timeout: Option<f32>,
     /// It's night while the sun's diffuse red, green and blue sum to less

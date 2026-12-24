@@ -25,6 +25,9 @@ pub struct TerrainEffect {
 pub struct TerrainRules {
     /// The lowest a terrain's speed limit comes to.
     pub slowest: f32,
+    /// What a route's step onto slower ground costs more, in tiles, times
+    /// how many times slower that ground is.
+    pub slowing_cost: f32,
     /// What each shared property does when a terrain gives it, by its id.
     pub effects: HashMap<Id, TerrainEffect>,
     /// The properties whose holders no terrain's speed limit holds back.
@@ -80,6 +83,7 @@ impl Default for TerrainRules {
     fn default() -> Self {
         TerrainRules {
             slowest: 0.5,
+            slowing_cost: 0.71,
             effects: HashMap::new(),
             unlimited: Vec::new(),
             free: HashSet::new(),
@@ -159,6 +163,10 @@ impl GameData {
             slowest: self.svar_or(
                 |v| v.terrain_minimum_move_speed,
                 TerrainRules::default().slowest,
+            ),
+            slowing_cost: self.svar_or(
+                |v| v.pathing_terrain_change_penalty,
+                TerrainRules::default().slowing_cost,
             ),
             effects,
             unlimited,
