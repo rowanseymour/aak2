@@ -1558,6 +1558,41 @@ fn grey(icon: &Image) -> Option<Image> {
     Some(out)
 }
 
+/// What drawing from the layouts takes, for the windows and dialogs drawn
+/// in the original's look.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Drawing<'w> {
+    loaded: Option<Res<'w, Loaded>>,
+    sim: Option<Res<'w, Sim>>,
+    local: Option<Res<'w, Local>>,
+    images: Option<ResMut<'w, Assets<Image>>>,
+    faces: Option<ResMut<'w, Assets<bevy::text::Font>>>,
+    formats: Option<Res<'w, CompressedImageFormatSupport>>,
+    letters: Option<ResMut<'w, lettering::Letters>>,
+}
+
+impl Drawing<'_> {
+    /// Runs `then` with what to draw with, where there's all it takes.
+    pub(crate) fn draw<R>(&mut self, then: impl FnOnce(&mut laid::Kit) -> R) -> Option<R> {
+        let game = &self.loaded.as_ref()?.game;
+        let skin = match (&self.sim, &self.local) {
+            (Some(sim), Some(local)) => skin(game, sim, local),
+            _ => None,
+        };
+        let formats = self.formats.as_ref().map(|f| f.0).unwrap_or_default();
+        let strings = game.strings();
+        let images = self.images.as_mut()?;
+        let mut pictures = Pictures::new(game, skin.as_ref(), images, formats);
+        let mut kit = laid::Kit {
+            pictures: &mut pictures,
+            letters: self.letters.as_mut()?,
+            faces: self.faces.as_mut()?,
+            strings: &strings,
+        };
+        Some(then(&mut kit))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::ui::InteractionDisabled;
@@ -1824,40 +1859,5 @@ mod tests {
         assert_eq!((focused[1], focused[4]), ("FOCUSED", "UNTARGETED"));
         assert!(targetable(&[element(&["TARGETED"])]));
         assert!(!targetable(&[element(&["FOCUSED"])]));
-    }
-}
-
-/// What drawing from the layouts takes, for the windows and dialogs drawn
-/// in the original's look.
-#[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct Drawing<'w> {
-    loaded: Option<Res<'w, Loaded>>,
-    sim: Option<Res<'w, Sim>>,
-    local: Option<Res<'w, Local>>,
-    images: Option<ResMut<'w, Assets<Image>>>,
-    faces: Option<ResMut<'w, Assets<bevy::text::Font>>>,
-    formats: Option<Res<'w, CompressedImageFormatSupport>>,
-    letters: Option<ResMut<'w, lettering::Letters>>,
-}
-
-impl Drawing<'_> {
-    /// Runs `then` with what to draw with, where there's all it takes.
-    pub(crate) fn draw<R>(&mut self, then: impl FnOnce(&mut laid::Kit) -> R) -> Option<R> {
-        let game = &self.loaded.as_ref()?.game;
-        let skin = match (&self.sim, &self.local) {
-            (Some(sim), Some(local)) => skin(game, sim, local),
-            _ => None,
-        };
-        let formats = self.formats.as_ref().map(|f| f.0).unwrap_or_default();
-        let strings = game.strings();
-        let images = self.images.as_mut()?;
-        let mut pictures = Pictures::new(game, skin.as_ref(), images, formats);
-        let mut kit = laid::Kit {
-            pictures: &mut pictures,
-            letters: self.letters.as_mut()?,
-            faces: self.faces.as_mut()?,
-            strings: &strings,
-        };
-        Some(then(&mut kit))
     }
 }
