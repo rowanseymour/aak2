@@ -764,6 +764,10 @@ impl Explore {
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Construction {
+    /// What a construct goal's worth is multiplied by at most, the more
+    /// units it holds.
+    #[default(1.0)]
+    pub construct_max_multiplier: f32,
     #[default(2000.0)]
     pub construct_in_progress_bonus: f32,
     #[default(200.0)]

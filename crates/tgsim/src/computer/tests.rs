@@ -3193,6 +3193,38 @@ fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
 }
 
 #[test]
+fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
+    let w = builder();
+    let worth = |most: f32, held: bool, set: &[Member]| {
+        let mut ego = mood();
+        ego.goal_engine.construction.construct_max_multiplier = most;
+        let mut p = planner(vec![ego]);
+        let key = super::planner::Key::Construct(0);
+        if held {
+            p.serve(Member::Organization(0), key.clone());
+        }
+        let goal = super::planner::Goal {
+            key,
+            priority: 100.0,
+            cost: 0.0,
+            work: super::planner::Work::Unit {
+                organization: 0,
+                order: None,
+            },
+        };
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        super::choosing::worth_with(&p, &picture, vec![goal], 0, set)
+    };
+    let engineer = [Member::Organization(0)];
+    assert_eq!(worth(3.0, false, &engineer), 100.0);
+    assert_eq!(worth(3.0, true, &engineer), 200.0);
+    assert_eq!(worth(3.0, true, &[]), 0.0);
+    assert_eq!(worth(0.5, true, &engineer), 75.0);
+    assert_eq!(worth(1.0, true, &engineer), 100.0);
+}
+
+#[test]
 fn it_builds_the_next_best_building_where_the_best_has_no_spot() {
     let mut w = builder();
     let u = w.organizations[0].units[0];

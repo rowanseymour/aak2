@@ -247,9 +247,16 @@ impl<'a> Board<'a> {
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
             Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
-                match set.contains(&Member::Organization(*organization)) {
-                    true => goal.priority,
-                    false => 0.0,
+                if !set.contains(&Member::Organization(*organization)) {
+                    return 0.0;
+                }
+                match goal.key {
+                    // Its builder counts again once the goal holds it.
+                    Key::Construct(_) => {
+                        let most = ego.goal_engine.construction.construct_max_multiplier;
+                        goal.priority * builder_factor(most, self.members[g].len() + 1)
+                    }
+                    _ => goal.priority,
                 }
             }
             // Its one bombarder's worth grows with its strength.
@@ -911,6 +918,14 @@ pub(super) fn unit_orders(
         _ => None,
     };
     order.into_iter().collect()
+}
+
+/// What `n` builders, as [computer-players#builder-factor] counts them,
+/// multiply a goal's worth by: 1 for one, nearing `most` with each more.
+///
+/// [computer-players#builder-factor]: ../../../../docs/spec/computer-players.toml
+fn builder_factor(most: f32, n: usize) -> f32 {
+    most - (most - 1.0) * libm::powf(0.5, n as f32 - 1.0)
 }
 
 /// The organizations among `members`, each with it as a member.
