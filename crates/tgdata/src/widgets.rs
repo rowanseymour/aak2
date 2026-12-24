@@ -44,7 +44,8 @@ pub const SCREEN: [f32; 2] = [1024.0, 768.0];
 #[derive(Debug, Clone, PartialEq)]
 pub struct Widget {
     pub name: Id,
-    /// What kind of widget it is, e.g. `PUSH_BUTTON`, from its templates.
+    /// What kind of widget it is, e.g. `PUSH_BUTTON`, from its templates;
+    /// upper-case.
     pub kind: Option<String>,
     pub visible: bool,
     /// Its bounds, and what's drawn behind everything else of it.
@@ -120,7 +121,7 @@ pub struct ViewElement {
     /// Its block's kind, e.g. `View`, `Decal` or `Child`.
     pub name: Id,
     /// What kind it is, e.g. `DECAL`, `LABEL` or `GROUP`, from its
-    /// templates.
+    /// templates; upper-case.
     pub kind: Option<String>,
     pub bounds: Bounds,
     /// The states it's drawn in, each of which must hold; in any, if empty.
@@ -177,6 +178,12 @@ impl ViewElement {
     /// Whether it's drawn while the states in `holding` hold, upper-case.
     pub fn shown(&self, holding: &[&str]) -> bool {
         (self.when.iter()).all(|w| holding.iter().any(|h| w.eq_ignore_ascii_case(h)))
+    }
+
+    /// Whether a strip repeated between two ends runs across, not down.
+    pub fn across(&self) -> bool {
+        (self.fields.value("direction"))
+            .is_none_or(|d| crate::starts_with_ignore_case(d, "horizont"))
     }
 }
 
@@ -481,7 +488,7 @@ fn widget(block: &tgi::Block, templates: &tgi::Templates) -> Option<Widget> {
     }
     Some(Widget {
         name: Id::from(block.kind().unwrap_or("")),
-        kind: value(block, "type"),
+        kind: word(block, "type"),
         visible: value(block, "visible").is_none_or(|v| tgi::parse_bool(&v) != Some(false)),
         view,
         parts,
@@ -509,7 +516,7 @@ fn view_element(block: &tgi::Block, templates: &tgi::Templates) -> Option<ViewEl
         .collect();
     Some(ViewElement {
         name: Id::from(block.kind().unwrap_or("")),
-        kind: value(block, "type"),
+        kind: word(block, "type"),
         bounds: Bounds {
             left: edge("L", fallback.left),
             top: edge("T", fallback.top),
@@ -558,6 +565,12 @@ fn fields(block: &tgi::Block) -> Fields {
     let valued = (block.fields())
         .filter_map(|f| Some((f.key.clone(), f.value.as_deref()?.trim().to_string())));
     Fields(valued.collect())
+}
+
+/// A field's value as one of the game's own words, upper-case since they
+/// match in any case (data#words-ignore-case).
+fn word(block: &tgi::Block, key: &str) -> Option<String> {
+    value(block, key).map(|v| v.to_ascii_uppercase())
 }
 
 /// A field's value, the last given where a block repeats a key.
@@ -694,6 +707,23 @@ mod tests {
              \t\t[Decal Template=DecalVE]\n\t\ttexture = no.png\n\t}\n}\n",
         );
         assert_eq!(read[0].resting(), ["border.png", "icon.png"]);
+    }
+
+    #[test]
+    fn a_part_s_words_match_in_any_case() {
+        let read = widgets(
+            "[Panel Inherit=Widget]\n{\n\ttype = Push_Button\n\
+             \t[Words]\n\t{\n\t\twhen = null\n\t\ttype = label\n\t\tdirection = Horizontal\n\t}\n\
+             \t[Side]\n\t{\n\t\twhen = Focused\n\t\ttype = Decal\n\t\tdirection = VERTICAL\n\t}\n}\n",
+        );
+        let panel = &read[0];
+        assert_eq!(panel.kind.as_deref(), Some("PUSH_BUTTON"));
+        let words = panel.label_part().unwrap();
+        assert_eq!(words.name, "Words");
+        assert!(words.across());
+        assert_eq!(panel.parts[1].kind.as_deref(), Some("DECAL"));
+        assert_eq!(panel.parts[1].when, ["FOCUSED"]);
+        assert!(!panel.parts[1].across());
     }
 
     #[test]
