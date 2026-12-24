@@ -19,7 +19,7 @@ A template's `transport_actor` names the unit that brings it. In shipped data:
 [[topic.rule]]
 id = "regiment-or-single-thing"
 tags = ["code"]
-text = '''A delivery is either a regiment (the template and its layout: one unit per filled slot) or a single thing.'''
+text = '''A delivery is either a regiment (the template and its layout: one unit per [filled place](#number-of-men)) or a single thing.'''
 
 [[topic.rule]]
 id = "what-starts-delivery"
@@ -210,7 +210,7 @@ It doesn't fly to T but to a release point short of it, so that the drop falls a
 [[topic.rule]]
 id = "first-release"
 tags = ["code"]
-text = '''It reaches the release point still at full speed, and lets the first thing go there. Things leave in layout slot order, empty slots skipped.'''
+text = '''It reaches the release point still at full speed, and lets the first thing go there. A regiment's men leave in the order of its layout's places ([number-of-men](#number-of-men)), so all of one slot's before the next slot's; empty places are passed over and take no time. The nine paratroopers go: the three of the first slot, the three single ones, the two of the support slot, the captain.'''
 
 [[topic.rule]]
 id = "timed-releases"
@@ -381,8 +381,8 @@ text = '''The regiment itself is given no order, by the delivery or the building
 
 [[topic.rule]]
 id = "number-of-men"
-tags = ["data"]
-text = '''The number of men is the number of filled places in the regiment's layout, and a layout slot with `number` above 1 is that many places: the infantry layout (`regiment_infantry`) has 3 + 1 + 1 + 1 + 2 + 1 = 9.'''
+tags = ["code", "data"]
+text = '''The number of men is the number of filled places in the regiment's layout. A slot is as many places as its `number` (1 if it gives none), all filled by the unit the regiment names for that slot, or all empty if it names none. The places run in the order the layout lists its slots, each slot's together: the infantry layout (`regiment_infantry`) has 3 + 1 + 1 + 1 + 2 + 1 = 9, the captain's last.'''
 
 [[topic.rule]]
 id = "falling-looks"
@@ -498,7 +498,7 @@ What can make a boat give up, worked out from the rules of [movement](movement.t
 [[topic.rule]]
 id = "deployment-delay"
 tags = ["code"]
-text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in layout slot order. The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)). While any of them is still walking the boat holds the actor state `unloading` ([triggers](triggers.toml#state-holders)).'''
+text = '''Unloading puts one thing out at once and then the next once `deployment_delay` (0.5 seconds) has passed, in the same order as from a plane ([first-release](#first-release)). The boat looks every 0.3 seconds, so with 0.5 they come out about 0.6 seconds apart. Each is made at the boat's `creation_offset` (0, 2.5: just ahead of the boat) and walks straight to its `deployment_offset` (0, 8), as for a building with a `DeploymentInfo` block: over water or anything else, and moved on to land near where it stops if it has no room there ([recruiting](recruiting.toml#walk-out)). While any of them is still walking the boat holds the actor state `unloading` ([triggers](triggers.toml#state-holders)).'''
 
 [[topic.rule]]
 id = "boat-unload-facing"
@@ -685,11 +685,6 @@ asked = 2026-11-14
 [[open]]
 q = '''Does any sound confirm the order? A unit ordered about plays its `WhenCommanded` reply ([sounds](sounds.toml#unit-replies)); whether that covers this order to a building, and which HQs name one, wasn't checked.'''
 by = "implementer"
-asked = 2026-11-13
-
-[[open]]
-q = '''Is the leader the last man out? The `PrimarySlot` is last in the infantry layout, and things leave in slot order, but the order the slots are kept in wasn't confirmed.'''
-by = "analysis"
 asked = 2026-11-13
 
 [[open]]

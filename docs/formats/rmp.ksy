@@ -3135,7 +3135,7 @@ types:
         doc: Whether it has been given a delivery; once set, nothing clears it.
       - id: num_to_deliver
         type: u4
-        doc: The layout's filled slots, or 1 without a layout.
+        doc: One for each filled place of the layout, or 1 without a layout.
       - id: num_delivered
         type: u4
       - id: old
@@ -3144,10 +3144,12 @@ types:
       - id: last_delivered
         type: u4
         if: version >= 4
-        doc: The thing id of the last one it delivered.
+        doc: The thing id of the regiment it's delivering; 0 for a single thing.
       - id: next_slot
         type: u4
-        doc: The next layout slot to deliver.
+        doc: |
+          The place in the layout, not the slot, to look from for the next to
+          deliver.
       - id: cargo_cost
         type: resource_amounts
         doc: |

@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use tgck::diff::Diff;
-use tgck::map::{MapFile, Thing};
+use tgck::map::{MapFile, Thing, Transport};
 use tgdata::GameData;
 use tghost::Setup;
 use tghost::save::Saving;
@@ -83,6 +83,16 @@ fn game(install: &Path) -> GameData {
 /// The save at `path`, loaded on the side it was played from and saved
 /// again at once, as the game menu would, under the same name and time.
 fn round_trip(game: &GameData, path: &Path, original: &MapFile) -> Result<MapFile, String> {
+    played(game, path, original, |_| {})
+}
+
+/// As [`round_trip`], once `play` has played it on.
+fn played(
+    game: &GameData,
+    path: &Path,
+    original: &MapFile,
+    play: impl FnOnce(&mut tgsim::World),
+) -> Result<MapFile, String> {
     let header = &original.header;
     let brief = tgmap::Brief::load_saved(game, path)?;
     let person = brief.local;
@@ -95,7 +105,8 @@ fn round_trip(game: &GameData, path: &Path, original: &MapFile) -> Result<MapFil
             .collect(),
         ..Setup::default()
     };
-    let started = tghost::start(game, &setup, |_| {}, || {})?;
+    let mut started = tghost::start(game, &setup, |_| {}, || {})?;
+    play(&mut started.world);
     let name = header.players.iter().find(|p| p.local == Some(true));
     let campaign = (!header.campaign.is_empty()).then(|| {
         (
@@ -144,6 +155,91 @@ fn pass_over_heights(original: &MapFile, again: &mut MapFile) {
             put(member, &heights);
         }
     }
+}
+
+/// The transport of the thing with id `id` in `map`.
+fn transport(map: &MapFile, id: u32) -> &Transport {
+    let thing = map.things.iter().find(|t| t.head.id == id).unwrap();
+    thing.actor().and_then(|a| a.transport()).unwrap()
+}
+
+#[test]
+fn a_plane_saved_partway_through_dropping_holds_what_it_has_yet_to() {
+    // `saved-games#save-plane-transport`
+    let (Some(install), Some(saves)) = (folder("AA_INSTALL"), folder("AA_SAVES")) else {
+        eprintln!("skipped: set AA_INSTALL and AA_SAVES");
+        return;
+    };
+    let path = saves.join("allies01-staged-delivery.RCG");
+    if !path.exists() {
+        eprintln!("skipped: no {}", path.display());
+        return;
+    }
+    let game = game(&install);
+    let original = MapFile::open(&path).unwrap();
+    let laden = |t: &&Thing| {
+        (t.actor().and_then(|a| a.transport())).is_some_and(|t| t.assigned && !t.started)
+    };
+    let id = original.things.iter().find(laden).unwrap().head.id;
+    let before = transport(&original, id);
+    let mut regiment = 0;
+    let saved = played(&game, &path, &original, |w| {
+        let dropped = |w: &tgsim::World| {
+            let d = w
+                .deliveries
+                .iter()
+                .find(|d| d.plane.is_some_and(|u| w.units[u].id == id));
+            let r = d.unwrap().organization()?;
+            let out = |&&u: &&usize| !w.units[u].awaited;
+            let count = w.organizations[r].units.iter().filter(out).count();
+            (count == 4).then(|| w.organizations[r].id)
+        };
+        regiment = (0..16 * 120)
+            .find_map(|_| {
+                w.tick();
+                dropped(w)
+            })
+            .expect("dropping");
+    })
+    .unwrap();
+    let now = transport(&saved, id);
+    assert_eq!((now.started, now.delivered, now.next_slot), (true, 4, 4));
+    assert_eq!(
+        (&now.template, &now.layout),
+        (&before.template, &before.layout)
+    );
+    assert_eq!(now.to_deliver, before.to_deliver);
+    assert_eq!((now.last_delivered, now.hq), (Some(regiment), Some(0)));
+    assert!(saved.things.iter().any(|t| t.head.id == regiment));
+    assert_eq!(now.cargo_cost, vec![0.0; before.cargo_cost.len()]);
+    assert_eq!(now.cargo_upkeep, vec![0.0; before.cargo_upkeep.len()]);
+
+    // Loaded again, it lets go the rest and no more.
+    let to_deliver = now.to_deliver as usize;
+    let mid_drop = std::env::temp_dir().join(format!("mid-drop-{}.RCG", std::process::id()));
+    std::fs::write(&mid_drop, saved.to_bytes().unwrap()).unwrap();
+    let finished = played(&game, &mid_drop, &saved, |w| {
+        let r = w.organizations.iter().position(|o| o.id == regiment);
+        let units = |w: &tgsim::World| w.organizations[r.unwrap()].units.clone();
+        let out = |w: &tgsim::World| units(w).iter().filter(|&&u| !w.units[u].awaited).count();
+        assert_eq!((units(w).len(), out(w)), (to_deliver, 4));
+        (0..16 * 30).find(|_| {
+            w.tick();
+            out(w) == to_deliver
+        });
+        assert_eq!((units(w).len(), out(w)), (to_deliver, to_deliver));
+    });
+    std::fs::remove_file(&mid_drop).unwrap();
+    let home = finished.unwrap();
+    let home = transport(&home, id);
+    assert_eq!(
+        (home.delivered, home.next_slot),
+        (now.to_deliver, now.to_deliver)
+    );
+    assert_eq!(
+        (&home.layout, home.last_delivered),
+        (&now.layout, Some(regiment))
+    );
 }
 
 #[test]

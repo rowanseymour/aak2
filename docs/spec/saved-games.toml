@@ -444,6 +444,22 @@ A delivery plane from the map's edge has no home, no sortie and no stock entry: 
 '''
 
 [[topic.rule]]
+id = "save-plane-transport"
+tags = ["code", "game"]
+text = '''
+What the transport of a delivery plane holds. As a boat's ([save-boat](#save-boat)), it has `template` and `layout` (the cargo; no layout for a single thing), `assigned` set, `num_to_deliver` and `delivered_name` throughout the trip, and `hq` until its regiment appears; its `destination` is the aimed place, and `summon` where it came onto the map, none for a plane from a runway. The rest go by how far it has got, and mean the same as a boat's:
+
+| | Transport |
+|---|---|
+| Not yet at the release point, on the runway included | `started` clear; `num_delivered`, `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
+| Partway through dropping | `started` set; `num_delivered` how many are out; `next_slot` one past the last one's place; `last_delivered` the regiment; `hq` 0; `cargo_cost` and `cargo_upkeep` all zeros |
+| Flying home | as after the last drop, so `num_delivered` = `num_to_deliver`; it turns for home at once, waiting for nobody to land. If the drop was cut short by the regiment's end, `num_delivered` is still `num_to_deliver`, with `next_slot` where it had got to |
+| Flying home, its regiment having found no room | `started` clear; `num_delivered` = `num_to_deliver`; `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
+
+A single thing keeps `last_delivered` and `next_slot` 0. The men still aboard are only the layout and these counts, made as their turn comes and put into the regiment `last_delivered` names, as a boat's are ([load-boat-passengers](#load-boat-passengers)); with that regiment gone, the rest never come and the plane flies home.
+'''
+
+[[topic.rule]]
 id = "save-plane-job"
 tags = ["code", "data"]
 text = '''
@@ -542,13 +558,13 @@ text = '''A boat that has put all its passengers out sails back only once it no 
 id = "save-boat"
 tags = ["code"]
 text = '''
-What a save writes for a boat on a trip, as AA's own saves do. The boat is an ordinary unit of its side, with its mind and route saved as any unit's ([saved state](saved-state.toml#orders-and-minds)), and thing flag bit 2 (value 4) set, as every transport has. Its transport holds `template` and `layout` (its cargo), `assigned` set, `num_to_deliver` the layout's filled slots (1 for a single thing), the delivered name, and `hq` the HQ place for a ship's boat (0 for a trigger's). `destination` is the landing point for a trigger's boat and the aimed place for a ship's boat; `summon` is set to where a trigger's boat appeared, and a ship's boat has none, its mind's `target` naming its ship instead. Then, by where it is:
+What a save writes for a boat on a trip, as AA's own saves do. The boat is an ordinary unit of its side, with its mind and route saved as any unit's ([saved state](saved-state.toml#orders-and-minds)), and thing flag bit 2 (value 4) set, as every transport has. Its transport holds `template` and `layout` (its cargo), `assigned` set, `num_to_deliver` its number of men ([delivery-progress](saved-state.toml#delivery-progress)), the delivered name, and, until its regiment appears, `hq` the HQ place for a ship's boat ([delivery-hq](saved-state.toml#delivery-hq); 0 for a trigger's). `destination` is the landing point for a trigger's boat and the aimed place for a ship's boat; `summon` is set to where a trigger's boat appeared, and a ship's boat has none, its mind's `target` naming its ship instead. Then, by where it is:
 
 | | List | Transport |
 |---|---|---|
 | Sailing out | `uai_move`: `move` running, to the landing point | `started` clear; `num_delivered`, `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
 | Arrived, none out yet | `uai_unload`: `unload` running, `unload_next` the time it arrived | as sailing out |
-| Unloading | `uai_unload`, `unload_next` when the next is due; the actor state `unloading` set while any passenger is still walking out | `started` set; `num_delivered` how many are out; `next_slot` one past the last slot put out; `last_delivered` the regiment; `cargo_cost` and `cargo_upkeep` empty |
+| Unloading | `uai_unload`, `unload_next` when the next is due; the actor state `unloading` set while any passenger is still walking out | `started` set; `num_delivered` how many are out; `next_slot` one past the last one's place ([last-delivered-next-slot](saved-state.toml#last-delivered-next-slot)); `last_delivered` the regiment; `hq` 0; `cargo_cost` and `cargo_upkeep` all zeros |
 | Waiting for the last to reach their places | `uai_unload`, `unloading` set | as unloading, with `num_delivered` = `num_to_deliver` |
 | Sailing back | a trigger's boat `uai_move`, `move` running to `summon`; a ship's boat `uai_join`, its `join` block running with its ship and `move` running to it | as waiting, `unloading` clear |
 | Stranded | `uai_move` to `summon`, or `uai_unload` | `started` clear; `num_delivered` = `num_to_deliver`; `next_slot`, `last_delivered` 0; `cargo_cost` and `cargo_upkeep` the cargo's |
@@ -563,6 +579,17 @@ text = '''A passenger walking from the boat to its place is saved as any unit wa
 
 [[topic]]
 title = "What a save must keep consistent"
+
+[[topic.rule]]
+id = "load-transport-no-layout"
+tags = ["code"]
+text = '''
+A transport bringing a regiment must have its `layout`. Without one the game takes the regiment for a single thing. The save loads with no complaint and the transport goes on as saved, until its next release is due (`num_delivered` below `num_to_deliver`):
+- A plane: the game crashes, trying to drop the regiment itself, which can't fall.
+- A boat: nothing more comes out, with no message then; `num_delivered` becomes `num_to_deliver`. With `started` clear it's then a boat that put nothing ashore, going home to its ship for a refund ([boat-returns](deliveries.toml#boat-returns)) or, a trigger's, stranded ([trigger-boat-stranded](deliveries.toml#trigger-boat-stranded)). With `started` set it goes back as usual, and the regiment keeps only the members already out.
+
+A transport with nothing left to put out goes back as usual without one.
+'''
 
 [[topic.rule]]
 id = "load-missing-components"
