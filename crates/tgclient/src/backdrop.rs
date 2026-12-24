@@ -250,9 +250,8 @@ fn arrive(
     let Some(at) = look.backdrop.as_ref().map(|v| v.focus) else {
         return;
     };
-    let size = map.ground.size();
     let sun = &map.sun;
-    tgrender::spawn_land(&mut commands, &mut assets, prepared, sun, size, Backdrop);
+    tgrender::spawn_land(&mut commands, &mut assets, prepared, sun, Backdrop);
     // Buildings and scenery, but no units: there's no sim to move them.
     let still: HashSet<u32> = (map.roles())
         .filter(|(_, role)| matches!(role, Role::Building | Role::Other))
