@@ -153,8 +153,7 @@ impl World {
         r.task.resume = None;
         if !self.lone(organization) {
             let owner = self.organizations[organization].owner;
-            let what = Piece::Organization(organization);
-            self.notices.push(Notice::Destroyed { owner, what });
+            self.tell_destroyed(owner, Piece::Organization(organization));
         }
     }
 

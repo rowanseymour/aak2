@@ -2049,10 +2049,22 @@ impl World {
             self.detach_all(hq);
         }
         if self.destroyed(r) {
-            self.notices.push(Notice::Destroyed {
-                owner: self.organizations[r].owner,
-                what: Piece::Organization(r),
-            });
+            let owner = self.organizations[r].owner;
+            self.tell_destroyed(owner, Piece::Organization(r));
+        }
+    }
+
+    /// Tells of `owner`'s `what` being destroyed, if it's a kind of thing
+    /// that's told of ([messages#what-counts]).
+    ///
+    /// [messages#what-counts]: ../../../docs/spec/messages.toml
+    fn tell_destroyed(&mut self, owner: u32, what: Piece) {
+        let template = match what {
+            Piece::Organization(r) => &self.organizations[r].template,
+            Piece::Building(b) => &self.buildings[b].template,
+        };
+        if !self.rules.untold.contains(template) {
+            self.notices.push(Notice::Destroyed { owner, what });
         }
     }
 

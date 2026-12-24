@@ -173,7 +173,8 @@ pub enum Notice {
         organization: usize,
         level: usize,
     },
-    /// Something of `owner`'s is destroyed, by whatever cause.
+    /// Something of `owner`'s is destroyed, by whatever cause, unless its
+    /// template is one of [`Rules::untold`](crate::Rules::untold).
     Destroyed { owner: u32, what: Piece },
     /// A building of its, by index into [`World::buildings`], has been
     /// sold, or destroyed when it could have been, for `paid` money.
