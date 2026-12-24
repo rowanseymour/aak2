@@ -363,12 +363,17 @@ impl<'w> Picture<'w> {
         self.known = now;
     }
 
-    /// Travel from region `from` to each region.
+    /// Travel from region `from` to each region, by way of regions of its
+    /// kind alone ([computer-players#travel-distance]).
+    ///
+    /// [computer-players#travel-distance]: ../../../../docs/spec/computer-players.toml
     pub fn travel(&self, from: usize) -> std::rc::Rc<Vec<f32>> {
         let mut cache = self.travel.borrow_mut();
-        let out = cache
-            .entry(from)
-            .or_insert_with(|| self.world.regions.travel(from).into());
+        let out = cache.entry(from).or_insert_with(|| {
+            let regions = &self.world.regions;
+            let open = |r| regions.kind(r) == regions.kind(from);
+            regions.travel_through(from, open).into()
+        });
         out.clone()
     }
 

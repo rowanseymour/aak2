@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use tgdata::sai::{
-    ActorPriority, Ego, Filter, GoalPriority, Profile, RecruitRequest, TechPriority,
+    ActorPreference, ActorPriority, Ego, Filter, GoalPriority, Profile, RecruitRequest,
+    TechPriority,
 };
 use tgdata::{Id, Statistic};
 use tgmap::{Region, Regions};
@@ -2274,10 +2275,12 @@ fn an_attack_flare_on_a_target_draws_its_air_attack() {
             })
             .collect()
     };
-    assert_eq!(struck(&w), [Some(Piece::Building(2))]);
-    let on = crate::FlareAim::Thing(Piece::Building(3));
-    w.apply(1, flare("team_attack", None, on)).unwrap();
-    assert_eq!(struck(&w), [Some(Piece::Building(3))]);
+    for b in [2, 3] {
+        let mut w = w.clone();
+        let on = crate::FlareAim::Thing(Piece::Building(b));
+        w.apply(1, flare("team_attack", None, on)).unwrap();
+        assert_eq!(struck(&w), [Some(Piece::Building(b))]);
+    }
 }
 
 #[test]
@@ -3207,8 +3210,9 @@ fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
             key,
             priority: 100.0,
             cost: 0.0,
-            work: super::planner::Work::Construct {
+            work: super::planner::Work::Sent {
                 organization: 0,
+                region: 0,
                 order: None,
                 bonus,
             },
@@ -3228,6 +3232,93 @@ fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
     assert_eq!(worth(3.0, true, 2000.0, &[]), 0.0);
 }
 
+// computer-players#goal-weighing
+#[test]
+fn a_construct_or_unpack_goal_is_worth_less_the_further_it_is_and_by_its_preferences() {
+    let w = builder();
+    let speed = w.unhurried_speed(0);
+    let far = w.regions.travel(0)[1];
+    assert_eq!(w.regions.at(w.centre(0)), Some(0));
+    let worth = |key: Key, region: usize, multiplier: f32| {
+        let mut ego = mood();
+        // As far as the other half takes half the time it allows.
+        ego.goal_engine.travel_time.max_travel_time = 2.0 * far / speed;
+        ego.goal_engine.travel_time.travel_time_exponent = 2.0;
+        ego.goal_engine.goal_priority.push(GoalPriority {
+            goal_ids: Some(Id::from(key.kind())),
+            actor_preference: vec![ActorPreference {
+                actor_ids: Some(w.organizations[0].template.clone()),
+                value: 10.0,
+                multiplier,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let goal = super::planner::Goal {
+            key,
+            priority: 100.0,
+            cost: 0.0,
+            work: super::planner::Work::Sent {
+                organization: 0,
+                region,
+                order: None,
+                bonus: 90.0,
+            },
+        };
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        let set = [Member::Organization(0)];
+        super::choosing::worth_with(&planner(vec![ego]), &picture, vec![goal], 0, &set)
+    };
+    for key in [Key::Construct(0), Key::Unpack(0)] {
+        assert_eq!(worth(key.clone(), 0, 1.0), 200.0);
+        assert_eq!(worth(key.clone(), 0, 2.0), 400.0);
+        let away = worth(key, 1, 2.0);
+        assert!((away - 400.0 * 0.36).abs() < 0.01, "{away}");
+    }
+}
+
+// computer-players#travel-distance
+#[test]
+fn travel_to_a_goal_keeps_to_ground_of_the_kind_its_unit_is_on() {
+    let mut w = shores();
+    let mut company = testing::raised_company(&mut w, 1);
+    company.place([12.0, 40.0], [0.0, 1.0]);
+    let r = w.add_organization(&company);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let distance = |to, held| super::liking::distance_to(&picture, r, to, held);
+    assert_eq!(
+        [0, 1].map(|to| distance(to, false)),
+        [Some(0.0), Some(20.0)]
+    );
+    // Neither into the water nor over it to the islet.
+    assert_eq!([2, 3].map(|to| distance(to, false)), [None, None]);
+    // Already on a goal there, it's as far as the shore nearest the islet,
+    // and no way at all from the water.
+    assert_eq!([2, 3].map(|to| distance(to, true)), [Some(0.0), Some(20.0)]);
+}
+
+// computer-players#attach-goal
+#[test]
+fn an_attach_goal_leaves_its_company_on_the_goal_it_serves() {
+    let mut w = testing::division();
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    let mut p = planner(vec![mood()]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let mut goals = super::economy::goals(&mut p, &picture);
+    goals.retain(|g| matches!(g.key, Key::Attach(1)));
+    assert_eq!(goals.len(), 1);
+    goals.push(fight(0, false, 1.0, &w));
+    let chosen = super::choosing::choose(&p, &picture, goals);
+    let attach = Command::Attach { organization: 1 };
+    assert!(chosen.orders.contains(&attach), "{:?}", chosen.orders);
+    let serving = chosen.serving.get(&Member::Organization(1));
+    assert_eq!(serving, Some(&Key::Defend(0)));
+}
+
 /// The construct goal `p` makes of `w`: its priority, order and bonus.
 fn construct_goal(p: &mut Planner, w: &World) -> (f32, Option<Command>, f32) {
     let mut memory = Vec::new();
@@ -3235,9 +3326,7 @@ fn construct_goal(p: &mut Planner, w: &World) -> (f32, Option<Command>, f32) {
     let goals = super::economy::goals(p, &picture);
     (goals.into_iter())
         .find_map(|g| match g.work {
-            super::planner::Work::Construct { order, bonus, .. } => {
-                Some((g.priority, order, bonus))
-            }
+            super::planner::Work::Sent { order, bonus, .. } => Some((g.priority, order, bonus)),
             _ => None,
         })
         .expect("a construct goal")

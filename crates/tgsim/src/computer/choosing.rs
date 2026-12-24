@@ -118,8 +118,11 @@ struct Facts {
 #[derive(Clone, Copy, Default)]
 struct Fit {
     serves: bool,
-    /// Seconds it takes to get there.
-    seconds: f32,
+    /// Seconds it takes to get there, unless it can't move or the goal has
+    /// no place ([computer-players#goal-places]).
+    ///
+    /// [computer-players#goal-places]: ../../../../docs/spec/computer-players.toml
+    seconds: Option<f32>,
     /// What the goal's preferences make of it.
     preference: liking::Preference,
     /// Its combat value, for a goal whose worth grows with it.
@@ -205,10 +208,11 @@ impl<'a> Board<'a> {
     fn serves(&self, g: usize, r: Member) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
-            Work::Unit { organization, .. }
-            | Work::Construct { organization, .. }
-            | Work::Replace { organization, .. } => Member::Organization(*organization) == r,
+            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
+                Member::Organization(*organization) == r
+            }
             Work::Force { .. }
+            | Work::Sent { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
             | Work::Bombard { .. }
@@ -232,7 +236,7 @@ impl<'a> Board<'a> {
         (set.iter())
             .map(|&r| {
                 let fit = self.fit(g, r);
-                let travel = liking::travel_factor(ego, fit.seconds);
+                let travel = liking::travel_factor(ego, fit.seconds.unwrap_or(0.0));
                 let p = fit.preference;
                 let multiplier = p.multiplier * liking::goal_multiplier(weights, p.once);
                 (base(&fit) + p.value) * multiplier * travel
@@ -252,17 +256,21 @@ impl<'a> Board<'a> {
                     false => 0.0,
                 }
             }
-            Work::Construct {
-                organization,
-                bonus,
-                ..
-            } => {
-                if !set.contains(&Member::Organization(*organization)) {
-                    return 0.0;
-                }
-                // Its builder counts again once the goal holds it.
-                let most = ego.goal_engine.construction.construct_max_multiplier;
-                goal.priority * builder_factor(most, self.members[g].len() + 1) + bonus
+            // [computer-players#construct-in-progress] adds the bonus before
+            // preferences and travel.
+            //
+            // [computer-players#construct-in-progress]: ../../../../docs/spec/computer-players.toml
+            Work::Sent { bonus, .. } => {
+                let factor = match goal.key {
+                    // Its builder counts again once the goal holds it.
+                    Key::Construct(_) => {
+                        let most = ego.goal_engine.construction.construct_max_multiplier;
+                        let held = self.holder.values().filter(|&&h| h == g).count();
+                        builder_factor(most, held + 1)
+                    }
+                    _ => 1.0,
+                };
+                self.best_single(g, set, |_| goal.priority * factor + bonus)
             }
             // Its one bombarder's worth grows with its strength.
             Work::Bombard { .. } => {
@@ -302,7 +310,8 @@ impl<'a> Board<'a> {
                     true => self.congruency(set, *to),
                     false => 1.0,
                 };
-                let (mut on, mut value, mut multiplier, mut seconds) = (0.0, 0.0, 1.0, 0.0);
+                let (mut on, mut value, mut multiplier) = (0.0, 0.0, 1.0);
+                let (mut seconds, mut movers) = (0.0, 0);
                 let mut once = 0;
                 for &r in set {
                     let fit = self.fit(g, r);
@@ -310,11 +319,12 @@ impl<'a> Board<'a> {
                     value += fit.preference.value;
                     multiplier *= fit.preference.multiplier;
                     once |= fit.preference.once;
-                    seconds += fit.seconds;
+                    seconds += fit.seconds.unwrap_or(0.0);
+                    movers += fit.seconds.is_some() as usize;
                 }
                 multiplier *=
                     liking::goal_multiplier(ego.goal_engine.weights(goal.key.kind()), once);
-                let travel = liking::travel_factor(ego, seconds / set.len() as f32);
+                let travel = liking::travel_factor(ego, seconds / movers.max(1) as f32);
                 let linked = self.linked_strength(g, set);
                 let curve = strength.factor(on + linked);
                 (goal.priority * curve * congruency + bonus + value) * multiplier * travel
@@ -440,7 +450,7 @@ impl<'a> Board<'a> {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => false,
             Work::Unit { .. }
-            | Work::Construct { .. }
+            | Work::Sent { .. }
             | Work::Replace { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
@@ -498,15 +508,13 @@ impl<'a> Board<'a> {
     /// ranked below it from the lowest up, then those of goals ranked above
     /// it from the nearest up while it gains more than they lose.
     fn fill(&mut self, g: usize) {
-        if let Work::Unit { organization, .. } | Work::Construct { organization, .. } =
-            self.goals[g].work
-        {
+        if let Work::Unit { organization, .. } = self.goals[g].work {
             // It takes its one unit from wherever it is, when it's worth
             // more here than there.
             let r = Member::Organization(organization);
             let take = match self.holder.get(&r) {
                 None => true,
-                Some(&h) => h != g && self.worth(g, &[r]) > self.loss(h, r),
+                Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
             };
             if take {
                 self.take(g, r);
@@ -660,7 +668,7 @@ impl<'a> Board<'a> {
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
             // Sent apart, once what's left for it is known.
             Work::Gift { .. } => {}
-            Work::Unit { order, .. } | Work::Construct { order, .. } => {
+            Work::Unit { order, .. } | Work::Sent { order, .. } => {
                 given.extend(order.iter().cloned());
             }
             Work::Replace {
@@ -869,7 +877,7 @@ pub(super) fn unit_orders(
             organization: o,
             order,
         }
-        | Work::Construct {
+        | Work::Sent {
             organization: o,
             order,
             ..
@@ -956,11 +964,12 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
     let Member::Organization(r) = m else {
         return Fit::default();
     };
-    let seconds = liking::travel_time(picture, r, region);
+    let held = planner.served(m) == Some(&goal.key);
+    let distance = liking::distance_to(picture, r, region, held);
     let preference = liking::preference(planner.ego(), picture.world, goal.key.kind(), r);
     Fit {
-        serves: picture.fights(r) && seconds.is_finite(),
-        seconds,
+        serves: picture.fights(r) && distance.is_some(),
+        seconds: distance.and_then(|d| liking::travel_time(picture.world, r, d)),
         preference,
         combat: 0.0,
         explorer: 0.0,
@@ -999,7 +1008,7 @@ fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, by_air: bool, 
     let kind = fighting::explore_settings(planner.ego(), by_air);
     Fit {
         serves,
-        seconds: 0.0,
+        seconds: None,
         preference,
         combat: 0.0,
         explorer: explorer_worth(kind, goal.priority, kept, scout),
@@ -1026,13 +1035,14 @@ fn explorer_worth(kind: &tgdata::sai::Explore, priority: f32, kept: bool, scout:
         + if kind.subtract_cv { -cv } else { cv }
 }
 
-/// How unit `m` fits air attack `goal` on what's at `at`: a plane its
-/// attack group flies, by how long its kind takes to get there from its
-/// base. A plane that's out stays with the goal it's on
+/// How unit `m` fits air attack `goal`: a plane its attack group flies,
+/// however far it has to go ([computer-players#air-attack-worth]). A plane
+/// that's out stays with the goal it's on
 /// ([computer-players#airfield-attack-group]).
 ///
+/// [computer-players#air-attack-worth]: ../../../../docs/spec/computer-players.toml
 /// [computer-players#airfield-attack-group]: ../../../../docs/spec/computer-players.toml
-fn air_fit(planner: &Planner, picture: &Picture, goal: &Goal, at: [f32; 2], m: Member) -> Fit {
+fn air_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit {
     let Member::Plane { base, berth } = m else {
         return Fit::default();
     };
@@ -1041,10 +1051,9 @@ fn air_fit(planner: &Planner, picture: &Picture, goal: &Goal, at: [f32; 2], m: M
         return Fit::default();
     }
     let kept = planner.served(m) == Some(&goal.key);
-    let speed = air::kind_speed(world, base, berth);
     Fit {
         serves: kept || !air::plane_out(world, base, berth),
-        seconds: crate::distance(air::base_at(world, base), at) / speed.max(f32::MIN_POSITIVE),
+        seconds: None,
         preference: liking::Preference::default(),
         combat: 0.0,
         explorer: 0.0,
@@ -1138,8 +1147,8 @@ fn goal_fits(
             Work::Explore { by_air, .. } => (all.iter())
                 .map(|&m| explore_fit(planner, picture, goal, *by_air, m))
                 .collect(),
-            Work::AirAttack { at, .. } => (all.iter())
-                .map(|&m| air_fit(planner, picture, goal, *at, m))
+            Work::AirAttack { .. } => (all.iter())
+                .map(|&m| air_fit(planner, picture, goal, m))
                 .collect(),
             Work::Bombard { target, at, seen } => (all.iter())
                 .map(|&m| bombard_fit(planner, picture, goal, (*target, *at, *seen), reaches, m))
@@ -1147,9 +1156,42 @@ fn goal_fits(
             Work::Repair { piece, at } => (all.iter())
                 .map(|&m| repair_fit(planner, picture, goal, *piece, *at, m))
                 .collect(),
+            Work::Sent {
+                organization,
+                region,
+                ..
+            } => (all.iter())
+                .map(|&m| sent_fit(planner, picture, goal, (*organization, *region), m))
+                .collect(),
             _ => Vec::new(),
         })
         .collect()
+}
+
+/// How unit `m` fits `goal`, which sends the organization at `sent` to
+/// `region` and takes no other: by how long it takes to get there.
+fn sent_fit(
+    planner: &Planner,
+    picture: &Picture,
+    goal: &Goal,
+    (sent, region): (usize, usize),
+    m: Member,
+) -> Fit {
+    if m != Member::Organization(sent) {
+        return Fit::default();
+    }
+    let world = picture.world;
+    let held = planner.served(m) == Some(&goal.key);
+    let Some(distance) = liking::distance_to(picture, sent, region, held) else {
+        return Fit::default();
+    };
+    Fit {
+        serves: true,
+        seconds: liking::travel_time(world, sent, distance),
+        preference: liking::preference(planner.ego(), world, goal.key.kind(), sent),
+        combat: 0.0,
+        explorer: 0.0,
+    }
 }
 
 /// How unit `m` fits repair `goal` on `piece`, at `at`: a builder that can
@@ -1170,10 +1212,18 @@ fn repair_fit(
     if o.unpacks.is_some() || world.mend_target(r, piece).is_none() {
         return Fit::default();
     }
+    let held = planner.served(m) == Some(&goal.key);
+    let distance = match picture.region(at) {
+        Some(region) => liking::distance_to(picture, r, region, held),
+        None => Some(0.0),
+    };
+    let Some(distance) = distance else {
+        return Fit::default();
+    };
     let preference = liking::preference(planner.ego(), world, goal.key.kind(), r);
     Fit {
         serves: true,
-        seconds: crate::distance(world.centre(r), at) / o.speed.max(0.1),
+        seconds: liking::travel_time(world, r, distance),
         preference,
         combat: 0.0,
         explorer: 0.0,
@@ -1255,14 +1305,9 @@ fn bombard_fit(
             if !serves {
                 return Fit::default();
             }
-            let speed = world.organizations[r].speed;
-            let seconds = match speed > 0.0 {
-                true => crate::distance(world.centre(r), at) / speed,
-                false => 0.0,
-            };
             Fit {
                 serves,
-                seconds,
+                seconds: None,
                 preference: liking::preference(planner.ego(), world, kind, r),
                 combat: combat_value(world, Piece::Organization(r)),
                 explorer: 0.0,
@@ -1277,10 +1322,9 @@ fn bombard_fit(
             if !held && !crate::within(world.buildings[b].position, now, reach) {
                 return Fit::default();
             }
-            // It can't move, so travel takes nothing off.
             Fit {
                 serves: true,
-                seconds: 0.0,
+                seconds: None,
                 preference: liking::building_preference(planner.ego(), world, kind, b),
                 combat: combat_value(world, Piece::Building(b)),
                 explorer: 0.0,
