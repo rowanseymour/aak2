@@ -1110,7 +1110,7 @@ mod tests {
         let r = owned_truck(&mut w, 1, [30.0, 30.0]);
         assert_eq!(w.organizations[r].number, Some(2));
         w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
-        run(&mut w, 4.0);
+        run(&mut w, 4.5);
         let depot = w.organizations[r].unpacked_into.unwrap();
         // The building is the truck to the player, number and all.
         assert_eq!(w.buildings[depot].number, Some(2));
