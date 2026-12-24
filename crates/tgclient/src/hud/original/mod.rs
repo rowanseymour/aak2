@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, Viewport};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::image::CompressedImageFormatSupport;
@@ -266,6 +267,9 @@ pub fn spawn_overlay(mut commands: Commands) {
         // map's camera leaves as it is.
         Tonemapping::None,
         DebandDither::Disabled,
+        // The interface is drawn whatever its layers, while the map's things
+        // would all count as seen by it, and be animated wherever they are.
+        RenderLayers::none(),
         Overlay,
         DespawnOnExit(DRAWN),
     ));
@@ -1600,6 +1604,16 @@ mod tests {
 
     use super::*;
     use crate::clock::{PauseState, Pauses, disable_buttons};
+
+    #[test]
+    fn the_interfaces_camera_sees_nothing_of_the_map() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.run_system_once(spawn_overlay).expect("runs");
+        let mut overlays = world.query_filtered::<&RenderLayers, With<Overlay>>();
+        let layers = overlays.single(&world).expect("one with layers");
+        assert!(!layers.intersects(&RenderLayers::default()));
+    }
 
     #[test]
     fn leaving_takes_the_frame_down_but_keeps_the_log_and_the_whole_view() {
