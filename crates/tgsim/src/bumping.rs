@@ -12,7 +12,7 @@ use tgmap::pathing::{CELL_SIZE, tile_square};
 use tgmap::{Domain, Obstacle, Pathing, Tile};
 
 use crate::geometry::{bounding_radius, distance, dot, normalised};
-use crate::{Target, Unit, World};
+use crate::{Target, Unit, World, displacement, heading};
 
 /// How much slower than a unit one going its way ahead of it can be and
 /// still only be waited for.
@@ -289,7 +289,7 @@ impl World {
         let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
             return true;
         };
-        let facing = normalised([to[0] - from[0], to[1] - from[1]]).unwrap_or(unit.facing);
+        let facing = heading(from, to).unwrap_or(unit.facing);
         let here = Obstacle::new(from, facing, shape);
         let units = |v: usize| (v != u).then(|| &self.units[v]);
         let apart = distance(from, to);
@@ -490,11 +490,8 @@ impl World {
         };
         let leader = &self.units[l];
         let to = match leader.course.path.last() {
-            Some(&next) => normalised([next[0] - leader.position[0], next[1] - leader.position[1]]),
-            None => normalised([
-                leader.position[0] - unit.position[0],
-                leader.position[1] - unit.position[1],
-            ]),
+            Some(&next) => heading(leader.position, next),
+            None => heading(unit.position, leader.position),
         };
         to.unwrap_or(unit.facing)
     }
@@ -621,7 +618,7 @@ fn sidesteps(
     soft: f32,
     step: f32,
 ) -> Vec<[f32; 2]> {
-    let off = [at[0] - obstacle.position[0], at[1] - obstacle.position[1]];
+    let off = displacement(obstacle.position, at);
     // Each a direction and how far it goes each way along it.
     let axes: Vec<([f32; 2], f32, f32)> = match obstacle.shape {
         Shape::Point | Shape::Circle { .. } => {
@@ -730,7 +727,7 @@ fn sidestep_points(
             if beyond[0] > 0.0 && beyond[1] > 0.0 {
                 let corner = [half[0].copysign(local[0]), half[1].copysign(local[1])];
                 let point = off(corner);
-                let to = [point[0] - at[0], point[1] - at[1]];
+                let to = displacement(at, point);
                 let taken = distance(at, point) >= step && dot(to, way) >= 0.0;
                 match taken && clear((at, point)) {
                     true => (point, placed(corner)),
@@ -754,7 +751,7 @@ fn sidestep_points(
             }
         }
         _ => {
-            let out = normalised([end[0] - obstacle.position[0], end[1] - obstacle.position[1]]);
+            let out = heading(obstacle.position, end);
             let point = out.map_or(end, |[ox, oy]| [end[0] + ox * soft, end[1] + oy * soft]);
             (point, obstacle.position)
         }
@@ -763,7 +760,7 @@ fn sidestep_points(
         return None;
     }
     let mut points = vec![point];
-    let to = normalised([point[0] - at[0], point[1] - at[1]]);
+    let to = heading(at, point);
     if to.is_none_or(|to| dot(to, way) < FRAC_1_SQRT_2) {
         // Square to the sidestep, on the side the unit was going, far
         // enough to come level with the obstacle's centre or corner.
@@ -772,7 +769,7 @@ fn sidestep_points(
             true => across,
             false => [-across[0], -across[1]],
         };
-        let level = dot([level_with[0] - point[0], level_with[1] - point[1]], across);
+        let level = dot(displacement(point, level_with), across);
         let past = crate::geometry::ahead(point, across, level.max(step));
         if !clear((point, past)) {
             return None;

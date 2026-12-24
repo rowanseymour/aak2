@@ -1342,11 +1342,7 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
     let mut out = Vec::new();
     match piece {
         Piece::Organization(r) => out.extend(world.organizations[r].engaged.iter().copied()),
-        Piece::Building(b) => out.extend(match world.buildings[b].target {
-            Some(crate::Target::Unit(u)) => Some(Piece::Organization(world.units[u].organization)),
-            Some(crate::Target::Building(t)) => Some(Piece::Building(t)),
-            None => None,
-        }),
+        Piece::Building(b) => out.extend(world.buildings[b].target.map(|t| world.piece(t))),
     }
     for (e, o) in world.organizations.iter().enumerate() {
         if o.engaged.contains(&piece) && counted(world, e) {
@@ -1354,13 +1350,7 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
         }
     }
     for (b, building) in world.buildings.iter().enumerate() {
-        let on = match building.target {
-            Some(crate::Target::Unit(u)) => {
-                piece == Piece::Organization(world.units[u].organization)
-            }
-            Some(crate::Target::Building(t)) => piece == Piece::Building(t),
-            None => false,
-        };
+        let on = building.target.is_some_and(|t| world.piece(t) == piece);
         if on && building.standing() {
             out.push(Piece::Building(b));
         }

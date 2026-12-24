@@ -98,9 +98,7 @@ impl World {
                 self.organizations[r].task.guard = None;
                 // On its way to the post or not, it rests where it is.
                 if self.organizations[r].engaged.is_empty() && self.underway(r) {
-                    let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
-                    self.drop_route(r);
-                    self.send_now(r, here, facing);
+                    self.stand_here(r);
                 }
                 continue;
             }
@@ -185,9 +183,7 @@ impl World {
         }
         guard.step = Step::Held;
         if self.underway(r) {
-            let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
-            self.drop_route(r);
-            self.send_now(r, here, facing);
+            self.stand_here(r);
         }
     }
 
@@ -272,10 +268,7 @@ impl World {
         engaging: &[(usize, Piece)],
     ) -> Option<Piece> {
         let of = guard.of?;
-        let fair = |e: Piece| match e {
-            Piece::Organization(o) => !self.destroyed(o),
-            Piece::Building(b) => self.buildings[b].standing(),
-        };
+        let fair = |e: Piece| self.piece_stands(e);
         let base = self.defending_base(of);
         let mut found: Vec<Piece> = match base {
             Some(base) => self.airbase(base).intruders.clone(),

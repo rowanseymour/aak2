@@ -148,12 +148,16 @@ impl World {
         on: &[Thing],
     ) -> Vec<&'a EconomyEffect> {
         let table = &self.rules.economy_effects;
-        let kind = |t: &Id| self.rules.kinds.get(t);
-        let own = (kind(template).into_iter().flat_map(|k| &k.properties))
-            .filter(|p| self.keeps_own(on, p));
+        let own = (self
+            .rules
+            .kinds
+            .get(template)
+            .into_iter()
+            .flat_map(|k| &k.properties))
+        .filter(|p| self.keeps_own(on, p));
         let has = |p: &Id| {
             (std::iter::once(template).chain(with.iter().copied()))
-                .any(|t| kind(t).is_some_and(|k| k.properties.contains(p)))
+                .any(|t| self.lists_property(t, p))
         };
         let technologies = (self.technologies_of(owner))
             .filter(|t| table.get(*t).is_some_and(|e| e.requires.iter().all(has)))
@@ -367,33 +371,49 @@ impl World {
 
     /// Every side's ledger, by player id.
     pub fn ledgers(&self) -> BTreeMap<u32, Ledger> {
+        self.ledgers_of(|_| true)
+    }
+
+    /// The ledgers of the sides `of` picks, by player id.
+    fn ledgers_of(&self, of: impl Fn(u32) -> bool) -> BTreeMap<u32, Ledger> {
         let mut out: BTreeMap<u32, Ledger> = BTreeMap::new();
-        for r in 0..self.organizations.len() {
-            *out.entry(self.organizations[r].owner).or_default() += self.organization_ledger(r);
+        for (r, o) in self.organizations.iter().enumerate() {
+            if of(o.owner) {
+                *out.entry(o.owner).or_default() += self.organization_ledger(r);
+            }
         }
-        for b in 0..self.buildings.len() {
-            let side = out.entry(self.buildings[b].owner).or_default();
-            *side += self.building_ledger(b);
-            *side += self.reserved_ledger(b);
+        for (b, building) in self.buildings.iter().enumerate() {
+            if of(building.owner) {
+                let side = out.entry(building.owner).or_default();
+                *side += self.building_ledger(b);
+                *side += self.reserved_ledger(b);
+            }
         }
-        for (owner, template) in &self.holdings {
+        for (owner, template) in self.holdings.iter().filter(|(o, _)| of(*o)) {
             *out.entry(*owner).or_default() += self.holding_ledger(*owner, template);
         }
-        for d in 0..self.deliveries.len() {
-            *out.entry(self.deliveries[d].owner).or_default() += self.delivery_ledger(d);
+        for (d, delivery) in self.deliveries.iter().enumerate() {
+            if of(delivery.owner) {
+                *out.entry(delivery.owner).or_default() += self.delivery_ledger(d);
+            }
         }
-        for b in 0..self.boats.len() {
-            *out.entry(self.boats[b].owner).or_default() += self.boat_ledger(b);
+        for (b, boat) in self.boats.iter().enumerate() {
+            if of(boat.owner) {
+                *out.entry(boat.owner).or_default() += self.boat_ledger(b);
+            }
         }
-        for y in 0..self.yards.len() {
-            let owner = self.organizations[self.units[self.yards[y].unit].organization].owner;
-            *out.entry(owner).or_default() += self.yard_ledger(y);
+        for (y, yard) in self.yards.iter().enumerate() {
+            let owner = self.owner(Target::Unit(yard.unit));
+            if of(owner) {
+                *out.entry(owner).or_default() += self.yard_ledger(y);
+            }
         }
         out
     }
 
     pub fn ledger(&self, player: u32) -> Ledger {
-        self.ledgers().remove(&player).unwrap_or_default()
+        let mut own = self.ledgers_of(|o| o == player);
+        own.remove(&player).unwrap_or_default()
     }
 
     pub fn balance(&self, player: u32) -> Balance {
@@ -490,22 +510,10 @@ impl World {
         listed * multiplier * share
     }
 
-    /// What the building at `recruiter` charges for what it recruits is
-    /// multiplied by: 1 and what its properties add.
-    pub fn recruit_multiplier(&self, recruiter: usize) -> f32 {
-        self.multiplier_at(Target::Building(recruiter))
-    }
-
-    /// As [`World::recruit_multiplier`], for a recruiter that's a building
-    /// or a unit.
+    /// What the building or unit `recruiter` charges for what it recruits
+    /// is multiplied by: 1 and what its properties add.
     pub fn multiplier_at(&self, recruiter: Target) -> f32 {
-        let (owner, template) = match recruiter {
-            Target::Building(b) => (self.buildings[b].owner, &self.buildings[b].template),
-            Target::Unit(u) => {
-                let unit = &self.units[u];
-                (self.organizations[unit.organization].owner, &unit.template)
-            }
-        };
+        let (owner, template) = (self.owner(recruiter), self.template_of(recruiter.into()));
         let held = self.timed_on(recruiter);
         let on = [Thing::from(recruiter)];
         let effects = self.economy_effects(owner, template, &[], held, &on);

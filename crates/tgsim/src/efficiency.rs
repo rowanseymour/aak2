@@ -44,9 +44,7 @@ impl World {
         match organization.broken() || self.formationless(r) {
             true => self.rules.broken_effects.get(&organization.template),
             false => {
-                let formation = organization
-                    .formations
-                    .get(organization.current_formation())?;
+                let formation = organization.formation_now()?;
                 let id = Id::from(formation.id.as_str());
                 self.rules.formation_effects.get(&id)
             }
@@ -63,8 +61,7 @@ impl World {
         }
         let types = match organization.broken() || self.formationless(r) {
             true => self.rules.broken_types.get(&organization.template),
-            false => (organization.formations)
-                .get(organization.current_formation())
+            false => (organization.formation_now())
                 .and_then(|f| self.rules.formation_types.get(&Id::from(f.id.as_str()))),
         };
         types.map_or(&[], Vec::as_slice)

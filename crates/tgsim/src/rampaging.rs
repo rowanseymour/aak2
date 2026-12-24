@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 
 use tgdata::Rampage;
 
-use crate::geometry::{at_angle, distance, dot};
-use crate::{Order, Piece, World};
+use crate::geometry::{at_angle, distance};
+use crate::{Order, Piece, World, displacement, turn_between};
 
 /// Seconds between a resting rampager's looks.
 const LOOK: f32 = 2.0;
@@ -210,9 +210,7 @@ impl World {
         };
         let [from, to] = rampage.direction.map(f32::to_radians);
         let preferred = turned(o.facing, (from + to) / 2.0);
-        let way = [point[0] - o.position[0], point[1] - o.position[1]];
-        let cross = preferred[0] * way[1] - preferred[1] * way[0];
-        let angle = libm::atan2f(cross, dot(preferred, way));
+        let angle = turn_between(preferred, displacement(o.position, point));
         let outside = match () {
             _ if angle < from => from - angle,
             _ => angle - to,

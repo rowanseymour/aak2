@@ -4,8 +4,6 @@
 //! that stray from their regiments:
 //! [movement](../../../docs/spec/movement.toml#with-regiment).
 
-use tgmap::Zone;
-
 use crate::delivery::spot;
 use crate::summons::rings_round;
 use crate::{ARRIVAL_REACH, Bombardment, Order, Target, World, bounding_radius, within};
@@ -83,7 +81,8 @@ impl World {
             None => unit.halt(),
         }
         // A move is a new order, ending any other it had of its own.
-        (unit.errand, unit.closing, unit.target, unit.shelling) = (None, None, None, None);
+        unit.errand = None;
+        unit.drop_work();
         let pace = match pace > 0.0 && pace < 1.0 {
             true => pace,
             false => 1.0,
@@ -120,7 +119,7 @@ impl World {
                 continue;
             }
             let r = self.units[u].organization;
-            let zone = self.regiment_zone(r);
+            let zone = self.control_zone(r);
             let unit = &self.units[u];
             let with = zone.holds(unit.position);
             let Some(goal) = unit.course.goal else {
@@ -198,7 +197,7 @@ impl World {
         let reach = self.organizations[r].control(&self.rules.guard_rules);
         let rings = jump_rings(reach, unit.shape.map_or(0.0, bounding_radius));
         let (facing, shape, domain) = (unit.facing, unit.shape, unit.domain);
-        let (zone, blocking) = (self.regiment_zone(r), self.blocking());
+        let (zone, blocking) = (self.control_zone(r), self.blocking());
         let spots = rings_round(place, facing, reach / rings as f32, rings);
         let free = std::iter::once(place).chain(spots).find(|&p| {
             let there = spot(p, facing, shape);
@@ -225,9 +224,7 @@ impl World {
         self.organizations[r].control(&self.rules.guard_rules) > 0.0
             && unit.alive()
             && !unit.in_air()
-            && unit.descent.is_none()
             && unit.speed_max > 0.0
-            && !unit.awaited
             && unit.walked_out_of.is_none()
             && !self.lone(r)
             && self.pacer_unit(r) != Some(u)
@@ -256,19 +253,11 @@ impl World {
             || self.pacer_unit(r).is_some_and(|l| self.units[l].moving())
     }
 
-    /// The control zone of the organization at `r`, round its own
-    /// position.
-    pub(crate) fn regiment_zone(&self, r: usize) -> Zone {
-        let organization = &self.organizations[r];
-        let reach = organization.control(&self.rules.guard_rules);
-        self.pathing.zone(organization.banner.at, reach)
-    }
-
     /// Whether the unit at `u` is with its regiment: its leader, or inside
     /// its control zone.
     pub(crate) fn with_regiment(&self, u: usize) -> bool {
         let r = self.units[u].organization;
-        self.pacer_unit(r) == Some(u) || self.regiment_zone(r).holds(self.units[u].position)
+        self.pacer_unit(r) == Some(u) || self.control_zone(r).holds(self.units[u].position)
     }
 
     /// Sends the unit at `u`, a regiment's member, after `t` on its own,
@@ -300,7 +289,7 @@ impl World {
         }
         let unit = &mut self.units[u];
         (unit.astray, unit.errand) = (None, Some(Errand::Fight));
-        (unit.target, unit.closing, unit.shelling) = (None, None, None);
+        unit.drop_work();
         unit.with = None;
         self.send_to_place(u);
         true
@@ -333,9 +322,9 @@ impl World {
     /// nothing on the way, until it's with it again.
     pub(crate) fn go_back(&mut self, u: usize) {
         let unit = &mut self.units[u];
-        unit.astray = None;
-        (unit.errand, unit.closing, unit.shelling) = (Some(Errand::Rejoin), None, None);
-        (unit.target, unit.handed) = (None, None);
+        (unit.astray, unit.errand) = (None, Some(Errand::Rejoin));
+        unit.drop_work();
+        unit.handed = None;
         // Back with a moving regiment, it's handed a copy of its route.
         unit.with = Some(false);
         unit.halt();
@@ -392,7 +381,7 @@ impl World {
         for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
             if unit.errand.take().is_some() {
-                (unit.closing, unit.shelling, unit.target) = (None, None, None);
+                unit.drop_work();
             }
         }
     }
@@ -624,7 +613,7 @@ mod tests {
         run(&mut w, 11.0 + 2.0 * crate::TICK);
         let at = w.units[1].position;
         assert_ne!(at, [11.0, 10.0]);
-        assert!(w.regiment_zone(0).holds(at), "{at:?}");
+        assert!(w.control_zone(0).holds(at), "{at:?}");
         assert!(distance(at, [11.0, 10.0]) <= 4.0, "{at:?}");
     }
 

@@ -64,29 +64,6 @@ impl World {
             || (is(UNDER_SIEGE) && unit.besieged.is_some())
     }
 
-    /// Where `s`'s last shot was aimed as it went off, whatever its orders
-    /// since: at the thing, or the spot.
-    pub fn shots_at(&self, s: Target) -> Option<[f32; 2]> {
-        let shot_at = match s {
-            Target::Unit(u) => self.units[u].shot_at,
-            Target::Building(b) => self.buildings[b].shot_at,
-        };
-        Some(self.spot_shot_at(shot_at?))
-    }
-
-    /// As [`shots_at`](Self::shots_at), for the last shot of the unit at
-    /// `u`'s defender weapons.
-    pub fn defender_shots_at(&self, u: usize) -> Option<[f32; 2]> {
-        Some(self.spot_shot_at(self.units[u].defender.as_ref()?.shot_at?))
-    }
-
-    fn spot_shot_at(&self, shot_at: crate::ShotAt) -> [f32; 2] {
-        match shot_at {
-            crate::ShotAt::Thing(t) => self.position(t),
-            crate::ShotAt::Ground(at) => at,
-        }
-    }
-
     /// What the unit at `u` is doing on its own account, as the data's
     /// actor state id for it: going back to its regiment; its part in what
     /// its organization bombards, unpacks, repairs or raises, which reads

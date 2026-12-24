@@ -63,9 +63,8 @@ impl World {
     /// for a time.
     pub(crate) fn building_holds(&self, b: usize, p: &Id) -> bool {
         let building = &self.buildings[b];
-        let kind = self.rules.kinds.get(&building.template);
         let on = self.weighed(crate::Target::Building(b));
-        (kind.is_some_and(|k| k.properties.contains(p)) && self.keeps_own(&on, p))
+        (self.lists_property(&building.template, p) && self.keeps_own(&on, p))
             || (self.holds(building.owner, p) && self.keeps_side_copy(building.owner, &on, p))
             || (self.stood_as(b)).is_some_and(|r| self.handed_down(r).any(|h| &h.property == p))
             || building.properties.iter().any(|h| &h.property == p)
@@ -79,9 +78,8 @@ impl World {
         let unit = &self.units[u];
         let r = unit.organization;
         let organization = &self.organizations[r];
-        let kind = self.rules.kinds.get(&unit.template);
         let on = self.weighed(crate::Target::Unit(u));
-        (kind.is_some_and(|k| k.properties.contains(p)) && self.keeps_own(&on, p))
+        (self.lists_property(&unit.template, p) && self.keeps_own(&on, p))
             || (self.holds(organization.owner, p)
                 && self.keeps_side_copy(organization.owner, &on, p))
             || self.level_property(r) == Some(p)
@@ -517,21 +515,8 @@ impl World {
             .filter(|_| !unit.afresh);
         if let Some((t, pick)) = keeps {
             let by = self.struck_by(u);
-            let off = |a: Target| distance(unit.position, self.position(a));
-            let met = unit.met.filter(|&a| off(a) < off(t));
-            let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
-            let mut best = (t, pick);
-            for a in [by, met].into_iter().flatten() {
-                if a == t || !near(a) || !reachable(a) {
-                    continue;
-                }
-                if let Some(p) = self.choose(u, &ranges, a, rng)
-                    && worth((a, p)) > worth(best)
-                {
-                    best = (a, p);
-                }
-            }
-            return Some(best);
+            let fits = |a: Target| near(a) && reachable(a);
+            return Some(self.drawn_off(u, &ranges, (t, pick), by, fits, rng));
         }
         let from = unit.position;
         let listed =
@@ -600,10 +585,9 @@ impl World {
         let Some(fighting) = fighting else {
             return (unit.speed_max > 0.0).then(|| pick(by?)).flatten();
         };
-        let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
         let drawn = (by.filter(|&a| a != fighting.0 && self.within_operational(r, a)))
             .and_then(&mut pick)
-            .filter(|&a| worth(a) > worth(fighting));
+            .filter(|&a| self.merit(u, a) > self.merit(u, fighting));
         Some(drawn.unwrap_or(fighting))
     }
 
@@ -675,22 +659,43 @@ impl World {
         let r = unit.organization;
         let ranges = self.ranges(u);
         let pick = self.choose(u, &ranges, t, rng)?;
-        let off = |a: Target| distance(unit.position, self.position(a));
         let by = (self.struck_by(u)).filter(|&a| self.within_operational(r, a));
-        let met = unit.met.filter(|&a| off(a) < off(t));
-        let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
-        let mut best = (t, pick);
+        let fits = |a: Target| self.hostile(r, self.piece(a));
+        Some(self.drawn_off(u, &ranges, (t, pick), by, fits, rng))
+    }
+
+    /// How a target the unit at `u` could take on compares with others.
+    fn merit(&self, u: usize, (t, pick): (Target, Pick)) -> (Rating, f32) {
+        (pick.rating, pick.score + self.attacker_bonus(u, t))
+    }
+
+    /// What the unit at `u`, on `kept`, takes on: that, unless what struck
+    /// it, `by`, or what it's run into nearer than that rates better, of
+    /// those that `fits`.
+    fn drawn_off(
+        &self,
+        u: usize,
+        ranges: &[f32],
+        kept: (Target, Pick),
+        by: Option<Target>,
+        fits: impl Fn(Target) -> bool,
+        rng: &mut u32,
+    ) -> (Target, Pick) {
+        let unit = &self.units[u];
+        let off = |a: Target| distance(unit.position, self.position(a));
+        let met = unit.met.filter(|&a| off(a) < off(kept.0));
+        let mut best = kept;
         for a in [by, met].into_iter().flatten() {
-            if a == t || !self.hostile(r, self.piece(a)) {
+            if a == kept.0 || !fits(a) {
                 continue;
             }
-            if let Some(p) = self.choose(u, &ranges, a, rng)
-                && worth((a, p)) > worth(best)
+            if let Some(p) = self.choose(u, ranges, a, rng)
+                && self.merit(u, (a, p)) > self.merit(u, best)
             {
                 best = (a, p);
             }
         }
-        Some(best)
+        best
     }
 }
 

@@ -149,6 +149,12 @@ fn order_piece(command: &Command) -> Option<Piece> {
     }
 }
 
+/// The middle of `points`, the map's corner for none.
+fn mean(points: impl ExactSizeIterator<Item = [f32; 2]>) -> [f32; 2] {
+    let n = points.len().max(1) as f32;
+    points.fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n])
+}
+
 impl World {
     /// Gives `orders` to the regiments they're to as one group: a fresh
     /// group of the two or more of the player's they're to, whether or not
@@ -344,8 +350,7 @@ impl World {
             return Vec::new();
         };
         let points: Vec<[f32; 2]> = orders.iter().filter_map(order_to).collect();
-        let n = points.len().max(1) as f32;
-        let middle = (points.iter()).fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n]);
+        let middle = mean(points.iter().copied());
         let order = match points.is_empty() {
             true => first.clone(),
             false => aimed(first, middle).unwrap_or_else(|| first.clone()),
@@ -691,7 +696,7 @@ impl World {
     fn shared_formation(&self, organizations: &[usize]) -> Option<&String> {
         let formation = |r: usize| {
             let o = &self.organizations[r];
-            (!o.broken()).then(|| o.formations.get(o.current_formation()).map(|f| &f.id))?
+            (!o.broken()).then(|| o.formation_now().map(|f| &f.id))?
         };
         let first = organizations.first().and_then(|&r| formation(r))?;
         (organizations.iter())
@@ -703,13 +708,7 @@ impl World {
     /// arrival by.
     fn heading_for(&self, player: u32, orders: &[Command]) -> Option<Piece> {
         orders.iter().find_map(|o| {
-            let piece = match *o {
-                Command::Bombard {
-                    target: Shelled::Thing(p),
-                    ..
-                } => p,
-                _ => order_piece(o)?,
-            };
+            let piece = order_piece(o)?;
             let owner = self.piece_owner(piece);
             (self.sides.relation(player, owner) == crate::Relation::Enemy).then_some(piece)
         })
@@ -781,9 +780,7 @@ impl World {
     }
 
     fn group_centre(&self, organizations: &[usize]) -> [f32; 2] {
-        let n = organizations.len().max(1) as f32;
-        (organizations.iter().map(|&r| self.centre(r)))
-            .fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n])
+        mean(organizations.iter().map(|&r| self.centre(r)))
     }
 
     /// Each tick, for each group: takes out what's doing something the
@@ -1003,8 +1000,7 @@ impl World {
                 None => standing(r),
             })
             .collect();
-        let n = places.len().max(1) as f32;
-        let [mx, my] = (places.iter()).fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n]);
+        let [mx, my] = mean(places.iter().copied());
         places.iter().map(|[x, y]| [x - mx, y - my]).collect()
     }
 

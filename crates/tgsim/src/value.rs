@@ -200,9 +200,8 @@ impl World {
     /// The organization at `r`'s full combat value: its present members'
     /// and, for each empty place, its template's.
     pub fn full_value(&self, r: usize) -> f32 {
-        let present = |u: usize| self.units[u].alive() && !self.units[u].awaited;
         (self.organizations[r].units.iter())
-            .map(|&u| match present(u) {
+            .map(|&u| match self.units[u].alive() {
                 true => self.unit_value(u),
                 false => self.template_value(&self.units[u].template),
             })

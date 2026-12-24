@@ -126,7 +126,7 @@ impl World {
                 let organization = &self.organizations[r];
                 if self.underway(r) {
                     self.go_back(u);
-                } else if let Some(p) = organization.units.iter().position(|&v| v == u) {
+                } else if let Some(p) = organization.slot_of(u) {
                     let (place, facing) = (organization.place_of(p), organization.facing);
                     self.take_place(u, place, facing, true);
                 }
@@ -169,10 +169,7 @@ impl World {
         let before = (unit.stepped_from)
             .filter(|_| driven)
             .map(|(position, facing)| Obstacle::new(position, facing, shape));
-        let buildings = (self.buildings.iter())
-            .filter(|b| !b.gone())
-            .filter_map(|b| b.obstacle.as_ref());
-        (buildings.chain(&self.scenery))
+        self.obstacles()
             .all(|o| !o.blocks(&there) || before.as_ref().is_some_and(|b| o.blocks(b)))
     }
 }

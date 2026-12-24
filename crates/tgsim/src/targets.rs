@@ -75,6 +75,15 @@ pub(crate) enum Thing {
     Prop(usize),
 }
 
+impl From<Piece> for Thing {
+    fn from(p: Piece) -> Thing {
+        match p {
+            Piece::Organization(r) => Thing::Organization(r),
+            Piece::Building(b) => Thing::Building(b),
+        }
+    }
+}
+
 impl From<Target> for Thing {
     fn from(t: Target) -> Thing {
         match t {
@@ -110,10 +119,8 @@ impl World {
         let t = t.into();
         let mut held = None;
         let mut holds = |name: &Id| {
-            self.is_type(user, t, name).unwrap_or_else(|| {
-                held.get_or_insert_with(|| self.held_types(t))
-                    .contains(name)
-            })
+            self.is_type(user, t, name)
+                .unwrap_or_else(|| (held.get_or_insert_with(|| self.held_types(t))).contains(&name))
         };
         let slots = &self.rules.type_slots;
         let mut has = |name: &Id| slots.alike(name).any(&mut holds);
@@ -131,7 +138,7 @@ impl World {
             (side, relation)
         };
         let regiment = |of: Thing| self.regiment_of(of);
-        let is = |n: &str| name.as_str().eq_ignore_ascii_case(n);
+        let is = |n: &str| *name == n;
         let relation = || standing().1;
         Some(match () {
             _ if is("own") => matches!(relation(), Some(Relation::Itself)),
@@ -158,12 +165,12 @@ impl World {
     /// The types a thing of `template`, weighed as `on`, has of what it
     /// is and the properties its template lists: `flags`, as read with
     /// them, but for those of the properties triggers have taken away.
-    fn template_types(&self, template: &Id, flags: &[Id], on: &[Thing]) -> Vec<Id> {
+    fn template_types<'a>(&'a self, template: &Id, flags: &'a [Id], on: &[Thing]) -> Vec<&'a Id> {
         let kind = self.rules.kinds.get(template);
         let listed = kind.into_iter().flat_map(|k| &k.properties);
         let kept = |p: &&Id| self.keeps_own(on, p);
         if self.lost.is_empty() || listed.clone().all(|p| kept(&p)) {
-            return flags.to_vec();
+            return flags.iter().collect();
         }
         let of_properties = kind.map_or(&[][..], |k| &k.flags[..]);
         let innate = flags.iter().filter(|f| !of_properties.contains(f));
@@ -171,20 +178,15 @@ impl World {
         let given = (listed.filter(kept))
             .filter_map(|p| table.get(p))
             .flat_map(|e| &e.types);
-        innate.chain(given).cloned().collect()
+        innate.chain(given).collect()
     }
 
     /// The types the properties `t` holds give it: its template's own,
     /// and what its regiment, if it's one or in one, holds and hands down
     /// to its members, its formation and its state in a fight included.
-    fn held_types(&self, t: Thing) -> Vec<Id> {
+    fn held_types(&self, t: Thing) -> Vec<&Id> {
         let table = &self.rules.property_types;
-        let of = |p: &Id| {
-            table
-                .get(p)
-                .into_iter()
-                .flat_map(|e| e.types.iter().cloned())
-        };
+        let of = |p: &Id| table.get(p).into_iter().flat_map(|e| &e.types);
         // For a member, `handed` leaves out what the regiment keeps.
         let regiment = |r: usize, template: &Id, on: &[Thing], handed: bool| {
             let organization = &self.organizations[r];
@@ -206,8 +208,8 @@ impl World {
                 .flatten()
                 .flat_map(|p| of(&p).collect::<Vec<_>>());
             own.into_iter()
-                .chain(bearing.flat_map(|e| e.types.iter().cloned()))
-                .chain(self.formation_types(r).iter().cloned())
+                .chain(bearing.flat_map(|e| &e.types))
+                .chain(self.formation_types(r))
                 .chain(more)
                 .collect::<Vec<_>>()
         };
@@ -222,7 +224,7 @@ impl World {
                 let stance = self.stance_property(u).into_iter().flat_map(of);
                 let slot = self.slot_property(u).into_iter().flat_map(of);
                 own.into_iter()
-                    .chain(timed.flat_map(|e| e.types.iter().cloned()))
+                    .chain(timed.flat_map(|e| &e.types))
                     .chain(stance)
                     .chain(slot)
                     .chain(regiment(unit.organization, &unit.template, &weighed, true))
@@ -238,7 +240,7 @@ impl World {
                 let on = [Thing::Building(b)];
                 (self.template_types(&building.template, &building.fighter.flags, &on))
                     .into_iter()
-                    .chain(bearing.flat_map(|e| e.types.iter().cloned()))
+                    .chain(bearing.flat_map(|e| &e.types))
                     .chain(handed.into_iter().flatten())
                     .collect()
             }
@@ -260,13 +262,7 @@ impl World {
     /// builds nothing.
     fn builds(&self, user: User, t: Thing) -> bool {
         let fighter = user.thing.and_then(|t| self.any_fighter(t));
-        let template = match t {
-            Thing::Organization(r) => &self.organizations[r].template,
-            Thing::Unit(u) => &self.units[u].template,
-            Thing::Building(b) => &self.buildings[b].template,
-            Thing::Prop(p) => &self.props[p].template,
-        };
-        fighter.is_some_and(|f| f.builds.contains(template))
+        fighter.is_some_and(|f| f.builds.contains(self.template_of(t)))
     }
 
     /// The side `t` belongs to; `None` for a prop that can't be owned.
@@ -306,8 +302,7 @@ impl World {
         let Some(f) = self.fighter(t) else {
             return false;
         };
-        let invulnerable =
-            (f.flags.iter()).any(|f| f.as_str().eq_ignore_ascii_case("invulnerable"));
+        let invulnerable = f.flags.iter().any(|f| *f == "invulnerable");
         let thing = Thing::from(t);
         (self.has_body(thing) && f.destructible && !invulnerable) || self.capturable_now(thing)
     }

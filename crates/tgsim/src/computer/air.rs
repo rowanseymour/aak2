@@ -181,15 +181,7 @@ pub(super) fn plane_out(world: &World, base: Target, berth: usize) -> bool {
 pub(super) fn plane_at(world: &World, base: Target, berth: usize) -> [f32; 2] {
     match flying(world, base, berth) {
         Some(u) => world.units[u].position,
-        None => base_at(world, base),
-    }
-}
-
-/// Where a plane's base is.
-pub(super) fn base_at(world: &World, base: Target) -> [f32; 2] {
-    match base {
-        Target::Unit(u) => world.units[u].position,
-        Target::Building(b) => world.buildings[b].position,
+        None => world.position(base),
     }
 }
 

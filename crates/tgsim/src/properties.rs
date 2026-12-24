@@ -94,7 +94,9 @@ impl World {
                 .collect(),
             _ => Vec::new(),
         };
-        let left = |p: &Id| self.keeps_side_copy(owner, things, p);
+        // A technology its side holds has a grant, so a copy unless one was
+        // taken.
+        let left = |p: &Id| self.lost.is_empty() || self.keeps_side_copy(owner, things, p);
         for p in self.technologies_of(owner).filter(|p| on(p) && left(p)) {
             if !ids.contains(&p) {
                 ids.push(p);
@@ -113,6 +115,10 @@ impl World {
     /// lists. A regiment's loss of one it keeps from its members is its
     /// own, so only the first of `things` counts for those.
     fn lost_copies(&self, things: &[Thing], property: &Id, side: Option<u32>) -> usize {
+        // Most matches never take any.
+        if self.lost.is_empty() {
+            return 0;
+        }
         let things = match self.rules.kept_from_members.contains(property) {
             true => &things[..things.len().min(1)],
             false => things,
@@ -272,11 +278,7 @@ impl World {
 
     /// Whether `property` can be on `on`, as [`World::can_carry`] says.
     pub fn may_hold(&self, on: Piece, property: &Id) -> bool {
-        let t = match on {
-            Piece::Organization(r) => Thing::Organization(r),
-            Piece::Building(b) => Thing::Building(b),
-        };
-        self.can_carry(t, property)
+        self.can_carry(on.into(), property)
     }
 
     /// Whether `property` can be on `t`: its template has properties, and
@@ -344,14 +346,13 @@ impl World {
         };
         let things = [t];
         let lost = |side| self.lost_copies(&things, property, side);
-        let kind = self.rules.kinds.get(template);
-        let has = |p: &Id| kind.is_some_and(|k| k.properties.contains(p));
         let needs = self.rules.property_requires.get(property);
-        let on_kind = kind.is_some() && needs.is_none_or(|n| self.qualifies(template, n));
+        let on_kind = self.rules.kinds.contains_key(template)
+            && needs.is_none_or(|n| self.qualifies(template, n));
         let (given, _) = self.side_copies(owner, property);
         let side = match on_kind && given > lost(Some(owner)) {
             true => Some(owner),
-            false if has(property) && lost(None) == 0 => None,
+            false if self.lists_property(template, property) && lost(None) == 0 => None,
             false => return false,
         };
         self.lost.push(Lost {

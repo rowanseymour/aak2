@@ -176,7 +176,7 @@ impl World {
         let mut places: HashMap<u32, (Target, usize)> = HashMap::new();
         let mut waiting: HashMap<u32, usize> = HashMap::new();
         for base in self.bases() {
-            let Some(stock) = stocks.get(&self.base_id(base)) else {
+            let Some(stock) = stocks.get(&self.thing_id(base.into())) else {
                 continue;
             };
             let airbase = self.airbase_mut(base);
@@ -307,11 +307,8 @@ impl World {
                 None => self.new_wave(),
             };
             let s = self.sorties.len();
-            self.sorties.push(Sortie {
-                airfield: home,
-                berth: berth.unwrap_or(0),
+            let sortie = Sortie {
                 elsewhere: berth.is_none(),
-                template,
                 owner,
                 wave,
                 job: job.unwrap_or(Job::Recon(at)),
@@ -321,26 +318,13 @@ impl World {
                 },
                 plane: Some(u),
                 height: plane.at[2] - ground,
-                rising: 0.0,
                 attitude: Attitude::level(plane.at[2], plane.facing),
                 took_off: (stage != Stage::Waiting).then_some(self.time),
                 mana,
-                target: None,
-                leg: Leg::Start,
-                legs: Vec::new(),
-                approached_from: None,
-                path: None,
-                side: 1.0,
                 speed: share * flying,
-                plunge: None,
-                held: false,
-                primed: None,
-                quit: None,
-                cease: false,
-                lost: false,
-                circling: false,
-                pathed: false,
-            });
+                ..self.idle_sortie(home, berth.unwrap_or(0), template)
+            };
+            self.sorties.push(sortie);
             self.units[u].aloft = true;
             if let Some(berth) = berth {
                 self.airbase_mut(home).hangar[berth].out = Some(s);
@@ -480,7 +464,7 @@ impl World {
             }
         }
         for base in self.bases() {
-            let id = self.base_id(base);
+            let id = self.thing_id(base.into());
             let airbase = self.airbase(base);
             let out = |berth: &super::Berth| {
                 let sortie = &self.sorties[berth.out?];
@@ -525,14 +509,8 @@ impl World {
             Stage::Home => SavedPhase::Landing,
             _ => return None,
         };
-        let id = |t: Target| match t {
-            Target::Unit(u) => self.units[u].id,
-            Target::Building(b) => self.buildings[b].id,
-        };
-        let piece_id = |p: Piece| match p {
-            Piece::Organization(r) => self.organizations[r].id,
-            Piece::Building(b) => self.buildings[b].id,
-        };
+        let id = |t: Target| self.thing_id(t.into());
+        let piece_id = |p: Piece| self.thing_id(p.into());
         let at = self.units[u].position;
         let job = match sortie.job {
             Job::Attack(AirAim::Thing(piece)) => SavedJob::Attack {
@@ -590,9 +568,7 @@ impl World {
     /// [saved-games#load-plane-path]: ../../../../docs/spec/saved-games.toml
     fn saved_path(&self, s: usize, u: usize) -> (FlightPath, bool) {
         let sortie = &self.sorties[s];
-        let at = self.units[u].position;
-        let here = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
-        let from = (here, sortie.attitude.nose(), sortie.speed);
+        let from = self.flying_from(s, u);
         let laid = match &sortie.path {
             Some(path) => Some(path.clone()),
             None if sortie.stage == Stage::Out && sortie.leg == Leg::Circle => {
@@ -720,14 +696,6 @@ impl World {
         (sortie.leg, sortie.path) = (leg, Some(path));
     }
 
-    /// The thing id of `base`.
-    fn base_id(&self, base: Target) -> u32 {
-        match base {
-            Target::Building(b) => self.buildings[b].id,
-            Target::Unit(u) => self.units[u].id,
-        }
-    }
-
     /// The nearest base of `owner`'s still there, other than `not`, with
     /// places for planes of `template`.
     pub(super) fn nearest_base(
@@ -751,7 +719,7 @@ impl World {
     }
 
     /// A sortie from `base`'s place `berth` that has sent no plane out.
-    fn idle_sortie(&self, base: Target, berth: usize, template: Id) -> Sortie {
+    pub(super) fn idle_sortie(&self, base: Target, berth: usize, template: Id) -> Sortie {
         Sortie {
             airfield: base,
             berth,
@@ -870,7 +838,7 @@ fn saved_piece(bend: &Bend) -> FlightPiece {
 fn still_ahead(legs: Vec<Plan>, at: [f32; 2]) -> Vec<Plan> {
     let passed = |p: &Plan| {
         p.heading
-            .is_some_and(|w| dot([p.to[0] - at[0], p.to[1] - at[1]], w) <= 0.0)
+            .is_some_and(|w| dot(crate::displacement(at, p.to), w) <= 0.0)
     };
     let first = legs.iter().position(|p| !passed(p)).unwrap_or(legs.len());
     let mut legs = legs;

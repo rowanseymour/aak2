@@ -337,10 +337,7 @@ fn denial(
     cv: f32,
 ) -> f32 {
     let world = picture.world;
-    let at = match piece {
-        Piece::Building(b) => world.buildings[b].position,
-        Piece::Organization(r) => world.centre(r),
-    };
+    let at = world.middle(piece);
     let Some(region) = picture.region(at) else {
         return 0.0;
     };

@@ -370,7 +370,7 @@ impl World {
     /// Whether the unit at `u` is with its organization: its leader, or
     /// standing on the ground in its control zone.
     pub(crate) fn with_organization(&self, u: usize) -> bool {
-        let zone = self.members_zone(self.units[u].organization);
+        let zone = self.control_zone(self.units[u].organization);
         self.with_organization_in(&zone, u)
     }
 
@@ -393,7 +393,7 @@ impl World {
     /// if it isn't there yet.
     pub(crate) fn judge_with(&mut self, u: usize, zones: &mut BTreeMap<usize, Zone>) {
         let r = self.units[u].organization;
-        let zone = zones.entry(r).or_insert_with(|| self.members_zone(r));
+        let zone = zones.entry(r).or_insert_with(|| self.control_zone(r));
         let with = self.with_organization_in(zone, u);
         let unit = &mut self.units[u];
         if with && unit.judged_with == Some(false) {
@@ -413,15 +413,8 @@ impl World {
         }
     }
 
-    /// The ground round the organization at `r`'s own position that its
-    /// members are with it on.
-    fn members_zone(&self, r: usize) -> Zone {
-        let control = self.organizations[r].control(&self.rules.guard_rules);
-        (self.pathing).zone(self.organizations[r].banner.at, control)
-    }
-
     /// As [`World::with_organization`], given its organization's
-    /// [`World::members_zone`].
+    /// [`World::control_zone`].
     fn with_organization_in(&self, zone: &Zone, u: usize) -> bool {
         let organization = &self.organizations[self.units[u].organization];
         let leads = organization.leader_unit() == Some(u);

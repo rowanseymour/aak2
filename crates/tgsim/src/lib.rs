@@ -92,7 +92,7 @@ use tgdata::{DeployPoints, Fighter, Id, Shape, Turret, Weapon};
 use tgmap::{Domain, Obstacle, Pathing, TerrainIndex, Tile, Unpacks};
 
 pub(crate) use geometry::{
-    ahead, at_angle, bearing, bounding_radius, displacement, distance, dot, heading, lerp,
+    ahead, at_angle, bearing, bounding_radius, cross, displacement, distance, dot, heading, lerp,
     normalised, onto_map, rotated, squared_distance, turn_between, within, within_strictly, wrap,
 };
 
@@ -749,6 +749,11 @@ impl Organization {
     /// Each member's place in the formation it's in now.
     pub fn offsets(&self) -> &[[f32; 2]] {
         &self.formations[self.current_formation()].offsets
+    }
+
+    /// The formation it's in now, if it has any.
+    pub(crate) fn formation_now(&self) -> Option<&tgmap::Formation> {
+        self.formations.get(self.current_formation())
     }
 
     /// Where the unit at `u` is among its members, if it's one.
@@ -2089,11 +2094,7 @@ impl World {
     ///
     /// [messages#what-counts]: ../../../docs/spec/messages.toml
     fn tell_destroyed(&mut self, owner: u32, what: Piece) {
-        let template = match what {
-            Piece::Organization(r) => &self.organizations[r].template,
-            Piece::Building(b) => &self.buildings[b].template,
-        };
-        if !self.rules.untold.contains(template) {
+        if !(self.rules.untold).contains(self.template_of(what.into())) {
             self.notices.push(Notice::Destroyed { owner, what });
         }
     }

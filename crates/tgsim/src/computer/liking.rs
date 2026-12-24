@@ -9,20 +9,15 @@ use crate::{Piece, World};
 
 /// Whether something of `template` has the property `property`.
 pub(super) fn has(world: &World, template: &Id, property: &Id) -> bool {
-    (world.rules.kinds.get(template)).is_some_and(|k| {
-        k.properties
-            .iter()
-            .any(|p| p.as_str().eq_ignore_ascii_case(property.as_str()))
-    })
+    world.lists_property(template, property)
 }
 
 /// Whether any of `templates` is `actor` or has `property`, as an entry
 /// naming one or the other asks.
 fn matches(world: &World, templates: &[&Id], actor: Option<&Id>, property: Option<&Id>) -> bool {
-    templates.iter().any(|t| {
-        actor.is_some_and(|a| a.as_str().eq_ignore_ascii_case(t.as_str()))
-            || property.is_some_and(|p| has(world, t, p))
-    })
+    templates
+        .iter()
+        .any(|t| actor == Some(*t) || property.is_some_and(|p| has(world, t, p)))
 }
 
 /// How many things of its own have `property` or are of one of
@@ -213,8 +208,7 @@ pub(super) fn distance_factor(
     at: [f32; 2],
 ) -> f32 {
     let size = world.pathing.size();
-    let on_map = |p: [f32; 2]| p.iter().all(|c| (0.0..=size).contains(c));
-    let Some(centre) = centre.filter(|&c| on_map(c) && on_map(at)) else {
+    let Some(centre) = centre.filter(|&c| world.on_map(c) && world.on_map(at)) else {
         return 1.0;
     };
     let v = &ego.goal_engine.actor_value;
@@ -277,10 +271,7 @@ fn supplied(ego: &Ego, picture: &Picture, side: u32, one: &One) -> f32 {
     let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
     let mut out = 0.0;
     for piece in buildings.chain(organizations) {
-        let template = match piece {
-            Piece::Building(b) => &world.buildings[b].template,
-            Piece::Organization(r) => &world.organizations[r].template,
-        };
+        let template = world.template_of(piece.into());
         if one.own.contains(&piece) || !world.economy_of(template).supply_required {
             continue;
         }

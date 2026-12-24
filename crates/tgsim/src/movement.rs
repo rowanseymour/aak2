@@ -15,8 +15,8 @@ use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
     ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, Trailer, Unit, World, ahead,
-    displacement, distance, dot, heading, next_chance, normalised, path, rotated, turn_between,
-    within, within_strictly,
+    cross, displacement, distance, dot, heading, next_chance, normalised, path, rotated,
+    turn_between, within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -157,9 +157,9 @@ fn fitted(points: &[[f32; 2]], headings: &[[f32; 2]], local: [f32; 2]) -> Vec<[f
     for i in 0..moved.len().saturating_sub(1) {
         let (a, h) = (moved[i], headings[i]);
         let (b, k) = (moved[i + 1], headings[i + 1]);
-        let cross = h[0] * k[1] - h[1] * k[0];
-        if cross.abs() > 1e-4 {
-            let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
+        let across = cross(h, k);
+        if across.abs() > 1e-4 {
+            let t = cross(displacement(a, b), k) / across;
             moved[i] = ahead(a, h, t);
         }
     }
@@ -281,10 +281,21 @@ impl Unit {
         self.died.is_none() && self.left.is_none() && !self.awaited
     }
 
+    /// Whether it's using an ability at `now`: turning to use it, or not yet
+    /// done with it.
+    pub(crate) fn in_use(&self, now: f32) -> bool {
+        self.using.is_some() || now < self.used_till
+    }
+
     /// Whether it's in the air: flying, falling under its parachute or
     /// falling shot down, alive or not.
     pub fn in_air(&self) -> bool {
         self.aloft || self.descent.is_some()
+    }
+
+    /// Has it let go of what it's fighting, closing in on or shelling.
+    pub(crate) fn drop_work(&mut self) {
+        (self.target, self.closing, self.shelling) = (None, None, None);
     }
 
     pub(crate) fn die(&mut self, time: f32) {
@@ -470,7 +481,7 @@ impl Unit {
             let lead = match self.onward() {
                 Some(onward) if self.turn_radius > 0.0 && !self.going_straight() => {
                     let cos = dot(heading, onward);
-                    let sin = (heading[0] * onward[1] - heading[1] * onward[0]).abs();
+                    let sin = cross(heading, onward).abs();
                     // The tangent of half the angle between the two legs.
                     self.turn_radius * sin / (1.0 + cos)
                 }
@@ -671,13 +682,18 @@ impl World {
         }
     }
 
-    /// What the organization at `r` adds to the top speed of its member
-    /// at `u` past the member's own properties: its formation's, and its
-    /// state's in a fight, each if the member is of the kind it needs.
-    fn handed_down_speed(&self, r: usize, u: usize) -> f32 {
-        let formation = self.formation_effect(r);
+    /// What the organization at `r` hands down to its members' speed: its
+    /// formation's effect, and its state's in a fight.
+    fn handed_effects(&self, r: usize) -> [Option<&tgdata::CombatEffect>; 2] {
         let state = (self.fight_state(r)).and_then(|p| self.rules.combat_effects.get(&Id::from(p)));
-        (formation.into_iter().chain(state))
+        [self.formation_effect(r), state]
+    }
+
+    /// What `effects`, its organization's [`World::handed_effects`], add to
+    /// the top speed of the unit at `u` past its own properties: each if
+    /// it's of the kind that needs.
+    fn handed_down_speed(&self, effects: [Option<&tgdata::CombatEffect>; 2], u: usize) -> f32 {
+        (effects.into_iter().flatten())
             .filter(|e| self.qualifies(&self.units[u].template, &e.requires))
             .map(|e| e.speed)
             .sum()
@@ -705,13 +721,17 @@ impl World {
     /// How fast the unit at `u` can go now: its top speed, with what its
     /// organization hands down.
     pub fn unit_speed(&self, u: usize) -> f32 {
-        self.top_speed(u, self.handed_down_speed(self.units[u].organization, u))
+        let effects = self.handed_effects(self.units[u].organization);
+        self.top_speed(u, self.handed_down_speed(effects, u))
     }
 
     /// How fast the organization at `r` moves left to itself: as fast as
     /// its slowest member present can, whatever its group would have.
     pub fn unhurried_speed(&self, r: usize) -> f32 {
-        let slowest = (self.survivors(r).map(|u| self.unit_speed(u))).fold(f32::INFINITY, f32::min);
+        let effects = self.handed_effects(r);
+        let slowest = (self.survivors(r))
+            .map(|u| self.top_speed(u, self.handed_down_speed(effects, u)))
+            .fold(f32::INFINITY, f32::min);
         match slowest.is_finite() {
             true => slowest,
             false => self.organizations[r].speed,
@@ -722,6 +742,15 @@ impl World {
     /// facing `facing`, which it turns to once there.
     pub(crate) fn send(&mut self, organization: usize, target: [f32; 2], facing: [f32; 2]) {
         self.set_off(organization, target, facing, true);
+    }
+
+    /// Has the organization at `r` drop its route and stand where it is, as
+    /// it faces.
+    pub(crate) fn stand_here(&mut self, r: usize) {
+        // Where that is comes of the route.
+        let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
+        self.drop_route(r);
+        self.send_now(r, here, facing);
     }
 
     /// Sends the organization at `organization` to stand at `target`,
@@ -1182,7 +1211,7 @@ impl World {
                 self.leader_stopped(r, l);
                 continue;
             }
-            let zone = self.regiment_zone(r);
+            let zone = self.control_zone(r);
             let exact = self.exact_move(r);
             let route = self.organizations[r].route.clone();
             for (u, place) in self.destination_places(r) {
@@ -1200,8 +1229,8 @@ impl World {
                     self.units[u].with = Some(inside);
                     if back && !route.is_empty() {
                         let unit = &mut self.units[u];
-                        (unit.errand, unit.closing, unit.shelling) = (None, None, None);
-                        unit.target = None;
+                        unit.errand = None;
+                        unit.drop_work();
                         self.take_copy(r, l, u, &route, (place, exact), true);
                     }
                     continue;
@@ -1432,7 +1461,7 @@ impl World {
         let mut moved: Vec<[f32; 2]> = match unorganized {
             true => {
                 let stood = |m: usize| {
-                    let p = organization.units.iter().position(|&x| x == m);
+                    let p = organization.slot_of(m);
                     p.and_then(|p| organization.broken_places.get(p)).copied()
                 };
                 let reach = organization.control(&self.rules.guard_rules);
@@ -1467,7 +1496,7 @@ impl World {
             }
             false => {
                 let offset = |m: usize| {
-                    let p = organization.units.iter().position(|&x| x == m);
+                    let p = organization.slot_of(m);
                     p.map_or([0.0, 0.0], |p| organization.offset_of(p))
                 };
                 let ([mx, my], [lx, ly]) = (offset(u), offset(l));
@@ -1481,10 +1510,7 @@ impl World {
         }
         // A herd's member mills about first, then takes up the route
         // moved by where it stood.
-        let herding = (self.organizations[r]
-            .formations
-            .get(self.organizations[r].current_formation()))
-        .is_some_and(|f| f.herding);
+        let herding = (self.organizations[r].formation_now()).is_some_and(|f| f.herding);
         let mill = (bodily && herding && u != l)
             .then(|| self.milling_spot(r, u))
             .flatten();
@@ -1636,7 +1662,7 @@ impl World {
     /// or as it last set off in a formation that isn't organized.
     pub(crate) fn unorganized(&self, r: usize) -> bool {
         let r = &self.organizations[r];
-        let loose = || (r.formations.get(r.current_formation())).is_some_and(|f| !f.organized);
+        let loose = || r.formation_now().is_some_and(|f| !f.organized);
         (r.broken() || loose()) && r.broken_places.len() == r.units.len()
     }
 
@@ -1648,7 +1674,7 @@ impl World {
     /// [movement#unorganized-regiment-routes]: ../../../docs/spec/movement.toml
     fn loosen_formation(&mut self, r: usize) {
         let o = &self.organizations[r];
-        let organized = (o.formations.get(o.current_formation())).is_none_or(|f| f.organized);
+        let organized = o.formation_now().is_none_or(|f| f.organized);
         if organized || o.broken() {
             return;
         }
@@ -1673,8 +1699,7 @@ impl World {
     fn milling_spot(&mut self, r: usize, u: usize) -> Option<[f32; 2]> {
         let angle = self.chance() * std::f32::consts::TAU;
         let by = self.chance() * HERD_MILLING;
-        let [x, y] = self.units[u].position;
-        let spot = [x + by * libm::cosf(angle), y + by * libm::sinf(angle)];
+        let spot = crate::at_angle(self.units[u].position, angle, by);
         let domain = self.units[u].domain;
         (self.standing_spot(r, spot, HERD_MILLING))
             .filter(|&s| self.pathing.passable(Tile::at(s), domain))
@@ -1840,9 +1865,8 @@ impl World {
         if fresh && exact && within_strictly(unit.position, to, STRAIGHT_REACH) {
             return Some(straight);
         }
-        let [fx, fy] = unit.facing;
-        let ahead = fx * off[0] + fy * off[1] >= 0.0;
-        let side = fx * off[1] - fy * off[0];
+        let ahead = dot(unit.facing, off) >= 0.0;
+        let side = cross(unit.facing, off);
         let r = unit.turn_radius;
         if fresh && r > 0.0 && ahead && within_strictly(unit.turning_circle(side), to, r) {
             if let Some(facing) = normalised(off) {
@@ -2193,7 +2217,7 @@ impl World {
             let unit = &self.units[u];
             // It looked last step, and draws its next look this one, unless
             // it's standing to use an ability, which puts its looks off.
-            let using = unit.using.is_some() || self.time < unit.used_till;
+            let using = unit.in_use(self.time);
             let beat = unit.look == 0.0 && !using;
             if !(beat || fresh && unit.course.leg.is_some()) {
                 continue;
@@ -2275,9 +2299,16 @@ impl World {
         let mut zones = BTreeMap::new();
         let around = Surroundings::new(self);
         for u in 0..self.units.len() {
-            let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
-            let r = self.units[u].organization;
-            let own = self.unit_speed(u);
+            let unit = &self.units[u];
+            let r = unit.organization;
+            // Only one driving needs its speeds, which are dear to work out.
+            let (limit, own) = match unit.moving() && !unit.in_air() {
+                true => (
+                    self.speed_limit(u).unwrap_or(f32::INFINITY),
+                    self.unit_speed(u),
+                ),
+                false => (0.0, 0.0),
+            };
             let facing = self.regiment_facing(r);
             let alone = self.lone(r);
             let unit = &mut self.units[u];
@@ -2293,7 +2324,7 @@ impl World {
             }
             // One waiting for the rest of its group stands, not turning,
             // as does one using an ability till the use is over.
-            let using = unit.using.is_some() || now < unit.used_till;
+            let using = unit.in_use(now);
             if using || waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
                 (unit.speed, unit.set_off) = (0.0, false);
                 continue;
@@ -2515,7 +2546,7 @@ impl World {
         let [hx, hy] = leg.heading;
         let back = displacement(next, at);
         // How far to the leg's left it is, and short of its end.
-        let aside = hx * back[1] - hy * back[0];
+        let aside = cross(leg.heading, back);
         let short = -dot(leg.heading, back);
         if aside.abs() < OFF_LINE {
             return;
@@ -2536,7 +2567,9 @@ impl World {
                 at[1] - hx * aside + hy * along,
             ],
         };
-        if !path::clear(&self.pathing_for(u), unit.domain, at, to) {
+        // What's clear as it is stays so without what it's caught on.
+        let clear = |pathing: &Pathing| path::clear(pathing, unit.domain, at, to);
+        if !clear(&self.pathing) && !clear(&self.pathing_for(u)) {
             return;
         }
         let unit = &mut self.units[u];
@@ -2566,6 +2599,13 @@ impl World {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));
+            }
+            let banner = &mut self.organizations[r].banner;
+            // There already, its pace needn't be worked out. Still set, as
+            // equal zeros can differ in sign, which the match's hash sees.
+            if banner.at == banner.aim {
+                banner.at = banner.aim;
+                continue;
             }
             let catchup = self.rules.catchup_speed * self.regiment_speed(r);
             let pace = catchup.max(self.rules.banner_catchup_floor);

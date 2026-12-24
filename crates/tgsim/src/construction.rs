@@ -77,7 +77,7 @@ impl World {
     fn repair_for(&self, u: usize, t: Target) -> Option<usize> {
         let fighter = self.units[u].fighter.as_ref()?;
         let user = User {
-            player: self.organizations[self.units[u].organization].owner,
+            player: self.owner(Target::Unit(u)),
             thing: Some(Target::Unit(u)),
         };
         (fighter.repairs.iter()).position(|rep| self.reaches(user, &rep.targets, t))
@@ -164,11 +164,8 @@ impl World {
         self.may_command(player, organization)?;
         // A site is taken too, which a person's targeting won't pick but
         // a computer player's order can name, resuming it.
-        let there = match piece {
-            Piece::Organization(g) => g < self.organizations.len() && g != organization,
-            Piece::Building(b) => b < self.buildings.len(),
-        };
-        let taken = there
+        let taken = piece != Piece::Organization(organization)
+            && self.piece_exists(piece)
             && self.survivors(organization).any(|u| self.repairer(u))
             && !self.hostile(organization, piece)
             && self.targets_of(piece).any(|t| self.damaged(t))

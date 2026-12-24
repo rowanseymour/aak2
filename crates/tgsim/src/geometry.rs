@@ -56,6 +56,12 @@ pub(crate) fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }
 
+/// The cross product of `a` and `b`: positive where `b` is to the left of
+/// `a`, counter-clockwise from it.
+pub(crate) fn cross(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
 /// The point a fraction `t` of the way from `a` to `b`.
 pub(crate) fn lerp(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
@@ -83,8 +89,7 @@ pub(crate) fn bearing(way: [f32; 2]) -> f32 {
 /// The angle from direction `from` round to direction `to`,
 /// counter-clockwise positive, in -π to π.
 pub(crate) fn turn_between(from: [f32; 2], to: [f32; 2]) -> f32 {
-    let cross = from[0] * to[1] - from[1] * to[0];
-    libm::atan2f(cross, dot(from, to))
+    libm::atan2f(cross(from, to), dot(from, to))
 }
 
 /// `v` turned `by` radians counter-clockwise.
