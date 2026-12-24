@@ -267,6 +267,7 @@ impl World {
             deaths_before: 0,
             dealt: Vec::new(),
             dealt_before: 0,
+            requests: BTreeMap::new(),
             fog,
             numbers: BTreeMap::new(),
         };

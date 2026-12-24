@@ -4,6 +4,14 @@
 use crate::notices::Notice;
 use crate::{Outcome, Refused, World};
 
+/// A side's request to an ally for money.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Request {
+    /// Its place among all the match's requests, counting from 1.
+    pub number: u64,
+    pub amount: f32,
+}
+
 impl World {
     /// Whether `player` may give `amount` money to `to`: an ally, and
     /// one that hasn't lost.
@@ -60,8 +68,8 @@ impl World {
         Ok(())
     }
 
-    /// Tells `player` and `to` that it asked for `amount` money, moving
-    /// none ([team-commands#request-resources]).
+    /// Notes that `player` asked `to` for `amount` money and tells them
+    /// both, moving none ([team-commands#request-resources]).
     ///
     /// [team-commands#request-resources]: ../../../docs/spec/team-commands.toml
     pub(crate) fn request_resources(
@@ -71,8 +79,21 @@ impl World {
         amount: f32,
     ) -> Result<(), Refused> {
         self.may_request_resources(player, to, amount)?;
+        let number = self.last_request() + 1;
+        (self.requests).insert((to, player), Request { number, amount });
         (self.notices).push(Notice::Requested { player, to, amount });
         Ok(())
+    }
+
+    /// The number of the last request any side made, or 0 before the first.
+    pub(crate) fn last_request(&self) -> u64 {
+        self.requests.values().map(|r| r.number).max().unwrap_or(0)
+    }
+
+    /// The last request each side made of `player`, with the side that
+    /// made it.
+    pub(crate) fn requests_of(&self, player: u32) -> impl Iterator<Item = (u32, Request)> + '_ {
+        (self.requests.range((player, 0)..=(player, u32::MAX))).map(|(&(_, from), &r)| (from, r))
     }
 }
 
@@ -159,6 +180,15 @@ mod tests {
             })
             .collect();
         assert_eq!(asked, [(1, 3, 250.0)]);
+        // Only the last request each side makes of an ally is kept.
+        assert_eq!(w.apply(1, ask(3, 40.0)), Ok(()));
+        let kept: Vec<_> = w.requests_of(3).collect();
+        let last = Request {
+            number: 2,
+            amount: 40.0,
+        };
+        assert_eq!(kept, [(1, last)]);
+        assert_eq!(w.requests_of(1).count(), 0);
         // More than the ally has is still asked.
         assert_eq!(w.check(1, &ask(3, 5000.0)), Ok(()));
         assert_eq!(w.check(1, &ask(2, 10.0)), Err(Refused::InvalidTarget));

@@ -8,7 +8,7 @@ use tgdata::{Id, Statistic};
 use tgmap::{Region, Regions};
 
 use super::fighting::Told;
-use super::planner::{Key, Member, Wanted};
+use super::planner::{Key, Member, Wanted, Work};
 use crate::testing::{self, kind, rate};
 use crate::{Command, ComputerPlayer, Planner, Turns, World};
 
@@ -4618,4 +4618,92 @@ fn a_gift_is_cut_to_the_money_left_once_the_goals_above_it_are_paid() {
     assert_eq!(gift(3, 100.0, 40.7), given(40.0));
     assert_eq!(gift(3, 100.0, 0.5), None);
     assert_eq!(gift(3, 0.0, 250.0), None);
+}
+
+/// Has player 3 ask player 1 for `amount` money.
+fn ask(w: &mut World, amount: f32) {
+    let ask = Command::RequestResources { to: 1, amount };
+    assert_eq!(w.apply(3, ask), Ok(()));
+}
+
+/// The priority `p`'s goal to give player 3 money has in `w`, and how
+/// much it gives.
+fn weighed_gift(p: &mut Planner, w: &World) -> (f32, f32) {
+    let mut known = Vec::new();
+    let goals = super::giving::goals(p, &super::picture::Picture::new(w, 1, &mut known));
+    let [goal] = &goals[..] else {
+        panic!("{goals:?}")
+    };
+    let Work::Gift { amount, .. } = goal.work else {
+        panic!("{goal:?}")
+    };
+    (goal.priority, amount)
+}
+
+#[test]
+fn a_request_is_weighed_once_by_its_own_base_and_what_it_asks_for() {
+    let mut w = rich_ally(1000.0, 100.0);
+    let mut p = planner(vec![gives()]);
+    p.giving.watch(&w, 1);
+    let (unasked, share) = weighed_gift(&mut p, &w);
+    assert_eq!(share, 90.0);
+    ask(&mut w, 500.0);
+    // A later request replaces it.
+    ask(&mut w, 50.0);
+    p.giving.watch(&w, 1);
+    let (asked, amount) = weighed_gift(&mut p, &w);
+    assert_eq!(amount, 50.0);
+    // 100 from the higher base, and twice (100 - 1000) x 0.1 - 50.
+    assert!((asked - unasked - (100.0 - 280.0)).abs() < 0.01);
+    // Then it's forgotten.
+    p.giving.watch(&w, 1);
+    assert_eq!(weighed_gift(&mut p, &w), (unasked, 90.0));
+}
+
+#[test]
+fn it_gives_an_ally_exactly_what_it_asks_for() {
+    let mut w = rich_ally(1000.0, 100.0);
+    let mut p = planner(vec![gives()]);
+    p.giving.watch(&w, 1);
+    ask(&mut w, 50.0);
+    let given = Command::GiveResources {
+        to: 3,
+        amount: 50.0,
+    };
+    assert_eq!(gifts(&p.thought(&w, 1)), [&given]);
+}
+
+#[test]
+fn it_answers_nothing_asked_before_it_began() {
+    let mut w = rich_ally(1000.0, 100.0);
+    ask(&mut w, 50.0);
+    let given = Command::GiveResources {
+        to: 3,
+        amount: 90.0,
+    };
+    assert_eq!(gifts(&planner(vec![gives()]).thought(&w, 1)), [&given]);
+}
+
+#[test]
+fn a_request_is_held_over_only_when_theres_no_money_left() {
+    // Whatever it has, it's to be carried out.
+    let mut ego = gives();
+    ego.goal_engine.give.resource_with_request_base_priority = 10000.0;
+    let mut p = planner(vec![ego]);
+    let mut w = rich_ally(0.0, 0.0);
+    p.giving.watch(&w, 1);
+    ask(&mut w, 50.0);
+    assert_eq!(gifts(&p.thought(&w, 1)), Vec::<&Command>::new());
+    assert!(p.carried_out(&Key::Give(3)));
+    // It gives what it can once it has some, and that's the end of it.
+    w.set_stockpile(1, 20.0);
+    w.time += 1000.0;
+    let given = Command::GiveResources {
+        to: 3,
+        amount: 20.0,
+    };
+    assert_eq!(gifts(&p.thought(&w, 1)), [&given]);
+    assert!(!p.carried_out(&Key::Give(3)));
+    w.time += 1000.0;
+    assert_eq!(gifts(&p.thought(&w, 1)), Vec::<&Command>::new());
 }

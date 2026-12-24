@@ -78,10 +78,9 @@ impl Key {
     }
 
     /// Whether a goal carried out last think keeps its random amount and
-    /// gets the inertia: all but a destroy or gift goal, weighed afresh
-    /// each think.
+    /// gets the inertia: all but a destroy goal, weighed afresh each think.
     fn keeps_inertia(&self) -> bool {
-        !matches!(self, Key::Destroy(_) | Key::Give(_))
+        !matches!(self, Key::Destroy(_))
     }
 
     /// Whether the goal's orders end the mark of a unit retreating
@@ -175,8 +174,12 @@ pub(super) enum Work {
         strength: Wanted,
     },
     /// Money given to the ally `to`: `amount`, as much as is left once
-    /// the goals above it are paid for.
-    Gift { to: u32, amount: f32 },
+    /// the goals above it are paid for. `requested` if `to` asked for it.
+    Gift {
+        to: u32,
+        amount: f32,
+        requested: bool,
+    },
     /// The explore goal's explorer, sent to explore the best of `places`
     /// for it: an organization, or `by_air` a plane its recon groups fly.
     Explore {
@@ -315,6 +318,7 @@ pub struct Planner {
     pub(super) operations: operations::Memory,
     pub(super) keeping: keeping::Memory,
     pub(super) learning: learning::Memory,
+    pub(super) giving: giving::Memory,
     news: News,
     /// Whether its last choice of mood found none whose filters hold.
     no_mood: bool,
@@ -374,6 +378,7 @@ impl Planner {
             operations: Default::default(),
             keeping: Default::default(),
             learning: Default::default(),
+            giving: Default::default(),
             news: Default::default(),
             no_mood: false,
         }
@@ -623,6 +628,7 @@ impl Planner {
         self.works = chosen.works;
         self.fighting.explored(chosen.explored);
         self.fighting.told(chosen.told);
+        self.giving.hold(chosen.unpaid);
         // Where each unit recovers is chosen as its orders come up, those of
         // the goals above having gone first.
         let mut orders = Vec::new();
@@ -745,6 +751,7 @@ impl ComputerPlayer for Planner {
             .unwrap_or_default();
         self.flares.watch(world, player, &numbers);
         self.keeping.watch(world, player);
+        self.giving.watch(world, player);
         if let Some(ego) = ego {
             self.learning.watch(world, player, &ego.learning);
         }

@@ -825,7 +825,7 @@ pub struct Packing {
     pub pack_out_of_supply_priority: f32,
 }
 
-/// When it gives money to its allies unasked, and how much.
+/// When it gives money to its allies, asked for it or not, and how much.
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Give {
@@ -843,6 +843,10 @@ pub struct Give {
     pub resource_without_request_give_amount_base_mult: f32,
     #[default(0.2)]
     pub resource_without_request_give_amount_fuzzy_factor: f32,
+    #[default(-100.0)]
+    pub resource_with_request_base_priority: f32,
+    #[default(2.0)]
+    pub resource_with_request_amount_mult: f32,
 }
 
 /// When it sells, razes or disbands its own things.
