@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::combat::soft_shape;
 use crate::strikes::{landing_delay, strike};
-use crate::{Affliction, Damage, GameData, Id, Shape, Strike, Targets, defs};
+use crate::{Affliction, Amounts, Damage, GameData, Id, Shape, Strike, Targets, defs};
 use crate::{is, listed};
 
 /// The settings supply runs by.
@@ -81,6 +81,17 @@ pub enum Operation {
     Strike(Box<Strike>),
     /// Brings something new onto the map for its user.
     Summon(Summon),
+    /// Takes resources from the side whose thing it's given on.
+    Steal(Theft),
+}
+
+/// What an operation that takes from another side does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theft {
+    /// What it can be given on.
+    pub targets: Targets,
+    /// The most it takes of each resource.
+    pub amounts: Amounts,
 }
 
 /// What an operation that gives a property for a time does.
@@ -205,6 +216,21 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
         main_land: a.has(|f| f.primary_island_only),
         one_at_a_time: !a.has(|f| f.summon_multiple),
         unique: unique.flatten(),
+    })
+}
+
+/// What an operation takes from its target's side, for one that does.
+fn theft(a: &defs::AbilityDefinition) -> Option<Theft> {
+    let mut takes = (a.effect.iter())
+        .filter(|e| is(&e.kind, "STEAL_RESOURCES"))
+        .filter_map(|e| e.resources_amount.as_ref())
+        .peekable();
+    takes.peek()?;
+    let mut amounts = Amounts::default();
+    takes.for_each(|r| amounts += Amounts::from(r));
+    Some(Theft {
+        targets: Targets::of_ability(a.targets.as_deref()),
+        amounts,
     })
 }
 
@@ -435,6 +461,8 @@ impl GameData {
                 Operation::Summon(summon)
             } else if let Some(e) = enchantment(a, &flights, &definitions.properties) {
                 Operation::Enchant(e)
+            } else if let Some(theft) = theft(a) {
+                Operation::Steal(theft)
             } else {
                 continue;
             };
@@ -450,6 +478,23 @@ mod tests {
 
     fn definition(text: &str) -> defs::AbilityDefinition {
         crate::tests::read(text, "AbilityDefinition")
+    }
+
+    #[test]
+    fn an_operation_that_steals_takes_what_its_effect_gives() {
+        let espionage = definition(
+            "[AbilityDefinition]\n{\n\tIDS = espionage\n\ttargets = +ENEMY +BUILDING\n\
+             \t[Effect]\n\t{\n\t\ttype = DESCRIBE_ECONOMY\n\t}\n\
+             \t[Effect]\n\t{\n\t\ttype = STEAL_RESOURCES\n\
+             \t\t[ResourcesAmount]\n\t\t{\n\t\t\tmoney = 50\n\t\t}\n\t}\n}\n",
+        );
+        let theft = theft(&espionage).expect("steals");
+        assert_eq!(theft.amounts.get("money"), 50.0);
+        let asks = ["enemy", "building", "body"].map(Id::from);
+        assert_eq!(theft.targets.required, asks);
+        assert_eq!(theft.targets.excluded, [Id::from("invulnerable")]);
+        let other = definition("[AbilityDefinition]\n{\n\tIDS = fear\n}\n");
+        assert_eq!(super::theft(&other), None);
     }
 
     #[test]

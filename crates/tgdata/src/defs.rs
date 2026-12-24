@@ -1095,6 +1095,8 @@ pub struct Effect {
     pub amount: Option<f32>,
     /// The property it gives what it lands on, for a time.
     pub enchantment_property: Option<Property>,
+    /// What it takes from its target's side.
+    pub resources_amount: Option<Resources>,
     /// The template of what it puts on the map.
     pub object_ids: Option<Id>,
     /// `HEAL` or `REPAIR`, for a heal.

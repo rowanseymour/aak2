@@ -269,6 +269,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         tgdata::Operation::Drop(template) => Some(template),
         tgdata::Operation::Enchant(_)
         | tgdata::Operation::Reveal { .. }
+        | tgdata::Operation::Steal(_)
         | tgdata::Operation::Strike(_)
         | tgdata::Operation::Summon(_) => None,
     });
