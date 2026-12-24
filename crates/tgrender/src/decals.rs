@@ -111,9 +111,24 @@ fn material(decal: &Decal, image: Handle<Image>, opacity: f32) -> DecalMaterial 
 }
 
 /// Where on the map a decal `placed` lies, and which way the top of its
-/// picture points: where the effect placing it faces.
+/// picture points: where a model placed so faces
+/// ([effects](../../../docs/spec/effects.toml#decal-texture-direction)).
 fn laid_at(placed: &Transform) -> ([f32; 2], [f32; 2]) {
-    (map_point(placed.translation), map_point(*placed.forward()))
+    (map_point(placed.translation), map_point(*placed.back()))
+}
+
+/// The shape of `decal` laid on the ground where `placed` puts it, with
+/// its picture's top toward where a model placed so faces, and where to
+/// draw that shape.
+pub fn drape(ground: &Ground, decal: &Decal, placed: &Transform) -> (Mesh, Transform) {
+    let (position, facing) = laid_at(placed);
+    let [x, y] = position;
+    let lift = LAYER_LIFT * f32::from(decal.layer);
+    let origin = world(x, y, ground.height_at([x, y]) + lift);
+    let size = Vec2::splat(decal.size);
+    let mesh =
+        overlay::draped_square_about(ground, position, facing, size, origin - lift * Vec3::Y);
+    (mesh, Transform::from_translation(origin))
 }
 
 /// A material of every kind a decal can be drawn with, as far as drawing
@@ -129,6 +144,7 @@ pub(crate) fn every_kind() -> impl Iterator<Item = DecalMaterial> {
                 lit: false,
                 additive,
                 fade: [0.0; 2],
+                spin: 0.0,
                 layer,
             };
             material(&decal, Handle::default(), 1.0)
@@ -137,9 +153,8 @@ pub(crate) fn every_kind() -> impl Iterator<Item = DecalMaterial> {
 }
 
 impl MapAssets<'_> {
-    /// What draws `decal` laid where `placed` puts it, with its picture's
-    /// top toward where it faces, shown as much as `opacity`; `None` where
-    /// its picture can't be read.
+    /// What draws `decal` laid as [`drape`] does, shown as much as
+    /// `opacity`; `None` where its picture can't be read.
     pub fn decal(
         &mut self,
         game: &GameData,
@@ -149,7 +164,6 @@ impl MapAssets<'_> {
         placed: &Transform,
         opacity: f32,
     ) -> Option<impl Bundle + use<>> {
-        let (position, facing) = laid_at(placed);
         let image = cached(&mut cache.pictures, &decal.texture, || {
             textures::read(game, &decal.texture, self.formats.0, false).map(|i| self.images.add(i))
         })?;
@@ -164,17 +178,12 @@ impl MapAssets<'_> {
             }
             false => self.decal_materials.add(material(decal, image, opacity)),
         };
-        let [x, y] = position;
-        let lift = LAYER_LIFT * f32::from(decal.layer);
-        let origin = world(x, y, ground.height_at([x, y]) + lift);
-        let size = Vec2::splat(decal.size);
-        let mesh =
-            overlay::draped_square_about(ground, position, facing, size, origin - lift * Vec3::Y);
+        let (mesh, transform) = drape(ground, decal, placed);
         Some((
             Laid,
             Mesh3d(self.meshes.add(mesh)),
             MeshMaterial3d(material),
-            Transform::from_translation(origin),
+            transform,
         ))
     }
 }
@@ -194,6 +203,7 @@ mod tests {
                 lit: false,
                 additive: false,
                 fade: [0.0; 2],
+                spin: 0.0,
                 layer,
             };
             material(&decal, Handle::default(), 1.0)
@@ -211,8 +221,8 @@ mod tests {
 
     #[test]
     fn decals_lie_under_their_effect_and_point_the_way_it_faces() {
-        let east = world(1.0, 0.0, 0.0);
-        let placed = Transform::from_translation(world(3.0, 4.0, 2.0)).looking_to(east, Vec3::Y);
+        let placed = Transform::from_translation(world(3.0, 4.0, 2.0))
+            .with_rotation(crate::space::facing_turn([1.0, 0.0]));
         let (position, facing) = laid_at(&placed);
         assert_eq!(position, [3.0, 4.0]);
         assert!(Vec2::from(facing).abs_diff_eq(Vec2::X, 1e-6), "{facing:?}");

@@ -86,6 +86,8 @@ pub struct Decal {
     pub additive: bool,
     /// Seconds it takes to show once made, and to go once its time's up.
     pub fade: [f32; 2],
+    /// Degrees a second it spins.
+    pub spin: f32,
     /// Those of a higher layer are drawn over those of a lower.
     pub layer: u8,
 }
@@ -349,10 +351,15 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &S
             lit: v.respect_lighting.unwrap_or(false),
             additive: v.additive.unwrap_or(false),
             fade: v.decal_fade_time.unwrap_or([0.0; 2]),
+            spin: v.rotate_degrees_per_sec.unwrap_or(0.0),
             layer: (v.decal_type.as_deref().and_then(layer)).unwrap_or(3) as u8,
         })
         .filter(|d| d.size > 0.0);
-    let flagged = v.flags.iter().rev().find_map(|f| f.random_orientation);
+    // One laid on the ground has a key of its own for this, which the flag
+    // every thing inherits says nothing about.
+    let flagged = (v.flags.iter().rev())
+        .find_map(|f| f.random_orientation)
+        .filter(|_| !category.starts_with("VFXPROJECTEDTEXTURE"));
     Vfx {
         category,
         decal,
@@ -689,16 +696,18 @@ mod tests {
     #[test]
     fn projected_textures_of_their_own_size_are_decals() {
         let vfxs: Vec<defs::Vfx> = crate::tests::read_all(
-            "[Template VFX]\n{\n\tcategory = VFX\n\tflag permanent\n\tfloat attached_scale = 0\n}\n\
+            "[Template VFX]\n{\n\tcategory = VFX\n\tflag permanent\n\tfloat attached_scale = 0\n\
+             \t[Flags]\n\t{\n\t\tflag random_orientation = false\n\t}\n}\n\
              [Template VFXProjectedTexture inherit=VFX]\n{\n\tcategory = VFXPROJECTEDTEXTURE\n\
              \tpermanent = true\n\tstring texture\n\tfloat texture_size\n\
              \tpoint3 color = 1,1,1\n\tflag respect_lighting = false\n\
              \tstring decal_type = generic\n\tpoint2 decal_fade_time = 0, 0\n\
-             \tflag random_orientation = false\n}\n\
+             \tflag random_orientation = false\n\tfloat rotate_degrees_per_sec = 0\n}\n\
              [Template VFXScorchMark inherit=VFXProjectedTexture]\n{\n\tpermanent = false\n\
              \tdecal_type = scorch\n\trandom_orientation = true\n}\n\
              [Thing Inherit=VFXScorchMark]\n{\n\tIDS = scorch\n\ttexture = Scorch.dds\n\
-             \ttexture_size = 7\n\tduration = 15\n\tdecal_fade_time = 0, 5\n}\n\
+             \ttexture_size = 7\n\tduration = 15\n\tdecal_fade_time = 0, 5\n\
+             \trotate_degrees_per_sec = 75\n}\n\
              [Thing Inherit=VFXProjectedTexture]\n{\n\tIDS = ring\n\ttexture = Ring.dds\n\
              \tattached_scale = 1.5\n\ttexture_size = 3\n}\n\
              [Thing Inherit=VFXProjectedTexture]\n{\n\tIDS = oval\n\ttexture = Oval.dds\n\
@@ -726,6 +735,7 @@ mod tests {
                 lit: false,
                 additive: false,
                 fade: [0.0, 5.0],
+                spin: 75.0,
                 layer: 1,
             })
         );

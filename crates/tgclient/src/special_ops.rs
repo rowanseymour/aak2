@@ -518,7 +518,7 @@ fn mark(
         return;
     };
     let placed = Transform::from_translation(world(x, y, ground.height_at([x, y])))
-        .looking_to(world(0.0, 1.0, 0.0), Vec3::Y);
+        .looking_to(world(0.0, -1.0, 0.0), Vec3::Y);
     let bundle = assets.decal(
         &loaded.game,
         &mut marking.cache,
@@ -724,6 +724,7 @@ pub(crate) mod tests {
             lit: false,
             additive: false,
             fade: [0.0; 2],
+            spin: 0.0,
             layer: 4,
         });
         panel.operations.push(without);

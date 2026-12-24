@@ -15,7 +15,7 @@ mod projectiles;
 mod text;
 mod tint;
 
-use follow::{fade, follow, show_by_time};
+use follow::{fade, follow, lay, show_by_time};
 use notice::{
     AT_WORK, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice, on_shot,
     recrossed,
@@ -621,6 +621,7 @@ impl Plugin for EffectsPlugin {
                 text::letter,
                 text::stand,
                 follow,
+                lay,
                 show_by_time,
                 fade,
                 tint_things,
@@ -1070,6 +1071,7 @@ mod tests {
             lit: false,
             additive: false,
             fade: [2.0, 2.0],
+            spin: 0.0,
             layer: 0,
         };
         let mut lay = |real| {
@@ -1102,6 +1104,79 @@ mod tests {
         world.run_system_cached(fade).unwrap();
         assert_eq!(alpha(&world, &wall), 0.25);
         assert_eq!(alpha(&world, &game), 0.0);
+    }
+
+    #[test]
+    fn pictures_on_the_ground_move_with_their_thing_and_spin() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let root =
+            |x, turn| Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(turn));
+        let lying = |spin, own_way| Lying {
+            decal: tgdata::Decal {
+                texture: String::new(),
+                size: 1.0,
+                colour: [1.0; 3],
+                lit: false,
+                additive: false,
+                fade: [0.0; 2],
+                spin,
+                layer: 0,
+            },
+            on: Some((
+                Entity::PLACEHOLDER,
+                OnThing {
+                    point: Transform::IDENTITY,
+                    offset: Vec3::ZERO,
+                    turn: Quat::IDENTITY,
+                },
+            )),
+            own_way,
+            at: root(0.0, 0.0),
+            spun: 0.0,
+        };
+        let placed = |lying: &Lying, x, turn| {
+            let (a, b) = (lying.placed(), root(x, turn));
+            a.translation.abs_diff_eq(b.translation, 1e-5)
+                && a.rotation.angle_between(b.rotation) < 1e-3
+        };
+        // It turns with its thing, unless it was turned its own way.
+        let there = root(5.0, FRAC_PI_2);
+        let (mut with, mut own) = (lying(0.0, false), lying(0.0, true));
+        assert!(!with.step(Some(&root(0.0, 0.0)), 0.1));
+        assert!(with.step(Some(&there), 0.1) && own.step(Some(&there), 0.1));
+        assert!(placed(&with, 5.0, FRAC_PI_2));
+        assert!(placed(&own, 5.0, 0.0));
+        // Clockwise from above, 90 degrees in a tenth of a second here,
+        // while its thing is still, and back to its facing as it moves.
+        let mut spun = lying(900.0, false);
+        assert!(spun.step(Some(&root(0.0, 0.0)), 0.1));
+        assert!(placed(&spun, 0.0, -FRAC_PI_2));
+        assert!(spun.step(Some(&there), 0.1));
+        assert!(placed(&spun, 5.0, FRAC_PI_2));
+        // One turned its own way spins on as it moves.
+        let mut own = lying(900.0, true);
+        own.step(Some(&there), 0.1);
+        assert!(placed(&own, 5.0, -FRAC_PI_2));
+        // Left behind, it spins on where it was; a paused game stops it.
+        own.on = None;
+        own.step(None, 0.1);
+        assert!(placed(&own, 5.0, PI));
+        assert!(!own.step(None, 0.0));
+        // A long frame spins it no more than a fifth of a second would.
+        let mut slow = lying(450.0, false);
+        slow.step(None, 9.0);
+        assert!(placed(&slow, 0.0, -FRAC_PI_2));
+    }
+
+    #[test]
+    fn pictures_that_end_unseen_go_at_once() {
+        let shown = Visibility::Inherited;
+        assert!(goes_slowly([2.0, 2.0], shown, Some(true)));
+        assert!(goes_slowly([2.0, 2.0], shown, None));
+        assert!(!goes_slowly([2.0, 0.0], shown, Some(true)));
+        assert!(!goes_slowly([2.0, 2.0], shown, Some(false)));
+        // One hidden in the fog with an enemy doesn't show as it goes.
+        assert!(!goes_slowly([2.0, 2.0], Visibility::Hidden, Some(true)));
     }
 
     #[test]

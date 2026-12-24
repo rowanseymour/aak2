@@ -16,7 +16,7 @@ use crate::ui::visible;
 use crate::views::{BuildingView, UnitView};
 use crate::{Drawn, Loaded, Screen, Sim};
 
-use super::follow::{Fading, fade_in, opacity};
+use super::follow::{Fading, Lying, fade_in, opacity};
 use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
 use super::{
@@ -360,9 +360,7 @@ pub(super) fn play(
             _ => None,
         };
         let Some(path) = path else {
-            // A picture stays where it's laid, so not one on what moves.
-            let moves = matches!(by, Some(Subject::Thing(Target::Unit(_))));
-            let Some(decal) = vfx.decal.as_ref().filter(|_| !(moves && attach.is_some())) else {
+            let Some(decal) = vfx.decal.as_ref() else {
                 continue;
             };
             // One made as the match begins is there in full at once.
@@ -396,6 +394,31 @@ pub(super) fn play(
                     settled: false,
                     real: vfx.real_time,
                 });
+            }
+            // Only units move; what's on anything else stays where it's laid.
+            let on_unit = |anchor: Entity| {
+                (views.iter()).any(|(t, v)| matches!(t, Target::Unit(_)) && v.0 == anchor)
+            };
+            let on = attach.filter(|(anchor, _)| on_unit(*anchor));
+            // One facing as a point of its thing does is put back to that
+            // each frame, so never spins
+            // ([effects](../../../../docs/spec/effects.toml#decal-at-location)).
+            let held = attach.is_some() && cue.location.is_some() && !vfx.random_orientation;
+            let spin = if held { 0.0 } else { decal.spin };
+            if on.is_some() || spin != 0.0 {
+                entity.insert(Lying {
+                    decal: Decal {
+                        spin,
+                        ..decal.clone()
+                    },
+                    on,
+                    own_way: vfx.random_orientation,
+                    at: transform,
+                    spun: 0.0,
+                });
+            }
+            if let Some(anchor) = anchor {
+                entity.insert((ScreenTest::As(anchor), OnScreen(seen)));
             }
             if let Some(anchor) = tie(view, anchor, lasts.is_none()) {
                 entity.insert(Tied(anchor));
