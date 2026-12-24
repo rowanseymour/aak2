@@ -287,7 +287,30 @@ impl Player<'_> {
     }
 
     /// The order carried out, answering with what it found, if anything.
+    /// One refused is left aiming nothing.
     pub(super) fn give(&self, order: &Order) -> Result<Value, Value> {
+        self.carry_out(order).inspect_err(|_| self.call_off())
+    }
+
+    /// Calls off what's still being aimed, as a player would, by a right
+    /// click ([commands#click-ends-command]): the next order's first click
+    /// would go to it otherwise. What was refused matters more than whether
+    /// this is, so it says nothing.
+    ///
+    /// [commands#click-ends-command]: ../../../../docs/spec/commands.toml
+    fn call_off(&self) {
+        let Ok(seen) = self.look() else { return };
+        if seen["aiming"] == true {
+            // Anywhere on the map does.
+            let on = json!({"map": seen["camera"]["at"]});
+            let _ = self.ask(
+                "click",
+                json!({"mouse": Mouse::Right, "held": [], "on": on}),
+            );
+        }
+    }
+
+    fn carry_out(&self, order: &Order) -> Result<Value, Value> {
         match order {
             Order::Select { things } => Ok(json!(self.select(things)?)),
             Order::Move { things, to } => {
@@ -349,7 +372,8 @@ impl Player<'_> {
         });
         out.insert("orders".into(), orders.collect());
         if let Some(special) = &command.special {
-            out.insert("special".into(), result(self.special(special)));
+            let called_in = self.special(special).inspect_err(|_| self.call_off());
+            out.insert("special".into(), result(called_in));
         }
         if !command.explain.is_empty() {
             let tips = command.explain.iter().map(|e| result(self.explain(e)));
@@ -373,8 +397,7 @@ impl Player<'_> {
         self.ask("camera", fields)
     }
 
-    /// Calls in a special operation, on its target if it takes one. One
-    /// that waits for a target given none is called off again.
+    /// Calls in a special operation, on its target if it takes one.
     fn special(&self, special: &Special) -> Result<Value, Value> {
         let op = slug(&special.op);
         if let Some(why) = self.look()?["special"]["cannot"][&op].as_str() {
@@ -385,10 +408,7 @@ impl Player<'_> {
         let aiming = self.look()?["aiming"] == true;
         match &special.at {
             Some(at) if aiming => self.aim_at(at),
-            None if aiming => {
-                self.ask("key", json!({"key": "esc"}))?;
-                Err(failed(format!("{} takes an `at`", special.op)))
-            }
+            None if aiming => Err(failed(format!("{} takes an `at`", special.op))),
             _ => Ok(Value::Null),
         }
     }
@@ -498,10 +518,7 @@ impl Player<'_> {
                 )));
             }
             Some(target) => self.aim_at(target)?,
-            None if aiming => {
-                self.ask("key", json!({"key": "esc"}))?;
-                return Err(failed(format!("{action} takes an `at`")));
-            }
+            None if aiming => return Err(failed(format!("{action} takes an `at`"))),
             None => Value::Null,
         };
         Ok(json!(selected))
@@ -815,7 +832,8 @@ mod tests {
     }
 
     /// A game of one paused match, whose look is what's given, keeping
-    /// what's asked of it.
+    /// what's asked of it. Pressing an action in `aims` aims it, which only
+    /// a right click ends: a left click goes to it, and selects nothing.
     struct Fake {
         asked: RefCell<Vec<Value>>,
         seen: RefCell<Value>,
@@ -844,6 +862,16 @@ mod tests {
             match request["request"].as_str() {
                 Some("look") => Ok(seen.clone()),
                 Some("ui") => Ok(json!({"buttons": seen["buttons"]})),
+                Some("press") if is_in(&seen["aims"], &request["button"]) => {
+                    seen["aiming"] = json!(true);
+                    Ok(Value::Null)
+                }
+                Some("click") if seen["aiming"] == true => {
+                    if request["mouse"] == json!(Mouse::Right) {
+                        seen["aiming"] = json!(false);
+                    }
+                    Ok(Value::Null)
+                }
                 Some("click") if request["on"]["object"].is_number() => {
                     seen["selected"] = json!([request["on"]["object"]]);
                     Ok(Value::Null)
@@ -853,8 +881,13 @@ mod tests {
         }
     }
 
+    fn is_in(list: &Value, item: &Value) -> bool {
+        list.as_array().is_some_and(|l| l.contains(item))
+    }
+
     fn match_of(things: Value) -> Value {
         json!({"time": 0.0, "paused": true, "selected": [], "buttons": [],
+               "camera": {"at": [50.0, 60.0]},
                "resources": {"money": 100.0}, "things": things})
     }
 
@@ -902,12 +935,28 @@ mod tests {
         assert!(!(fake.asked.borrow().iter()).any(|r| r["request"] == "advance"));
     }
 
+    /// Two trucks, with `aims` the buttons that aim something.
+    fn trucks(aims: Value) -> Fake {
+        let truck = |id: u32| {
+            json!({"section": "mine", "kind": "organization", "template": "truck",
+                   "id": id, "at": [10.0, 10.0], "moving": false})
+        };
+        let mut seen = match_of(json!([truck(1), truck(2)]));
+        seen["aims"] = aims;
+        Fake::new(seen)
+    }
+
+    /// The right clicks asked for, by what they were on.
+    fn called_off(fake: &Fake) -> Vec<Value> {
+        (fake.asked.borrow().iter())
+            .filter(|r| r["request"] == "click" && r["mouse"] == json!(Mouse::Right))
+            .map(|r| r["on"].clone())
+            .collect()
+    }
+
     #[test]
     fn an_action_that_waits_for_a_target_given_none_is_called_off() {
-        let mut seen = match_of(json!([{"section": "mine", "kind": "organization",
-            "template": "squad", "id": 1, "at": [10.0, 10.0], "moving": false}]));
-        seen["aiming"] = json!(true);
-        let fake = Fake::new(seen);
+        let fake = trucks(json!(["action.unpack"]));
         let order = Order::Action {
             action: "unpack".into(),
             things: vec![Thing::Id(1)],
@@ -915,8 +964,50 @@ mod tests {
         };
         let refused = Player { game: &fake }.give(&order);
         assert_eq!(refused, Err(failed("unpack takes an `at`")));
-        let asked = fake.asked.borrow();
-        assert_eq!(asked.last().unwrap()["key"], "esc");
+        assert_eq!(called_off(&fake), [json!({"map": [50.0, 60.0]})]);
+        // Escape would open the game menu.
+        assert!(!fake.asked.borrow().iter().any(|r| r["request"] == "key"));
+    }
+
+    #[test]
+    fn an_order_after_one_refused_while_aiming_is_given() {
+        // A place it can't go, and a target that's gone.
+        for refused in [
+            json!({"things": [1], "do": "unpack", "at": [30, 30]}),
+            json!({"things": [1], "do": "kill", "at": 99}),
+        ] {
+            let fake = trucks(json!(["action.unpack", "action.kill"]));
+            let command = Command::read(json!({
+                "orders": [refused, {"things": [2], "do": "move", "at": [40, 40]}],
+            }))
+            .unwrap();
+            let taken = Player { game: &fake }.take(&command);
+            assert!(taken["orders"][0]["refused"].is_object(), "{taken}");
+            assert_eq!(taken["orders"][1]["ok"], json!([2]), "{taken}");
+            assert_eq!(fake.seen.borrow()["aiming"], false);
+        }
+    }
+
+    #[test]
+    fn a_refused_special_operation_is_called_off() {
+        for special in [json!({"op": "drop"}), json!({"op": "drop", "at": 99})] {
+            let button = crate::special_ops::called("drop");
+            let fake = trucks(json!([button]));
+            let command = Command::read(json!({"special": special})).unwrap();
+            let taken = Player { game: &fake }.take(&command);
+            assert!(taken["special"]["refused"].is_object(), "{taken}");
+            assert_eq!(fake.seen.borrow()["aiming"], false);
+        }
+    }
+
+    #[test]
+    fn an_order_refused_with_nothing_aimed_right_clicks_nothing() {
+        let fake = trucks(json!([]));
+        let order = Order::Select {
+            things: vec![Thing::Id(9)],
+        };
+        Player { game: &fake }.give(&order).unwrap_err();
+        assert!(called_off(&fake).is_empty());
     }
 
     #[test]
@@ -924,7 +1015,7 @@ mod tests {
         let mut seen = match_of(json!([{"section": "mine", "kind": "building",
             "template": "usa_hq_airborne", "id": 7, "at": [10.0, 10.0], "moving": false}]));
         seen["buttons"] = json!([{"id": "action.recruit-location.squad"}]);
-        seen["aiming"] = json!(true);
+        seen["aims"] = json!(["action.recruit-location.squad"]);
         let refused = |fits: Value| {
             let mut seen = seen.clone();
             seen["fits"] = fits;
