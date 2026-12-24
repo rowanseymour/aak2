@@ -42,6 +42,8 @@ pub struct Vfx {
     pub tint: Option<VfxTint>,
     /// For a picture laid on the ground, how.
     pub decal: Option<Decal>,
+    /// For a picture laid on the ground round its thing, how.
+    pub fitted: Option<Fitted>,
     /// For a line of text, how.
     pub text: Option<VfxText>,
 }
@@ -90,6 +92,28 @@ pub struct Decal {
     pub spin: f32,
     /// Those of a higher layer are drawn over those of a lower.
     pub layer: u8,
+}
+
+/// How a [`Vfx`] that's a picture laid on the ground round what it's
+/// attached to shows, sized by [`OvalMarks`](crate::OvalMarks).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fitted {
+    /// Archive path of the picture.
+    pub texture: String,
+    /// World units across it is, for a thing too small to size it by.
+    pub size: f32,
+}
+
+/// The effects drawn over a thing for the player, by id: `None` for one it
+/// doesn't have.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThingMarks {
+    /// While it's selected.
+    pub selected: Option<Id>,
+    /// While the pointer's on it, or it flashes as a target.
+    pub focused: Option<Id>,
+    /// The bar showing its health; things without a body have none.
+    pub health_bar: Option<Id>,
 }
 
 /// The kinds of picture laid on the ground, the lowest first.
@@ -259,6 +283,20 @@ impl GameData {
         }
     }
 
+    /// What marks each template's things and shows their health, by
+    /// template id
+    /// ([selection](../../../docs/spec/selection.toml#selection-marks),
+    /// [object display](../../../docs/spec/object-display.toml#health-bar-vfx)).
+    pub fn thing_marks(&self) -> HashMap<Id, ThingMarks> {
+        let usual = not_null(self.avar(|v| v.vfx_health_bar.clone()));
+        self.by_template(|t| Some(thing_marks(t, usual.as_ref())))
+    }
+
+    /// The bar showing how full a relay's supply stockpile is.
+    pub fn stockpile_bar(&self) -> Option<Id> {
+        not_null(self.avar(|v| v.vfx_supply_stockpile_bar.clone()))
+    }
+
     /// Every visual effect, by id.
     pub fn vfx(&self) -> Arc<HashMap<Id, Vfx>> {
         self.kept("vfx", || self.read_vfx())
@@ -315,6 +353,19 @@ impl GameData {
     }
 }
 
+/// What marks `thing`, whose health shows in the `usual` bar if it names
+/// none.
+fn thing_marks(thing: &defs::Thing, usual: Option<&Id>) -> ThingMarks {
+    let view = thing.view.as_ref();
+    let body = thing.body_component.as_ref();
+    ThingMarks {
+        selected: not_null(view.and_then(|v| v.selected_vfx.clone())),
+        focused: not_null(view.and_then(|v| v.focused_vfx.clone())),
+        health_bar: body
+            .and_then(|b| not_null(b.health_bar_vfx_ids.clone()).or_else(|| usual.cloned())),
+    }
+}
+
 /// Whether a thing's `category` makes it a visual effect.
 fn is_vfx_category(category: &str) -> bool {
     category
@@ -342,6 +393,12 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &S
     // own size.
     let shaped = v.oval_shape == Some(true) || v.attached_shape == Some(true);
     let own_size = v.attached_scale.unwrap_or(0.0) == 0.0 && !shaped;
+    let fitted = (texture.clone())
+        .filter(|_| category.starts_with("VFXPROJECTEDTEXTURE") && v.oval_shape == Some(true))
+        .map(|texture| Fitted {
+            texture,
+            size: v.texture_size.unwrap_or(0.0),
+        });
     let decal = texture
         .filter(|_| category.starts_with("VFXPROJECTEDTEXTURE") && own_size)
         .map(|texture| Decal {
@@ -363,6 +420,7 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &S
     Vfx {
         category,
         decal,
+        fitted,
         model,
         texture_dirs: texture_dirs(&v.texture_search_path),
         permanent: v.permanent.unwrap_or(false),
@@ -659,6 +717,7 @@ mod tests {
                 gyroscope: true,
                 tint: None,
                 decal: None,
+                fitted: None,
                 text: None,
             }
         );
@@ -691,6 +750,40 @@ mod tests {
         assert_eq!(text.text, "Missing Name");
         assert_eq!(text.font, Some(Id::from("large_outline")));
         assert_eq!((text.colour, text.rise), ([1.0; 3], 10.0));
+    }
+
+    #[test]
+    fn a_thing_with_a_body_shows_its_health_in_its_own_bar_or_the_usual_one() {
+        let things: Vec<defs::Thing> = crate::tests::read_all(
+            "[Template Object]\n{\n\t[View]\n\t{\n\t\tselected_vfx = selected_circle\n\
+             \t\tfocused_vfx = focused_circle\n\t}\n}\n\
+             [Thing Template=Object]\n{\n\tIDS = tank\n\t[BodyComponent]\n\t{\n\
+             \t\thealth_bar_vfx_ids = NULL\n\t}\n}\n\
+             [Thing Template=Object]\n{\n\tIDS = depot\n\t[View]\n\t{\n\
+             \t\tfocused_vfx = focused_square\n\t}\n\t[BodyComponent]\n\t{\n\
+             \t\thealth_bar_vfx_IDS = medium_bar\n\t}\n}\n\
+             [Thing Template=Object]\n{\n\tIDS = flare\n\t[View]\n\t{\n\
+             \t\tselected_vfx = NULL\n\t}\n}\n",
+            "Thing",
+        );
+        let usual = Id::from("small_bar");
+        let marks: Vec<ThingMarks> = (things.iter())
+            .map(|t| thing_marks(t, Some(&usual)))
+            .collect();
+        let of = |selected: Option<&str>, focused: &str, bar: Option<&str>| ThingMarks {
+            selected: selected.map(Id::from),
+            focused: Some(Id::from(focused)),
+            health_bar: bar.map(Id::from),
+        };
+        let circle = Some("selected_circle");
+        assert_eq!(
+            marks,
+            [
+                of(circle, "focused_circle", Some("small_bar")),
+                of(circle, "focused_square", Some("medium_bar")),
+                of(None, "focused_circle", None),
+            ]
+        );
     }
 
     #[test]
@@ -741,7 +834,13 @@ mod tests {
         );
         // One sized or shaped by what it's attached to isn't.
         assert_eq!(read("Effects/Ring.dds").decal, None);
-        assert_eq!(read("Effects/Oval.dds").decal, None);
+        let oval = read("Effects/Oval.dds");
+        assert_eq!(oval.decal, None);
+        let fitted = Fitted {
+            texture: "Effects/Oval.dds".to_string(),
+            size: 2.0,
+        };
+        assert_eq!(oval.fitted, Some(fitted));
     }
 
     #[test]

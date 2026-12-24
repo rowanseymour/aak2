@@ -2,14 +2,14 @@
 //! is selected: rings and squares on the ground, white and tinted as they're
 //! drawn, health bars that face the screen, and organizations' banners.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::image::{CompressedImageFormats, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use nif::{Nif, Object};
 use tgck::map::CELL_SIZE;
-use tgdata::{BannerDecal, GameData, Id};
+use tgdata::{BannerDecal, GameData, Id, Vfx};
 use tgdata::{Footing, Shape};
 use tgmap::{Division, Ground, from_local};
 
@@ -25,80 +25,80 @@ use crate::{meshes, textures};
 /// How far over the ground a mark floats, so the ground doesn't cut it.
 const LIFT: f32 = 0.05;
 
-/// The images the overlays are drawn with.
-#[derive(Resource, Clone)]
-pub struct OverlayImages {
-    /// A thick ring that fills its square, edge to edge.
-    pub ring: Option<Handle<Image>>,
-    /// A square outline, broken mid-side, inset from its edges by
-    /// [`SQUARE_INSET`] of its size.
-    pub square: Option<Handle<Image>>,
-    /// A unit's health bar, full first and empty last.
-    pub health: Vec<Handle<Image>>,
-    /// A building's, the same but longer.
-    pub building_health: Vec<Handle<Image>>,
-    /// A relay's supply stockpile bar, likewise.
-    pub stockpile: Vec<Handle<Image>>,
+/// The bars that show things' health and relays' supply, each a [`Vfx`]'s
+/// model.
+#[derive(Resource, Clone, Default)]
+pub struct Bars {
+    of: HashMap<Id, Bar>,
 }
 
-/// The share of the square image's size between each edge and its outline.
-pub const SQUARE_INSET: f32 = 34.0 / 256.0;
+/// A bar, drawn square to the screen.
+#[derive(Clone)]
+pub struct Bar {
+    /// What it shows, full first and empty last.
+    frames: Vec<Handle<Image>>,
+    /// Its width and height in world units, as its model has them.
+    pub size: Vec2,
+}
 
-/// A unit's health bar's width and height in world units; they're drawn
-/// that size at the unit, but square to the screen.
-pub const HEALTH_BAR: Vec2 = Vec2::new(1.12, 0.16);
-
-/// A building's health bar's, likewise.
-pub const BUILDING_HEALTH_BAR: Vec2 = Vec2::new(3.35, 0.16);
-
-impl OverlayImages {
+impl Bars {
+    /// Loads those of `ids` that `vfx` gives a model.
     pub fn load(
         game: &GameData,
+        vfx: &HashMap<Id, Vfx>,
+        ids: HashSet<Id>,
         images: &mut Assets<Image>,
         formats: CompressedImageFormats,
     ) -> Self {
-        // Marks on the ground, drawn with the world.
-        let mut texture = |name| Some(images.add(textures::read(game, name, formats, false)?));
-        let ring = texture("Effects/Selection/FocusedCircle.dds");
-        let square = texture("Effects/Selection/FocusedSquare.dds");
-        let mut bar = |name: &str| -> Vec<Handle<Image>> {
-            game.read(name)
-                .and_then(|b| Nif::parse(&b).map_err(|e| warn!("{name}: {e}")).ok())
-                .map(|nif| frames(&nif, formats))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|i| images.add(i))
-                .collect()
-        };
-        let health = bar("Effects/HealthBar/HealthBar.nif");
-        let building_health = bar("Effects/HealthBar/HealthBarMedium.nif");
-        let stockpile = bar("Effects/SupplyStockpileBar/SupplyStockpileBar.nif");
-        OverlayImages {
-            ring,
-            square,
-            health,
-            building_health,
-            stockpile,
+        let mut bars = Bars::default();
+        for id in ids {
+            let model = vfx.get(&id).and_then(|v| v.model.as_deref());
+            let bar = model.and_then(|path| {
+                let nif = Nif::parse(&game.read(path)?);
+                let nif = nif.map_err(|e| warn!("{path}: {e}")).ok()?;
+                let frames = frames(&nif, formats).into_iter();
+                Some(Bar {
+                    frames: frames.map(|i| images.add(i)).collect(),
+                    size: strip_size(&nif)?,
+                })
+            });
+            match bar {
+                Some(bar) => drop(bars.of.insert(id, bar)),
+                None => debug!("no bar to draw for {id}"),
+            }
         }
+        bars
     }
 
-    /// The health bar for a unit with `share` of its health left.
-    pub fn health_bar(&self, share: f32) -> Option<&Handle<Image>> {
-        bar_frame(&self.health, share)
-    }
-
-    /// The health bar for a building with `share` of its health left.
-    pub fn building_health_bar(&self, share: f32) -> Option<&Handle<Image>> {
-        bar_frame(&self.building_health, share)
-    }
-
-    /// The bar for a relay with `share` of its supply stockpile left.
-    pub fn stockpile_bar(&self, share: f32) -> Option<&Handle<Image>> {
-        bar_frame(&self.stockpile, share)
+    pub fn get(&self, id: &Id) -> Option<&Bar> {
+        self.of.get(id)
     }
 }
 
-/// Of a health bar's frames, the one for `share` of health left.
+impl Bar {
+    /// What it shows with `share` of what it measures left.
+    pub fn frame(&self, share: f32) -> Option<&Handle<Image>> {
+        bar_frame(&self.frames, share)
+    }
+}
+
+/// The length and width of the flat strip a bar's model is.
+fn strip_size(nif: &Nif) -> Option<Vec2> {
+    let placed = nif.shapes().into_iter().next()?;
+    let geometry = nif.get_as::<nif::Geometry>(placed.shape.data)?;
+    let points = geometry.positions.iter().map(|&p| Vec3::from(p));
+    let (low, high) = points.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+    let mut sides = ((high - low) * placed.transform.scale).to_array();
+    sides.sort_by(|a, b| b.total_cmp(a));
+    (sides[1] > 0.0).then_some(Vec2::new(sides[0], sides[1]))
+}
+
+/// The image at `path`, for a mark on the ground, drawn with the world.
+pub fn mark_image(game: &GameData, path: &str, formats: CompressedImageFormats) -> Option<Image> {
+    textures::read(game, path, formats, false)
+}
+
+/// Of a bar's frames, the one for `share` left.
 fn bar_frame(frames: &[Handle<Image>], share: f32) -> Option<&Handle<Image>> {
     let last = frames.len().checked_sub(1)?;
     let empty = ((1.0 - share.clamp(0.0, 1.0)) * last as f32).round() as usize;
@@ -977,24 +977,29 @@ mod tests {
 
     #[test]
     fn health_bars_empty_only_with_no_health_left() {
-        let frames = OverlayImages {
-            ring: None,
-            square: None,
-            health: (0..33)
+        let bar = Bar {
+            frames: (0..33)
                 .map(|i| Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(i), default()))
                 .collect(),
-            building_health: Vec::new(),
-            stockpile: Vec::new(),
+            size: Vec2::ONE,
         };
-        let frame = |share| {
-            frames
-                .health
-                .iter()
-                .position(|h| Some(h) == frames.health_bar(share))
-        };
+        let frame = |share| bar.frames.iter().position(|h| Some(h) == bar.frame(share));
         assert_eq!(frame(1.0), Some(0));
         assert_eq!(frame(0.5), Some(16));
         assert_eq!(frame(0.001), Some(31));
         assert_eq!(frame(0.0), Some(32));
+    }
+
+    #[test]
+    fn a_bar_is_the_size_of_its_models_strip_whichever_way_it_stands() {
+        let mut nif = banner_model(None);
+        assert_eq!(strip_size(&nif), Some(Vec2::new(2.0, 1.0)));
+        for object in &mut nif.objects {
+            if let Object::Geometry(g) = object {
+                g.positions = vec![[0.0, -0.08, -0.56], [0.0, 0.08, 0.56]];
+            }
+        }
+        let size = strip_size(&nif).unwrap();
+        assert!(size.abs_diff_eq(Vec2::new(1.12, 0.16), 1e-5), "{size}");
     }
 }

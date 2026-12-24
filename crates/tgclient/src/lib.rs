@@ -134,7 +134,7 @@ use commanding::{choose_formation, keep_selection, select, selection_sounds};
 use loading::{
     LoadingScreen, Pending, StageWords, join, load, open_screen, own_game, ready, stop_awaiting,
 };
-use marks::{TINTS, setup_overlays, show_focus, show_health};
+use marks::{TINTS, setup_overlays, show_focus, show_health, show_model_marks};
 use orders::Orders;
 use pointing::focus;
 use selection::Selection;
@@ -976,7 +976,7 @@ fn plays(app: &mut App) {
                 clear_scenery,
                 sunlight::follow,
                 selection_sounds,
-                (marks::flash, show_focus).chain(),
+                (marks::flash, show_focus, show_model_marks).chain(),
                 supply::show_border,
                 idle::refresh,
                 (

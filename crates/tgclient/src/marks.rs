@@ -1,40 +1,113 @@
-//! What's drawn on the map over what's selected or focused: rings,
-//! the selection box and health bars, in each side's tint.
+//! What's drawn on the map over what's selected or focused: the marks and
+//! health bars each thing's template names, and the selection box.
+
+use std::collections::{HashMap, HashSet};
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use tgdata::{Footing, Shape};
-use tgrender::MapObject;
+use tgdata::{Fitted, Footing, Id, ThingMarks};
 use tgrender::camera::RtsCamera;
 use tgrender::decals::DecalMaterial;
-use tgrender::models::{Footprint, GroundSize};
-use tgrender::overlay::{self, BUILDING_HEALTH_BAR, HEALTH_BAR, Mark, OverlayImages, SQUARE_INSET};
+use tgrender::models::GroundSize;
+use tgrender::overlay::{self, Bars, Mark};
 use tgrender::space::world;
+use tgrender::{MapAssets, MapObject, Tint};
 use tgsim::{Moved, Relation, World};
 
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
 use crate::views::{BuildingView, UnitView, Viewed};
-use crate::{Focus, Loaded, Local, Screen, Selection, Sim, ui};
+use crate::{Drawn, Focus, Loaded, Local, Screen, Selection, Sim, flares, ui};
 
-/// The flat square marks are drawn on and their materials, one per
-/// [`TINTS`].
+/// What things are marked with and how each mark is drawn.
 #[derive(Resource)]
 pub(crate) struct Marks {
-    /// How units' marks are sized to them.
+    /// How marks round their things are sized to them.
     ovals: tgdata::OvalMarks,
+    /// The flat square marks on the ground are drawn on.
     square: Handle<Mesh>,
-    rings: [Handle<DecalMaterial>; 3],
-    squares: [Handle<DecalMaterial>; 3],
+    /// What marks each template's things.
+    of: HashMap<Id, ThingMarks>,
+    /// How each effect that marks things is drawn.
+    looks: HashMap<Id, MarkLook>,
+    /// The bar showing a relay's supply stockpile.
+    stockpile: Option<Id>,
+}
+
+/// How an effect that marks things is drawn.
+enum MarkLook {
+    /// A picture on the ground round the thing, in one material for each
+    /// of [`TINTS`], and how many world units across it is for a thing too
+    /// small to size it by.
+    Ground([Handle<DecalMaterial>; 3], f32),
+    /// A model where the thing is.
+    Model {
+        path: String,
+        texture_dirs: Vec<String>,
+    },
+}
+
+impl Marks {
+    /// The bar showing the health of `template`'s things.
+    fn health_bar(&self, template: &Id) -> Option<&Id> {
+        self.of.get(template)?.health_bar.as_ref()
+    }
+
+    /// The effects marking one of `template`'s things, by whether it's
+    /// `selected` and `focused`.
+    fn on(&self, template: &Id, selected: bool, focused: bool) -> impl Iterator<Item = &Id> {
+        let of = self.of.get(template);
+        of.into_iter()
+            .flat_map(move |m| marking(m, selected, focused))
+    }
+}
+
+/// Which of `marks` show on a thing by whether it's `selected` and
+/// `focused`: one whose health bar shows it's selected has no other mark for
+/// that ([selection](../../../docs/spec/selection.toml#selected-mark)).
+fn marking(marks: &ThingMarks, selected: bool, focused: bool) -> impl Iterator<Item = &Id> {
+    let selected = (marks.selected.as_ref()).filter(|_| selected && marks.health_bar.is_none());
+    let focused = marks.focused.as_ref().filter(|_| focused);
+    selected.into_iter().chain(focused)
+}
+
+/// A thing that's marked, a flare by its id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Marked {
+    Unit(usize),
+    Building(usize),
+    Flare(u32),
+}
+
+/// A mark to draw on `thing`: the effect it is, where it goes and which of
+/// [`TINTS`] it's in.
+struct Wanted<'a> {
+    thing: Marked,
+    vfx: &'a Id,
+    position: [f32; 2],
+    facing: [f32; 2],
+    /// Twice how far the thing reaches across and along the ground.
+    reach: [f32; 2],
+    /// Where a mark that's a model stands.
+    stands: Vec3,
+    tint: usize,
+}
+
+/// The marks that are models: those wanted this frame, each with where it
+/// stands and its tint, and those drawn; `None` for one that can't be.
+#[derive(Resource, Default)]
+pub(crate) struct ModelMarks {
+    wanted: Vec<((Marked, Id), Vec3, usize)>,
+    drawn: HashMap<(Marked, Id), Option<Entity>>,
 }
 
 /// The box drawn while dragging to select organizations.
 #[derive(Component)]
 pub(crate) struct SelectionBox;
 
-/// The square under a focused building, draped over the ground in a mesh of
-/// its own: which building and how big.
-#[derive(Component)]
-pub(crate) struct DrapedMark(pub(crate) usize, pub(crate) Vec2);
+/// A mark round a building, draped over the ground in a mesh of its own:
+/// which building, how big, and the effect it is.
+#[derive(Component, Clone, PartialEq)]
+pub(crate) struct DrapedMark(usize, Vec2, Id);
 
 /// The things flashing as targets, each with when it began on the real
 /// clock, and how many of the sim's scripted shows have been looked at.
@@ -168,17 +241,50 @@ pub(crate) fn setup_overlays(
     mut images: ResMut<Assets<Image>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
-    let images = OverlayImages::load(&loaded.game, &mut images, formats.0);
-    let mut tinted = |image: &Option<Handle<Image>>| {
-        TINTS.map(|c| materials.add(overlay::ground_mark_material(image.clone(), c)))
-    };
+    let game = &loaded.game;
+    let vfx = game.vfx();
+    let of = game.thing_marks();
+    let stockpile = game.stockpile_bar();
+    let bars: HashSet<Id> = (of.values().filter_map(|m| m.health_bar.clone()))
+        .chain(stockpile.clone())
+        .collect();
+    commands.insert_resource(Bars::load(game, &vfx, bars, &mut images, formats.0));
+    let mut looks = HashMap::new();
+    for id in of
+        .values()
+        .flat_map(|m| [&m.selected, &m.focused])
+        .flatten()
+    {
+        if looks.contains_key(id) {
+            continue;
+        }
+        let Some(v) = vfx.get(id) else {
+            continue;
+        };
+        let look = match (&v.fitted, &v.model) {
+            (Some(Fitted { texture, size }), _) => {
+                let image = overlay::mark_image(game, texture, formats.0).map(|i| images.add(i));
+                let tinted =
+                    TINTS.map(|c| materials.add(overlay::ground_mark_material(image.clone(), c)));
+                MarkLook::Ground(tinted, *size)
+            }
+            (None, Some(path)) => MarkLook::Model {
+                path: path.clone(),
+                texture_dirs: v.texture_dirs.clone(),
+            },
+            // Such as the world map's, which tint their territory.
+            (None, None) => continue,
+        };
+        looks.insert(id.clone(), look);
+    }
     commands.insert_resource(Marks {
-        ovals: loaded.game.oval_marks(),
+        ovals: game.oval_marks(),
         square: meshes.add(overlay::flat_square()),
-        rings: tinted(&images.ring),
-        squares: tinted(&images.square),
+        of,
+        looks,
+        stockpile,
     });
-    commands.insert_resource(images);
+    commands.insert_resource(ModelMarks::default());
     commands.insert_resource(Flashes::new(loaded.game.target_flash()));
     commands.spawn((
         SelectionBox,
@@ -218,11 +324,8 @@ type ShownMark = (
     &'static mut Visibility,
 );
 
-/// How wide the ring round a flare under the cursor is, about its rings'.
-const FLARE_RING: f32 = 3.0;
-
-/// Rings the units of the organization under the cursor, and the flare
-/// under it or selected, and squares the building under it, each mark sized to the model's footprint.
+/// Marks what's selected, under the cursor or flashing as its template says
+/// ([selection](../../../docs/spec/selection.toml#selection-marks)).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_focus(
     mut commands: Commands,
@@ -232,46 +335,52 @@ pub(crate) fn show_focus(
     loaded: Res<Loaded>,
     local: Res<Local>,
     marks: Res<Marks>,
+    mut models: ResMut<ModelMarks>,
     (fixed, real): (Res<Time<Fixed>>, Res<Time<Real>>),
     (flashes, fog): (Res<Flashes>, Res<crate::fog::Fog>),
     units: Query<(&UnitView, Option<&GroundSize>)>,
     viewed: Res<Viewed>,
-    buildings: Query<(&BuildingView, &MapObject, Option<&Footprint>)>,
+    buildings: Query<(&BuildingView, &MapObject, Option<&GroundSize>)>,
     mut shown: Query<ShownMark, (With<Mark>, Without<DrapedMark>)>,
     mut draped: Query<(Entity, &DrapedMark, &mut MeshMaterial3d<DecalMaterial>)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    // The ring fills its image but for a thin margin.
-    const RING_FILL: f32 = 238.0 / 256.0;
-    // The size the units' mark textures are given across
-    // (`VFXProjectedTextureOval`'s `texture_size`).
-    const OVAL_TEXTURE: f32 = 2.0;
     let ground = &loaded.map.ground;
     let t = fixed.overstep_fraction();
     let now = real.elapsed_secs();
+    let cutscene = sim.0.triggers.cutscene;
     let mut wanted = Vec::new();
-    let mut squares = Vec::new();
     // Nothing's focused in a scripted scene (`pointing::unfocus`).
     let focus = *focus;
-    // A flare is ringed while it's selected, and while it's pointed at.
-    let flares = [selection.flare().filter(|_| !sim.0.triggers.cutscene)]
-        .into_iter()
-        .chain([match focus {
-            Focus::Flare(id) => Some(id),
-            _ => None,
-        }]);
-    for id in flares.flatten() {
-        if let Some(flare) = sim.0.flare(id) {
-            let material = &marks.rings[tint(&sim.0, local.0, flare.owner)];
-            let at = sim.0.flare_position(flare);
-            let size = Vec2::splat(FLARE_RING) / RING_FILL;
-            let transform = overlay::mark_transform(ground, Footing::Ground, at, [0.0, 1.0], size);
-            wanted.push((transform, material.clone()));
+    // Nor does anything show that it's selected.
+    let selected = |thing: Marked| {
+        !cutscene
+            && match thing {
+                Marked::Unit(u) => {
+                    let r = sim.0.units[u].organization;
+                    selection.organizations().contains(&r)
+                }
+                Marked::Building(b) => selection.building() == Some(b),
+                Marked::Flare(id) => selection.flare() == Some(id),
+            }
+    };
+    for flare in &sim.0.flares {
+        let thing = Marked::Flare(flare.id);
+        let focused = focus == Focus::Flare(flare.id);
+        for vfx in marks.on(&flare.template, selected(thing), focused) {
+            wanted.push(Wanted {
+                thing,
+                vfx,
+                position: sim.0.flare_position(flare),
+                facing: [0.0, 1.0],
+                reach: [0.0; 2],
+                stands: flares::drawn_at(&sim.0, ground, flare),
+                tint: tint(&sim.0, local.0, flare.owner),
+            });
         }
     }
     // What's focused, and what flashes where the player can see it, each
     // marked on the flash's beat while it flashes.
-    let cutscene = sim.0.triggers.cutscene;
     let flashed = flashes.flashing().filter(|_| !cutscene);
     let mut ringed: Vec<usize> = Vec::new();
     let mut boxed: Vec<usize> = Vec::new();
@@ -291,48 +400,93 @@ pub(crate) fn show_focus(
             _ => {}
         }
     }
+    let reach = |size: Option<&GroundSize>| size.map_or([0.0; 2], |g| g.0.to_array());
     for (view, ground_size) in &units {
         let u = view.unit;
         let unit = &sim.0.units[u];
-        if !ringed.contains(&u) || !unit.alive() {
+        let thing = Marked::Unit(u);
+        let selected = selected(thing);
+        if !(ringed.contains(&u) || selected) || !unit.alive() {
             continue;
         }
         let focused = focus == Focus::Organization(unit.organization);
-        if !flashes.marked(Flashed::Unit(u), focused, now) {
-            continue;
-        }
+        let focused = ringed.contains(&u) && flashes.marked(Flashed::Unit(u), focused, now);
+        let position = unit.drawn_at(t);
+        let [x, y] = position;
         let owner = sim.0.organizations[unit.organization].owner;
-        let material = &marks.rings[tint(&sim.0, local.0, owner)];
-        let at = unit.drawn_at(t);
-        let reach = ground_size.map_or([0.0; 2], |g| g.0.to_array());
-        let size = Vec2::from(marks.ovals.size(reach, OVAL_TEXTURE));
-        // On the land's height even under a ship, where the water covers it.
-        let transform = overlay::mark_transform(ground, Footing::Ground, at, unit.facing, size);
-        wanted.push((transform, material.clone()));
+        for vfx in marks.on(&unit.template, selected, focused) {
+            wanted.push(Wanted {
+                thing,
+                vfx,
+                position,
+                facing: unit.facing,
+                reach: reach(ground_size),
+                stands: world(x, y, ground.stand_at(view.footing, position)),
+                tint: tint(&sim.0, local.0, owner),
+            });
+        }
     }
-    for b in boxed {
+    let picked = selection.building().filter(|b| !boxed.contains(b));
+    for b in boxed.iter().copied().chain(picked) {
+        let thing = Marked::Building(b);
         let focused = focus == Focus::Building(b);
-        if !flashes.marked(Flashed::Building(b), focused, now) {
-            continue;
-        }
+        let focused = boxed.contains(&b) && flashes.marked(Flashed::Building(b), focused, now);
         let building = &sim.0.buildings[b];
-        let material = &marks.squares[tint(&sim.0, local.0, building.owner)];
         let view = viewed.building(b).and_then(|e| buildings.get(e).ok());
-        if let Some((_, object, footprint)) = view {
-            let [fx, fy, _] = object.0.head.facing;
-            let size = claimed_size(building, footprint) / (1.0 - 2.0 * SQUARE_INSET);
-            squares.push((b, size, [fx, fy], material.clone()));
+        let Some((view, object, ground_size)) = view else {
+            continue;
+        };
+        let [fx, fy, _] = object.0.head.facing;
+        let [x, y] = building.position;
+        for vfx in marks.on(&building.template, selected(thing), focused) {
+            wanted.push(Wanted {
+                thing,
+                vfx,
+                position: building.position,
+                facing: [fx, fy],
+                reach: reach(ground_size),
+                stands: world(x, y, view.placed.y),
+                tint: tint(&sim.0, local.0, building.owner),
+            });
         }
     }
-    // Each square keeps its mesh while its building and size stay.
+    models.wanted.clear();
+    let mut flat = Vec::new();
+    let mut squares = Vec::new();
+    for w in wanted {
+        let (tints, texture) = match marks.looks.get(w.vfx) {
+            Some(MarkLook::Ground(tints, texture)) => (tints, *texture),
+            Some(MarkLook::Model { .. }) => {
+                let key = (w.thing, w.vfx.clone());
+                models.wanted.push((key, w.stands, w.tint));
+                continue;
+            }
+            None => continue,
+        };
+        let size = Vec2::from(marks.ovals.size(w.reach, texture));
+        let material = tints[w.tint].clone();
+        match w.thing {
+            // Too wide to lie on the ground as one plane.
+            Marked::Building(b) => {
+                let mark = DrapedMark(b, size, w.vfx.clone());
+                squares.push((mark, w.facing, material));
+            }
+            // On the land's height even under a ship, where the water
+            // covers it.
+            Marked::Unit(_) | Marked::Flare(_) => {
+                let footing = Footing::Ground;
+                let at = overlay::mark_transform(ground, footing, w.position, w.facing, size);
+                flat.push((at, material));
+            }
+        }
+    }
+    // Each square keeps its mesh while its building, size and effect stay.
     let mut kept = vec![false; squares.len()];
     for (entity, mark, mut material) in &mut draped {
-        let same = |(i, (b, size, ..)): &(usize, &(usize, Vec2, [f32; 2], _))| {
-            !kept[*i] && mark.0 == *b && mark.1 == *size
-        };
-        match squares.iter().enumerate().find(same).map(|(i, _)| i) {
+        let same = (0..squares.len()).find(|&i| !kept[i] && squares[i].0 == *mark);
+        match same {
             Some(i) => {
-                let m = &squares[i].3;
+                let m = &squares[i].2;
                 if material.0 != *m {
                     material.0 = m.clone();
                 }
@@ -342,19 +496,20 @@ pub(crate) fn show_focus(
         }
     }
     let missing = squares.into_iter().zip(kept).filter(|(_, kept)| !kept);
-    for ((b, size, facing, material), _) in missing {
-        let mesh = overlay::draped_square(ground, sim.0.buildings[b].position, facing, size);
+    for ((mark, facing, material), _) in missing {
+        let position = sim.0.buildings[mark.0].position;
+        let mesh = overlay::draped_square(ground, position, facing, mark.1);
         commands.spawn((
             Mark,
-            DrapedMark(b, size),
+            mark,
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material),
             DespawnOnExit(Screen::Match),
         ));
     }
-    let mut wanted = wanted.into_iter();
+    let mut flat = flat.into_iter();
     for (mut transform, mut material, mut visibility) in &mut shown {
-        match wanted.next() {
+        match flat.next() {
             Some((t, m)) => {
                 *transform = t;
                 if material.0 != m {
@@ -367,7 +522,7 @@ pub(crate) fn show_focus(
             }
         }
     }
-    for (transform, material) in wanted {
+    for (transform, material) in flat {
         commands.spawn((
             Mark,
             Mesh3d(marks.square.clone()),
@@ -378,17 +533,51 @@ pub(crate) fn show_focus(
     }
 }
 
-/// The ground a building's template claims, which takes in its pad and
-/// yard; the model's own box is about its walls.
-fn claimed_size(building: &tgsim::Building, footprint: Option<&Footprint>) -> Vec2 {
-    let claimed = match building.obstacle.as_ref().map(|o| o.shape) {
-        Some(Shape::Rect { width, height }) => Some(Vec2::new(width, height)),
-        Some(Shape::Circle { radius }) => Some(Vec2::splat(2.0 * radius)),
-        _ => None,
-    };
-    claimed
-        .or(footprint.map(|f| f.0))
-        .unwrap_or(Vec2::splat(4.0))
+/// Draws the marks that are models, as [`show_focus`] wants them.
+pub(crate) fn show_model_marks(
+    mut commands: Commands,
+    marks: Res<Marks>,
+    mut models: ResMut<ModelMarks>,
+    mut drawn: ResMut<Drawn>,
+    mut assets: MapAssets,
+    mut placed: Query<(&mut Transform, &mut Tint)>,
+) {
+    if models.wanted.is_empty() && models.drawn.is_empty() {
+        return;
+    }
+    let ModelMarks {
+        wanted,
+        drawn: standing,
+    } = &mut *models;
+    standing.retain(|key, e| {
+        let keep = wanted.iter().any(|(k, ..)| k == key);
+        if !keep && let Some(e) = *e {
+            commands.entity(e).despawn();
+        }
+        keep
+    });
+    for (key, at, tint) in wanted.drain(..) {
+        let tint = Tint(TINTS[tint].to_srgba().to_f32_array_no_alpha());
+        if let Some(e) = standing.get(&key) {
+            if let Some((mut transform, mut tinted)) = e.and_then(|e| placed.get_mut(e).ok()) {
+                transform.translation = at;
+                tinted.set_if_neq(tint);
+            }
+            continue;
+        }
+        let Some(MarkLook::Model { path, texture_dirs }) = marks.looks.get(&key.1) else {
+            continue;
+        };
+        let at = Transform::from_translation(at);
+        let spawned =
+            (drawn.0).spawn_effect(&mut commands, &mut assets.models(), path, texture_dirs, at);
+        if let Some(e) = spawned {
+            commands
+                .entity(e)
+                .insert((tint, DespawnOnExit(Screen::Match)));
+        }
+        standing.insert(key, spawned);
+    }
 }
 
 /// How far below its thing's position a bar's middle hangs: the larger
@@ -408,7 +597,7 @@ pub(crate) fn show_health(
     (selection, focus): (Res<Selection>, Res<Focus>),
     sim: Res<Sim>,
     loaded: Res<Loaded>,
-    images: Res<OverlayImages>,
+    (marks, drawn_bars): (Res<Marks>, Res<Bars>),
     fixed: Res<Time<Fixed>>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
@@ -424,7 +613,7 @@ pub(crate) fn show_health(
         let global = GlobalTransform::from(*transform);
         let ground = &loaded.map.ground;
         let t = fixed.overstep_fraction();
-        // Where each bar's middle goes, its size there, the frame it shows
+        // Where each bar's middle goes, the effect it is, the share it shows
         // and how many bars it's below that point.
         let mut shown = Vec::new();
         let organization_shown =
@@ -442,8 +631,8 @@ pub(crate) fn show_health(
             let [x, y] = unit.drawn_at(t);
             let stands = ground.stand_at(view.footing, [x, y]);
             let at = world(x, y, stands - bar_drop(ground_size));
-            let image = images.health_bar(unit.health / sim.0.max_health(view.unit));
-            shown.push((at, HEALTH_BAR, image, 0.0));
+            let bar = marks.health_bar(&unit.template);
+            shown.push((at, bar, unit.health / sim.0.max_health(view.unit), 0.0));
         }
         for (view, ground_size) in &buildings {
             let b = view.building;
@@ -454,8 +643,8 @@ pub(crate) fn show_health(
             }
             let [x, y] = building.position;
             let at = world(x, y, view.placed.y - bar_drop(ground_size));
-            let image = images.building_health_bar(building.health / building.max_health());
-            shown.push((at, BUILDING_HEALTH_BAR, image, 0.0));
+            let bar = marks.health_bar(&building.template);
+            shown.push((at, bar, building.health / building.max_health(), 0.0));
             // A relay's supply stockpile, from the same point but drawn
             // just under its health.
             if let Some(supply) = sim
@@ -464,15 +653,18 @@ pub(crate) fn show_health(
                 .filter(|s| s.relay && s.stockpile_max > 0.0)
             {
                 let share = building.supply.stockpile / supply.stockpile_max;
-                let image = images.stockpile_bar(share);
-                shown.push((at, BUILDING_HEALTH_BAR, image, 1.0));
+                shown.push((at, marks.stockpile.as_ref(), share, 1.0));
             }
         }
         let half = transform.right().as_vec3() / 2.0;
-        for (at, size, image, below) in shown {
-            let Some(image) = image else {
+        for (at, bar, share, below) in shown {
+            let Some(bar) = bar.and_then(|id| drawn_bars.get(id)) else {
                 continue;
             };
+            let Some(image) = bar.frame(share) else {
+                continue;
+            };
+            let size = bar.size;
             let (Ok(a), Ok(b)) = (
                 camera.world_to_viewport(&global, at - half * size.x),
                 camera.world_to_viewport(&global, at + half * size.x),
@@ -532,6 +724,28 @@ mod tests {
             toggle: 0.25,
             toggles: 8,
         })
+    }
+
+    #[test]
+    fn only_a_thing_without_a_health_bar_is_marked_as_selected() {
+        let flare = ThingMarks {
+            selected: Some(Id::from("chosen")),
+            focused: Some(Id::from("pointed")),
+            health_bar: None,
+        };
+        let tank = ThingMarks {
+            health_bar: Some(Id::from("bar")),
+            ..flare.clone()
+        };
+        let on = |marks: &ThingMarks, selected, focused| -> Vec<String> {
+            let ids = marking(marks, selected, focused);
+            ids.map(|id| id.to_string()).collect()
+        };
+        assert_eq!(on(&flare, true, false), ["chosen"]);
+        assert_eq!(on(&flare, true, true), ["chosen", "pointed"]);
+        assert!(on(&tank, true, false).is_empty());
+        assert_eq!(on(&tank, true, true), ["pointed"]);
+        assert!(on(&flare, false, false).is_empty());
     }
 
     #[test]
