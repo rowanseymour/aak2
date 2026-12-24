@@ -361,10 +361,9 @@ pub(crate) fn stripped(
     element: &ViewElement,
     pictures: &mut Pictures,
 ) -> Option<(Handle<Image>, Rect)> {
-    let across = (element.fields.value("direction")).is_none_or(|d| d.starts_with("horizont"));
     let ends = element.fields.image("ends_texture")?;
     let centre = element.fields.image("center_texture")?;
-    if !across {
+    if !element.across() {
         return None;
     }
     let (ends, centre) = (pixels(pictures, &ends)?, pixels(pictures, &centre)?);

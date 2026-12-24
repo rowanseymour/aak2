@@ -1204,6 +1204,10 @@ impl GameData {
         let mut rules: Vec<defs::WorldRule> = Vec::new();
         // Every game's file first, for the game's own to replace.
         for rule in versions.into_iter().rev().flatten() {
+            // A refused one stays in its file, which ends with it.
+            if rule.refused().is_some() {
+                continue;
+            }
             match rules
                 .iter_mut()
                 .find(|r| r.ids.is_some() && r.ids == rule.ids)
@@ -2370,6 +2374,38 @@ mod tests {
             [("Money", "1000"), ("Fog", "Clear"), ("Night", "True")]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_world_rules_type_matches_in_any_case_but_difficultys_name_only_as_written() {
+        let kept = |difficulty: &str| {
+            let rules = format!(
+                "[WorldRule]\n{{\nids = Money\ntype = Fixed\n}}\n\
+                 [WorldRule]\n{{\nids = {difficulty}\ntype = Enum_Specified\n}}\n\
+                 [WorldRule]\n{{\nids = Night\ntype = BOOL\n}}\n"
+            );
+            let dir = folder(
+                &format!("rule-words-{difficulty}"),
+                &[
+                    ("index.lst", "Game/world_rules.tgi\n"),
+                    ("Game/world_rules.tgi", &rules),
+                ],
+            );
+            let mut game = empty();
+            game.add_depot(&dir).unwrap();
+            let read = game.world_rules();
+            let _ = std::fs::remove_dir_all(dir);
+            (read.iter())
+                .filter_map(|r| Some(r.ids.as_ref()?.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kept("DifficultyLevel"),
+            ["Money", "DifficultyLevel", "Night"]
+        );
+        // Refused, it ends its file.
+        assert_eq!(kept("DIFFICULTYLevel"), ["Money"]);
+        assert_eq!(kept("Weather"), ["Money"]);
     }
 
     #[test]

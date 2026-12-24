@@ -2325,6 +2325,17 @@ pub struct WorldRule {
     pub never_editable: Option<bool>,
 }
 
+impl WorldRule {
+    /// Why the game refuses it though each of its values reads: only the
+    /// difficulty's choices can be blocks named as its id, and its name
+    /// matches only as written (data#words-ignore-case).
+    pub(crate) fn refused(&self) -> Option<String> {
+        let ids = self.ids.as_ref().map_or("", Id::as_str);
+        (crate::is(&self.kind, "enum_specified") && ids != crate::DIFFICULTY_LEVEL)
+            .then(|| format!("only {} can be enum_specified", crate::DIFFICULTY_LEVEL))
+    }
+}
+
 /// A campaign: missions played one after another from the campaign screen.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Campaign {

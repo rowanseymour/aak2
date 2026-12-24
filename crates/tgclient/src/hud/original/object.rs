@@ -124,8 +124,7 @@ impl Layout {
 /// `element` is one.
 fn strip(element: &ViewElement) -> Option<(String, String)> {
     let directional = element.kind.as_deref() == Some("DECAL_TILED_DIRECTIONAL");
-    let across = (element.fields.value("direction")).is_none_or(|d| d.starts_with("horizont"));
-    (directional && across).then_some((
+    (directional && element.across()).then_some((
         element.fields.image("ends_texture")?,
         element.fields.image("center_texture")?,
     ))

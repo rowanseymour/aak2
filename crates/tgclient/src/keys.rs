@@ -249,10 +249,8 @@ impl Scope {
     /// everything, and on the widgets `passes` lets through.
     fn heard(&self, window: Option<&str>, passes: impl Fn(&str) -> bool) -> bool {
         match (self, window) {
-            (Scope::In(places), None) => places.iter().any(|p| MATCH.contains(&p.as_str())),
-            (Scope::In(places), Some(window)) => {
-                (places.iter()).any(|p| p == ROOT || p.eq_ignore_ascii_case(window))
-            }
+            (Scope::In(_), None) => MATCH.iter().any(|m| self.given_in(m)),
+            (Scope::In(_), Some(window)) => self.given_in(ROOT) || self.given_in(window),
             (Scope::Widget(_), None) => true,
             (Scope::Widget(widget), Some(_)) => passes(widget),
         }
@@ -484,6 +482,8 @@ mod tests {
         let root = scoped("root", Some("screenshot"));
         assert!(root.heard(None, none) && root.heard(Some("ObjectivesDisplay"), none));
         assert!(!scoped("editbox", Some("EditboxCopy")).heard(None, none));
+        assert!(scoped("Game|action", Some("ActorCommand move")).heard(None, none));
+        assert!(scoped("ROOT", Some("screenshot")).heard(Some("ObjectivesDisplay"), none));
         let button = scoped("ButtonObjectives", None);
         assert!(button.heard(None, none));
         assert!(!button.heard(Some("TechnologyDisplay"), none));
