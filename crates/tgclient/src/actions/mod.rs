@@ -21,6 +21,7 @@ mod layout;
 mod looks;
 mod press;
 mod tips;
+mod tribute;
 
 pub(crate) use aim::{aim, right_click};
 pub(crate) use card_buttons::{
@@ -253,7 +254,7 @@ pub enum Page {
     Team(Target),
     /// Waiting for a click on the map, or a thing on it, to place the
     /// flare of the team command at this index into the team commands,
-    /// for them.
+    /// for them, or to give them the building clicked.
     Flaring(usize, Target),
 }
 

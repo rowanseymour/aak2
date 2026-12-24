@@ -199,7 +199,7 @@ pub fn tell(
             });
             // What an order being aimed wants is said whatever the option.
             let hovered = hovered.filter(|_| tooltips.0);
-            prompted(hovered, *page, &sim.0, selected, local.0, *focus)
+            prompted(hovered, *page, &looks, &sim.0, selected, local.0, *focus)
         }
         false => None,
     };
@@ -434,6 +434,7 @@ impl Grounds<'_> {
 fn prompted(
     hovered: Option<Tip>,
     page: Page,
+    looks: &Looks,
     sim: &tgsim::World,
     selected: &[usize],
     local: Option<u32>,
@@ -464,6 +465,7 @@ fn prompted(
         (None, Page::AirAttack) => prompt("Left click on a target to air attack"),
         (None, Page::AirRecon) => prompt("Left click where to scout"),
         (None, Page::Delivering(_)) => prompt("Left click where to deploy"),
+        (None, Page::Flaring(i, _)) if looks.gives_building(i) => prompt("Left click what to give"),
         (None, Page::Flaring(..)) => prompt("Left click what or where to flare"),
         (None, Page::Placing(i)) => {
             let built = builds(sim, selected).into_iter().nth(i);
@@ -515,5 +517,6 @@ fn refused_why(refused: tgsim::Refused) -> &'static str {
         tgsim::Refused::Routing => "Routing",
         tgsim::Refused::Exhausted => "Exhausted",
         tgsim::Refused::InvalidTarget => "Not a valid target",
+        tgsim::Refused::NotTributable => "Can't be given",
     }
 }

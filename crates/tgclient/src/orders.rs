@@ -1153,6 +1153,27 @@ pub(crate) mod testing {
         w
     }
 
+    /// `owner`'s house, as a map has it.
+    pub(crate) fn house(id: u32, owner: u32) -> tgmap::Building {
+        tgmap::Building {
+            id,
+            template: "house".into(),
+            owner,
+            position: [20.0, 20.0],
+            facing: [0.0, -1.0],
+            fighter: Default::default(),
+            health: 1.0,
+            zone: None,
+            members: Vec::new(),
+            obstacle: None,
+            deploy: None,
+            organization: None,
+            awake: false,
+            stockpile: 0.0,
+            states: Vec::new(),
+        }
+    }
+
     /// A [`fresh`] match where player 1's soldier repairs its side's and
     /// allies' things, and `owner`'s house stands damaged as building 0.
     /// Player 3 is neutral to player 1.

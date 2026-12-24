@@ -29,6 +29,8 @@ pub enum By {
     AirAttack,
     /// A team command's flare.
     Flare,
+    /// Give Building, for this reason.
+    GiveBuilding(tgsim::Refused),
 }
 
 impl From<Aim> for By {
@@ -45,6 +47,22 @@ pub struct Failed {
     pub about: Option<About>,
     /// Otherwise, the spot it points at, if any.
     pub at: Option<[f32; 2]>,
+}
+
+/// What a thing Give Building refuses for `why` is said to be, its name
+/// left to fill in.
+pub(crate) fn not_given(look: &Look, why: tgsim::Refused) -> String {
+    match why {
+        tgsim::Refused::OverLimit => look.said(
+            "ui_error_tribute_not_tributable_resource_production|s",
+            "Insufficient unit limit to tribute %s",
+        ),
+        tgsim::Refused::Unable => look.said(
+            "ui_error_tribute_not_tributable_currently|s",
+            "%s is not currently tributable",
+        ),
+        _ => look.said("ui_error_tribute_not_tributable|s", "%s is not tributable"),
+    }
 }
 
 /// Tells the player of each order just [`Refused`] or [`Failed`].
@@ -70,6 +88,7 @@ pub fn refuse(
                 );
                 fill(&said, &[&name])
             }
+            Some(By::GiveBuilding(why)) => fill(&not_given(&log.look, *why), &[&name]),
             Some(by) => {
                 let said = log.look.said(
                     "ui_error_command_target_actor|ss",
@@ -78,7 +97,7 @@ pub fn refuse(
                 let order = match by {
                     By::Aim(aim) => looks.order(*aim),
                     By::AirAttack => &looks.air_attack.1.name,
-                    By::Flare => unreachable!("said above"),
+                    By::Flare | By::GiveBuilding(_) => unreachable!("said above"),
                 };
                 fill(&said, &[&name, order])
             }
@@ -710,6 +729,18 @@ pub(crate) fn told(
             };
             let with = vec![amount.to_string().into(), String::new().into(), side(other)];
             Told::Event(event, with, None)
+        }
+        Notice::GivenBuilding {
+            player,
+            to,
+            building,
+        } if ours(player) || ours(to) => {
+            let (event, other) = match ours(player) {
+                true => ("actor_given", to),
+                false => ("actor_received", player),
+            };
+            let with = vec![look.building(sim, building).into(), side(other)];
+            Told::Event(event, with, at(About::Building(building)))
         }
         // team-commands#request-resources: both are told the asker's name.
         Notice::Requested { player, to, amount } if ours(player) || ours(to) => {

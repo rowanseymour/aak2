@@ -545,13 +545,16 @@ pub(crate) fn ready(
         | Entry::AllAllies
         | Entry::Ally(_)
         | Entry::TeamCancel => true,
-        // Chat opens the chat bar, the flares are placed and money is given
-        // or asked for; the sim has nothing for the rest to do.
+        // Chat opens the chat bar, the flares are placed, money is given or
+        // asked for and buildings are given; the sim has nothing for the
+        // rest to do.
         Entry::Team(i) => looks.team.get(i).is_some_and(|t| {
             t.ids == TEAM_CHAT
                 || matches!(
                     t.ids,
-                    CommandId::TeamGiveResources | CommandId::TeamRequestResources
+                    CommandId::TeamGiveResources
+                        | CommandId::TeamRequestResources
+                        | CommandId::TeamGiveActor
                 )
                 || tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == t.ids)
         }),

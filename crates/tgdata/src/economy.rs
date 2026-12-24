@@ -372,6 +372,11 @@ impl GameData {
         })
     }
 
+    /// The templates whose things their owner can give an ally.
+    pub fn tributable(&self) -> HashSet<Id> {
+        self.templates_where(|t| t.has(|f| f.tributable))
+    }
+
     /// The templates with a construction part, as every building and a
     /// battleship have, whose things are never disbanded.
     pub fn constructed(&self) -> HashSet<Id> {

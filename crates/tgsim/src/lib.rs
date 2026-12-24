@@ -1543,6 +1543,8 @@ pub enum Refused {
     Exhausted,
     /// It's a thing that order can't be aimed at, such as a flare's.
     InvalidTarget,
+    /// It isn't something the player can give an ally.
+    NotTributable,
 }
 
 impl From<NotYours> for Refused {
@@ -1833,6 +1835,9 @@ pub enum Command {
     /// Asks the ally `to` for `amount` money, which moves nothing.
     /// Refused for a side that isn't an ally, and for nothing asked.
     RequestResources { to: u32, amount: f32 },
+    /// Gives the ally `to` a building, by index into [`World::buildings`].
+    /// Refused as [`World::may_give_building`] says.
+    GiveBuilding { to: u32, building: usize },
 }
 
 impl Building {
