@@ -18,15 +18,18 @@ pub enum Standing {
     Own,
 }
 
-/// What sort of thing it is, lowest first. Many organizations go together,
-/// and many movers, but only one building.
+/// What sort of thing it is, lowest first ([selection#kinds]). Many
+/// organizations go together, and many movers, but only one building.
+///
+/// [selection#kinds]: ../../../docs/spec/selection.toml
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
-    /// A unit that moves on its own, in no regiment, such as a supply
-    /// truck.
+    /// A lone unit that ranks below regiments, such as a tank in none.
     Mover,
+    /// A building, or a truck becoming one.
     Building,
-    /// A regiment, or what moves and acts as one, such as a packed HQ.
+    /// A regiment, or a lone unit that ranks with them, such as a supply
+    /// truck.
     Organization,
 }
 
@@ -78,10 +81,7 @@ pub fn rank(sim: &World, local: Option<u32>, thing: Thing) -> Rank {
     match thing {
         Thing::Organization(r) => (
             standing(sim, local, sim.organizations[r].owner),
-            match crate::object_display::lone(sim, r) {
-                true => Kind::Mover,
-                false => Kind::Organization,
-            },
+            organization_kind(sim, r),
         ),
         Thing::Building(b) => (standing(sim, local, sim.buildings[b].owner), Kind::Building),
         // Ranked with buildings, one at a time.
@@ -90,6 +90,16 @@ pub fn rank(sim: &World, local: Option<u32>, thing: Thing) -> Rank {
                 .map_or(Standing::Neutral, |f| standing(sim, local, f.owner)),
             Kind::Building,
         ),
+    }
+}
+
+fn organization_kind(sim: &World, r: usize) -> Kind {
+    if sim.unpacking(r) {
+        Kind::Building
+    } else if sim.ranks_with_regiments(r) {
+        Kind::Organization
+    } else {
+        Kind::Mover
     }
 }
 
@@ -203,7 +213,13 @@ impl Selection {
     /// selects it alone if it outranks it, and else leaves things be.
     pub fn add(&mut self, rank: impl Fn(Thing) -> Rank, thing: Thing) {
         let theirs = rank(thing);
-        match self.first().map(&rank) {
+        // One that starts to unpack while selected doesn't change what may
+        // join it.
+        let ours = self.first().map(|held| match (held, rank(held)) {
+            (Thing::Organization(_), (standing, Kind::Building)) => (standing, Kind::Organization),
+            (_, ranked) => ranked,
+        });
+        match ours {
             Some(ours) if ours > theirs => {}
             Some(ours) if ours == theirs => {
                 let room = self.organizations().len() < MAX_SELECTED;
@@ -285,6 +301,46 @@ mod tests {
         let mut s = Selection::Organizations(vec![0]);
         s.boxed(ranked, inside, Vec2::ZERO);
         assert_eq!(s.held_of(covered.to_vec()), []);
+    }
+
+    #[test]
+    fn a_lone_truck_ranks_with_regiments_and_other_lone_units_below() {
+        let kind = |w: &World, r| rank(w, None, Thing::Organization(r)).1;
+        let with = |ranked: &[&str]| {
+            let mut w = crate::orders::testing::with_hq_by(
+                1,
+                tgsim::Rules {
+                    ranked_with_regiments: ranked.iter().map(|&t| t.into()).collect(),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(kind(&w, 1), Kind::Organization);
+            // Alone, it's a unit of its organization's own template.
+            w.organizations[1].units.truncate(1);
+            let u = w.organizations[1].units[0];
+            w.units[u].template = "truck".into();
+            w.organizations[1].template = "truck".into();
+            assert!(w.lone(1));
+            w
+        };
+        assert_eq!(kind(&with(&[]), 1), Kind::Mover);
+        let mut w = with(&["truck"]);
+        assert_eq!(kind(&w, 1), Kind::Organization);
+        // So it joins a regiment, and a regiment it.
+        let of = |t| rank(&w, None, t);
+        let mut s = Selection::default();
+        s.add(of, Thing::Organization(1));
+        s.add(of, Thing::Organization(0));
+        assert_eq!(s.organizations(), [1, 0]);
+        // At its spot and unpacking, it's one at a time.
+        w.organizations[1].unpacked_into = Some(0);
+        w.buildings[0].unpacking = Some((0.0, 1.0));
+        assert_eq!(kind(&w, 1), Kind::Building);
+        // Selected already, it still takes in regiments.
+        let of = |t| rank(&w, None, t);
+        let mut s = Selection::Organizations(vec![1]);
+        s.add(of, Thing::Organization(0));
+        assert_eq!(s.organizations(), [1, 0]);
     }
 
     /// Organization 0 is the player's, organizations 1 and 2 and building 0 an

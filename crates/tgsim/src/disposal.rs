@@ -12,6 +12,18 @@ impl World {
         matches!(&r.units[..], [u] if self.units[*u].template == r.template)
     }
 
+    /// Whether the organization at `r` ranks with regiments in a
+    /// selection: any regiment, and a lone unit whose template says so but
+    /// for a delivery's boat or plane ([selection#kinds]).
+    ///
+    /// [selection#kinds]: ../../../docs/spec/selection.toml
+    pub fn ranks_with_regiments(&self, r: usize) -> bool {
+        let organization = &self.organizations[r];
+        let boat = || (organization.units.iter()).any(|&u| self.boat_of(u).is_some());
+        let ranked = &self.rules.ranked_with_regiments;
+        !self.lone(r) || (ranked.contains(&organization.template) && !boat() && !self.flown(r))
+    }
+
     /// Whether `player` may disband `organization` now. A lone unit can be
     /// disbanded even while it fights, unless it has a construction part as
     /// a battleship does; any other organization can't while it's engaged

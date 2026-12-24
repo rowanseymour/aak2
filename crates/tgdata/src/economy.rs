@@ -383,6 +383,18 @@ impl GameData {
         self.templates_where(|t| t.construction_component.is_some())
     }
 
+    /// The templates whose lone movers rank with regiments in a selection:
+    /// those that unpack, recruit or house others ([selection#kinds]).
+    ///
+    /// [selection#kinds]: ../../../docs/spec/selection.toml
+    pub fn ranked_with_regiments(&self) -> HashSet<Id> {
+        self.templates_where(|t| {
+            t.mobile_deployment_component.is_some()
+                || t.recruit_component.is_some()
+                || t.denizen_component.is_some()
+        })
+    }
+
     /// The templates whose things count among the buildings a side owns:
     /// those with a construction part but for city and settlement centres
     /// and tech buildings, which are counted apart
