@@ -137,8 +137,25 @@ impl Wanted {
     }
 }
 
+/// Tells macOS the app is busy for as long as it runs. It takes one with no
+/// window to be idle after half a minute or so, and slows it to a fraction
+/// of its speed (App Nap). The machine may still go to sleep.
+#[cfg(target_os = "macos")]
+fn stay_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, ns_string};
+    // Without the second it's still slowed, if less.
+    let busy = NSActivityOptions::UserInitiatedAllowingIdleSystemSleep
+        | NSActivityOptions::LatencyCritical;
+    let activity = NSProcessInfo::processInfo()
+        .beginActivityWithOptions_reason(busy, ns_string!("Running without a window"));
+    // Letting go of it would end it.
+    std::mem::forget(activity);
+}
+
 impl Plugin for ShotPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(target_os = "macos")]
+        stay_awake();
         Compiling::install(app);
         let target = app
             .world_mut()
