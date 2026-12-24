@@ -341,7 +341,11 @@ fn defend_priority(
         + libm::powf(
             picture.enemy_border[region],
             d.enemy_border_influence_exponent,
-        ) * d.enemy_border_influence_multiplier;
+        ) * d.enemy_border_influence_multiplier
+        + libm::powf(
+            picture.friendly_border[region],
+            d.friendly_border_influence_exponent,
+        ) * d.friendly_border_influence_multiplier;
     let centre = picture.centre(region);
     let threatened = (0..world.units.len()).any(|u| {
         let unit = &world.units[u];
@@ -1554,6 +1558,15 @@ mod tests {
         assert_eq!(defend_priority(&picture, &d, region, 100.0), 40.0);
         picture.friendly[region] = 1.0;
         assert_eq!(defend_priority(&picture, &d, region, 100.0), 20.0);
+        // Its own side's border takes 3^2 × 0.5 off where the mood says so.
+        picture.friendly_border[region] = 3.0;
+        assert_eq!(defend_priority(&picture, &d, region, 100.0), 20.0);
+        let d = DefendPriority {
+            friendly_border_influence_exponent: 2.0,
+            friendly_border_influence_multiplier: -0.5,
+            ..d
+        };
+        assert_eq!(defend_priority(&picture, &d, region, 100.0), 15.5);
     }
 
     #[test]

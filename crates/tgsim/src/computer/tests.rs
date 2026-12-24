@@ -2655,6 +2655,26 @@ fn a_regiment_with_a_member_that_cant_move_counts_as_static_strength() {
     assert!(enemy_static[0] > 0.0);
 }
 
+#[test]
+fn a_border_is_felt_by_its_own_side_as_by_its_enemies() {
+    let mut w = testing::with_buildings(
+        testing::open_ground(),
+        &[testing::building(90, 1, [10.0, 40.0])],
+    );
+    halves(&mut w);
+    rate(&mut w, "house", 50.0);
+    let borders = |w: &World| {
+        let p = super::picture::Picture::new(w, 1, &mut Vec::new());
+        (p.friendly_border, p.enemy_border, p.friendly_static)
+    };
+    let (friendly, enemy, held) = borders(&w);
+    // It reaches the other half, which the house itself doesn't.
+    assert!(friendly[1] > 0.0 && held[1] == 0.0);
+    assert_eq!(enemy, [0.0, 0.0]);
+    w.buildings[0].owner = 2;
+    assert_eq!((borders(&w).0, borders(&w).1), (enemy, friendly));
+}
+
 /// Player 1's static strength in each half, with a house of its own in
 /// each place `houses` names, changed by `change`.
 fn statically_pictured(houses: &[[f32; 2]], change: impl Fn(&mut World)) -> Vec<f32> {

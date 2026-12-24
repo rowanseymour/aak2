@@ -575,6 +575,9 @@ pub struct DefendPriority {
     #[default(0.5)]
     pub enemy_influence_multiplier: f32,
     #[default(1.0)]
+    pub friendly_border_influence_exponent: f32,
+    pub friendly_border_influence_multiplier: f32,
+    #[default(1.0)]
     pub enemy_border_influence_exponent: f32,
     #[default(0.2)]
     pub enemy_border_influence_multiplier: f32,
