@@ -137,7 +137,7 @@ impl World {
             }
             let explored = explored_things.get(&building.id);
             let explored = |p: &u32| explored.is_some_and(|e| e.contains(p));
-            let standing = matches!(building.state, State::Standing | State::Disabled);
+            let standing = !building.gone();
             for (player, allies) in &players {
                 if !allies.iter().any(explored) {
                     building.pictured.remove(player);

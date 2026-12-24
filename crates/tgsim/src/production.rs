@@ -1,5 +1,7 @@
 //! Buildings' queues: putting out what they commission and sending it on.
 
+use std::collections::VecDeque;
+
 use crate::delivery::spot;
 use crate::summons::rings_round;
 use crate::{
@@ -11,6 +13,27 @@ use crate::{
 /// are, in world units: the game's search goes out roughly a unit at a
 /// time.
 const RING_STEP: f32 = 1.0;
+
+/// Moves the first commission of `queue`, `progress` seconds under way, on
+/// by `step`, giving it once it's done.
+pub(crate) fn advance_queue(
+    queue: &mut VecDeque<Commission>,
+    progress: &mut f32,
+    step: f32,
+    no_wait: bool,
+) -> Option<Commission> {
+    let first = queue.front_mut()?;
+    // Its time is fixed as it starts: script-commands#no-wait-cheat.
+    if *progress == 0.0 && no_wait {
+        first.seconds = crate::cheats::NO_WAIT_SECONDS;
+    }
+    *progress += step;
+    if *progress < first.seconds {
+        return None;
+    }
+    *progress = 0.0;
+    queue.pop_front()
+}
 
 impl World {
     pub(crate) fn enqueue(&mut self, building: usize, mut commission: Commission) {
@@ -39,20 +62,8 @@ impl World {
             }
             let (step, no_wait) = (self.step(), self.no_wait);
             let building = &mut self.buildings[b];
-            let starting = building.progress == 0.0;
-            let Some(first) = building.queue.front_mut() else {
-                continue;
-            };
-            // Its time is fixed as it starts: script-commands#no-wait-cheat.
-            if starting && no_wait {
-                first.seconds = crate::cheats::NO_WAIT_SECONDS;
-            }
-            building.progress += step;
-            if building.progress < first.seconds {
-                continue;
-            }
-            building.progress = 0.0;
-            let Some(done) = building.queue.pop_front() else {
+            let (queue, progress) = (&mut building.queue, &mut building.progress);
+            let Some(done) = advance_queue(queue, progress, step, no_wait) else {
                 continue;
             };
             let mut organization = match done.work {

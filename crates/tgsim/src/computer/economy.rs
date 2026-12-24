@@ -433,14 +433,13 @@ fn delivered(planner: &mut Planner, picture: &Picture, offer: &Offer) -> Option<
 /// Whether `offer` is what `request` asks for.
 fn answers(picture: &Picture, request: &RecruitRequest, offer: &Offer) -> bool {
     let world = picture.world;
-    let named = (request.recruit_ids.as_ref())
-        .is_some_and(|id| id.as_str().eq_ignore_ascii_case(offer.template.as_str()));
+    let named = request.recruit_ids.as_ref() == Some(offer.template);
     let property = request.property_ids.as_ref().filter(|p| !is_null(p));
     named || property.is_some_and(|p| offer.templates().iter().any(|t| liking::has(world, t, p)))
 }
 
 fn is_null(id: &Id) -> bool {
-    id.as_str().eq_ignore_ascii_case("null")
+    *id == "null"
 }
 
 /// Whether recruiting `offer` gives the side a headquarters.
@@ -997,7 +996,7 @@ fn defence_bonus(
         bonus += c.construct_supply_defense_bonus;
     }
     if let Some((city, zone)) = cities.iter().find(|(_, z)| z.holds(at)) {
-        let defenders = (world.occupying(*city, zone))
+        let defenders = (world.occupying(*city, zone, |_| true))
             .filter(|&(t, _)| match t {
                 crate::Target::Building(b) => {
                     let building = &world.buildings[b];

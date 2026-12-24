@@ -6,7 +6,7 @@ use tgdata::Id;
 use crate::combat::Fired;
 use crate::combat::recharged;
 use crate::targets::Thing;
-use crate::{State, Target, World};
+use crate::{Target, World};
 
 /// A use a thing has been told to make, waiting for its turret to point
 /// at the target.
@@ -193,10 +193,7 @@ impl World {
                     let unit = &self.units[u];
                     unit.alive() && unit.told
                 }
-                Target::Building(b) => {
-                    let state = self.buildings[b].state;
-                    state == State::Standing || state == State::Disabled
-                }
+                Target::Building(b) => !self.buildings[b].gone(),
             };
             // A thing that's fired that weapon since it was told has
             // used it.

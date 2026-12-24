@@ -445,7 +445,7 @@ impl World {
     /// The property the level the hero that's the unit at `u` has reached
     /// gives it, if it's a hero leading a company.
     pub(crate) fn hero_level_property(&self, u: usize) -> Option<&Id> {
-        let owner = self.organizations[self.units[u].organization].owner;
+        let owner = self.owner(crate::Target::Unit(u));
         let pooled = (self.heroes(owner).iter()).find(|h| h.unit == Some(u))?;
         let levels = self.rules.experience_levels.get(&self.units[u].template)?;
         Some(&levels.levels.get(pooled.level)?.property)
@@ -562,10 +562,7 @@ impl World {
             let Some(target) = target.filter(|_| stayed) else {
                 continue;
             };
-            let template = match target {
-                Piece::Organization(t) => &self.organizations[t].template,
-                Piece::Building(b) => &self.buildings[b].template,
-            };
+            let template = self.template_of(target.into());
             let victim = self.piece_value(target);
             let gain = self.worth(Feat::Engagement, victim, self.full_value(r), template);
             self.gain_experience(r, gain);

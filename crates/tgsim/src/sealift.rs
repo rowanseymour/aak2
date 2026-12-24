@@ -298,7 +298,7 @@ impl World {
         to: [f32; 2],
         paid: f32,
     ) {
-        let player = self.organizations[self.units[ship].organization].owner;
+        let player = self.owner(crate::Target::Unit(ship));
         organization.owner = player;
         let template = organization.template.clone();
         let Some(sealift) = self.rules.sealifts.get(&template).cloned() else {
@@ -315,27 +315,18 @@ impl World {
             (self.pathing).room_for(&spot(p, f, shape), domain, &blocking)
         };
         let made = spots.into_iter().find(room);
-        let raised = made.and_then(|(at, facing)| {
-            let landing = self.landing_point(at, to);
-            let Some(landing) = landing else {
-                return Some(Err(()));
-            };
-            let r = self.raise(&transport, player, at, facing)?;
-            Some(Ok((r, landing)))
-        });
-        let (r, landing) = match raised {
-            Some(Ok(raised)) => raised,
-            Some(Err(())) => {
-                self.notices.push(Notice::InvalidLanding { player });
-                self.refund(player, paid);
-                return;
-            }
-            None => {
-                let template = transport;
-                self.notices.push(Notice::NotCreated { player, template });
-                self.refund(player, paid);
-                return;
-            }
+        let landing = made.map(|(at, _)| self.landing_point(at, to));
+        if let Some(None) = landing {
+            self.notices.push(Notice::InvalidLanding { player });
+            self.refund(player, paid);
+            return;
+        }
+        let raised = made.and_then(|(at, facing)| self.raise(&transport, player, at, facing));
+        let (Some(r), Some(landing)) = (raised, landing.flatten()) else {
+            let template = transport;
+            self.notices.push(Notice::NotCreated { player, template });
+            self.refund(player, paid);
+            return;
         };
         let unit = self.organizations[r].units[0];
         let set_off = self.units[unit].position;
@@ -364,6 +355,13 @@ impl World {
         // Heard as it sets off, not as it lands.
         self.happen(crate::triggers::Happening::Recruited { player, template });
         self.notices.push(Notice::Launched { player, boat });
+    }
+
+    /// Takes the boat at `b` off the map, its trip over.
+    fn take_off(&mut self, b: usize) {
+        let boat = &mut self.boats[b];
+        boat.leg = Leg::Over;
+        self.units[boat.unit].left = Some(Left::Disbanded(self.time));
     }
 
     /// Takes the boat at `b` home to its ship: after it as the ship
@@ -395,9 +393,7 @@ impl World {
         // Its move home given up, it's taken off where it stopped
         // ([deliveries#boat-stops-short]).
         if apart <= touch || (stopped && (apart <= ARRIVED || boat.homing)) {
-            let boat = &mut self.boats[b];
-            boat.leg = Leg::Over;
-            self.units[boat.unit].left = Some(Left::Disbanded(self.time));
+            self.take_off(b);
             if let Some(template) = self.boats[b].cargo().cloned() {
                 let (player, paid) = (self.boats[b].owner, self.boats[b].paid);
                 self.notices.push(Notice::NotUnloaded { player, template });
@@ -518,7 +514,7 @@ impl World {
             let Some(unit) = self.units.iter().position(|u| u.id == saved.id) else {
                 continue;
             };
-            let owner = self.organizations[self.units[unit].organization].owner;
+            let owner = self.owner(crate::Target::Unit(unit));
             let cargo = || {
                 let mut organization = self.rules.raisable.get(&template)?.clone();
                 organization.owner = owner;
@@ -629,7 +625,7 @@ impl World {
         let economy = &self.rules.economy;
         let money = crate::economy::money(economy);
         (economy.resources.iter())
-            .position(|r| r.id.as_str().eq_ignore_ascii_case(money))
+            .position(|r| r.id == money)
             .and_then(|i| amounts.get(i).copied())
             .unwrap_or(0.0)
     }
@@ -682,8 +678,7 @@ impl World {
             }
             match self.boats[b].leg {
                 Leg::Leaving if !self.underway(r) => {
-                    self.units[self.boats[b].unit].left = Some(Left::Disbanded(self.time));
-                    self.boats[b].leg = Leg::Over;
+                    self.take_off(b);
                     continue;
                 }
                 Leg::Stranded | Leg::Adrift | Leg::Held | Leg::Leaving => continue,
@@ -707,11 +702,7 @@ impl World {
                     self.boats[b].leg = Leg::Stranded;
                 }
                 Leg::Back if !self.underway(r) => match boat.from {
-                    Some(from) if self.arrived(b, from) => {
-                        let unit = &mut self.units[self.boats[b].unit];
-                        unit.left = Some(Left::Disbanded(self.time));
-                        self.boats[b].leg = Leg::Over;
-                    }
+                    Some(from) if self.arrived(b, from) => self.take_off(b),
                     // Short of where it appeared, it stays where it
                     // stopped ([deliveries#trigger-boat-stops-short]).
                     _ => self.boats[b].leg = Leg::Adrift,
@@ -1040,7 +1031,7 @@ fn arriving_distance(at: [f32; 2], to: [f32; 2]) -> f32 {
 fn tiles_along(from: [f32; 2], to: [f32; 2]) -> Vec<Tile> {
     let size = tgmap::pathing::CELL_SIZE;
     let (mut tile, last) = (Tile::at(from), Tile::at(to));
-    let way = [to[0] - from[0], to[1] - from[1]];
+    let way = crate::displacement(from, to);
     let step = way.map(|d| if d > 0.0 { 1 } else { -1 });
     // How far along the line, as a fraction of it, the next tile edge
     // on each axis is, and how far each tile across takes it.

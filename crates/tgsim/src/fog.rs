@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tgdata::{FogSetting, Id};
 use tgmap::{Relation, Tile};
 
-use crate::{Picture, Piece, State, World, within};
+use crate::{Picture, Piece, World, within};
 
 /// How a tile stands for a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -395,7 +395,7 @@ impl World {
             .collect();
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
-            let standing = matches!(building.state, State::Standing | State::Disabled);
+            let standing = !building.gone();
             if !standing && building.pictured.is_empty() {
                 continue;
             }

@@ -86,7 +86,7 @@ fn a_building_uses_its_performers_ability_only_once_when_told() {
     assert_eq!(w.buildings[0].shot.map(|(_, weapon)| weapon), Some(0));
     // What it was told to fire at is where its shot's heard.
     let at = w.position(crate::Target::Unit(0));
-    assert_eq!(w.shots_at(crate::Target::Building(0)), Some(at));
+    assert_eq!(w.buildings[0].shot_at.map(|t| w.aimed_point(t)), Some(at));
     run(&mut w, 40.0);
     assert_eq!(health(&w), 90.0);
 }

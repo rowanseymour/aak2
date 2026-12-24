@@ -163,7 +163,7 @@ impl World {
     pub(crate) fn produce_from_units(&mut self) {
         for y in 0..self.yards.len() {
             let u = self.yards[y].unit;
-            let owner = self.organizations[self.units[u].organization].owner;
+            let owner = self.owner(crate::Target::Unit(u));
             if !self.units[u].alive() {
                 if !self.unit_on_map(u) {
                     let yard = &mut self.yards[y];
@@ -179,20 +179,9 @@ impl World {
             let step = self.step();
             let no_wait = self.no_wait;
             let yard = &mut self.yards[y];
-            let starting = yard.progress == 0.0;
-            let Some(first) = yard.queue.front_mut() else {
-                continue;
-            };
-            // Its time is fixed as it starts: script-commands#no-wait-cheat.
-            if starting && no_wait {
-                first.seconds = crate::cheats::NO_WAIT_SECONDS;
-            }
-            yard.progress += step;
-            if yard.progress < first.seconds {
-                continue;
-            }
-            yard.progress = 0.0;
-            let Some(done) = yard.queue.pop_front() else {
+            let (queue, progress) = (&mut yard.queue, &mut yard.progress);
+            let Some(done) = crate::production::advance_queue(queue, progress, step, no_wait)
+            else {
                 continue;
             };
             match (done.work, done.to) {

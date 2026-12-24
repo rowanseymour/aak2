@@ -159,22 +159,28 @@ impl World {
     /// its health's share. Independent sides' and nobody's don't count,
     /// nor does the centre, nor what flies.
     pub(crate) fn occupants(&self, c: usize, zone: f32) -> Vec<(u32, f32)> {
-        let zone = self.pathing.zone(self.buildings[c].position, zone);
-        (self.occupying(c, &zone))
+        self.occupants_in(c, &self.pathing.zone(self.buildings[c].position, zone))
+    }
+
+    /// [`World::occupants`], given the city's zone as laid.
+    fn occupants_in(&self, c: usize, zone: &Zone) -> Vec<(u32, f32)> {
+        (self.occupying(c, zone, |_| true))
             .map(|(t, weight)| (self.owner(t), weight))
             .collect()
     }
 
     /// Each thing [`World::occupants`] counts in `zone`, the zone of the
-    /// city centred on `c`, with its weight.
+    /// city centred on `c`, of the sides `of` picks, with its weight.
     pub(crate) fn occupying<'a>(
         &'a self,
         c: usize,
         zone: &'a Zone,
+        of: impl Fn(u32) -> bool + 'a,
     ) -> impl Iterator<Item = (Target, f32)> + 'a {
         let flies =
             |t| matches!(t, Target::Unit(u) if self.rules.flying.contains(&self.units[u].template));
         self.targets()
+            .filter(move |&t| of(self.owner(t)))
             .filter(move |&t| t != Target::Building(c) && !flies(t) && self.in_zone(zone, t))
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
@@ -189,11 +195,16 @@ impl World {
     /// none of its enemies there and no ally there stronger or in danger.
     fn holder(&self, c: usize, zone: f32) -> Option<u32> {
         let owner = self.buildings[c].owner;
-        let occupants = self.occupants(c, zone);
+        let zone = self.pathing.zone(self.buildings[c].position, zone);
+        // Usually its owner is there, which settles it without weighing the
+        // rest.
+        if owner != 0 && self.occupying(c, &zone, |o| o == owner).next().is_some() {
+            return Some(owner);
+        }
+        let occupants = self.occupants_in(c, &zone);
         let weight = |of: &dyn Fn(u32) -> bool| occupants_weight(&occupants, of);
         let enemy = |of: u32| move |o: u32| self.sides.relation(o, of) == Relation::Enemy;
-        let own = weight(&|o| o == owner);
-        if owner != 0 && (own > 0.0 || weight(&enemy(owner)) <= 0.0) {
+        if owner != 0 && weight(&enemy(owner)) <= 0.0 {
             return Some(owner);
         }
         let players: Vec<u32> = self.sides.players.iter().map(|p| p.id).collect();

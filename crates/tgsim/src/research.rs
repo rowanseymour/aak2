@@ -69,11 +69,7 @@ pub enum Source {
 impl World {
     /// Whether the map bars `player` from a technology or template.
     pub fn barred(&self, player: u32, id: &Id) -> bool {
-        (self.sides.player(player)).is_some_and(|p| {
-            p.barred
-                .iter()
-                .any(|b| b.as_str().eq_ignore_ascii_case(id.as_str()))
-        })
+        (self.sides.player(player)).is_some_and(|p| p.barred.contains(id))
     }
 
     /// Gives `player` a technology, for all it has and will have, unless
@@ -262,9 +258,7 @@ impl World {
                 None => return false,
             },
         };
-        let kind = self.rules.kinds.get(template);
-        kind.is_some_and(|k| k.properties.contains(property))
-            || given.iter().any(|h| h.property == *property)
+        self.lists_property(template, property) || given.iter().any(|h| h.property == *property)
     }
 
     /// Whether `player` has a building of one of `ids` standing: done

@@ -151,7 +151,7 @@ impl World {
             let Some(deploy) = saved.deploy else {
                 continue;
             };
-            if !unit.alive() || unit.awaited || ordered[unit.organization] {
+            if !unit.alive() || ordered[unit.organization] {
                 continue;
             }
             let way = (saved.route.as_ref()).map_or_else(|| vec![deploy.to], |r| r.points.clone());
@@ -189,7 +189,6 @@ impl World {
                 continue;
             };
             let stays = !unit.alive()
-                || unit.awaited
                 || unit.in_air()
                 || unit.moving()
                 || saved.deploy.is_some()
@@ -477,7 +476,7 @@ impl World {
             route,
             spirit,
             engaged: (self.saved_fight(r))
-                .map(|p| (self.piece_id(p), tier(&p)))
+                .map(|p| (self.thing_id(p.into()), tier(&p)))
                 .collect(),
             handed: None,
             facing: o.turn_to,
@@ -549,7 +548,7 @@ impl World {
         });
         Underway {
             route,
-            handed: (unit.handed.filter(|_| engaged)).map(|p| self.piece_id(p)),
+            handed: (unit.handed.filter(|_| engaged)).map(|p| self.thing_id(p.into())),
             speed: (unit.speed > 0.0).then_some(unit.speed),
             deploy,
             ..Underway::default()
@@ -604,14 +603,6 @@ impl World {
         }
     }
 
-    /// The thing id of `piece`.
-    fn piece_id(&self, piece: Piece) -> u32 {
-        match piece {
-            Piece::Organization(r) => self.organizations[r].id,
-            Piece::Building(b) => self.buildings[b].id,
-        }
-    }
-
     /// What the organization at `r` is carrying out, if anything.
     fn current_order(&self, r: usize) -> Option<Carried> {
         let o = &self.organizations[r];
@@ -634,18 +625,18 @@ impl World {
             });
         }
         if let Some(p) = t.mending {
-            return Some(Carried::Repair(self.piece_id(p)));
+            return Some(Carried::Repair(self.thing_id(p.into())));
         }
         if let Some(b) = &t.bombard {
             return Some(match b.target {
-                Shelled::Thing(p) => Carried::Bombard(self.piece_id(p)),
+                Shelled::Thing(p) => Carried::Bombard(self.thing_id(p.into())),
                 Shelled::Unit(u) => Carried::Bombard(self.units[u].id),
                 Shelled::Place(at) => Carried::BombardPlace(at),
             });
         }
         if let Some(g) = &t.guard {
             return Some(match g.of {
-                Some(p) => Carried::GuardThing(self.piece_id(p)),
+                Some(p) => Carried::GuardThing(self.thing_id(p.into())),
                 None => Carried::Guard {
                     at: g.post,
                     facing: g.facing,
@@ -656,17 +647,17 @@ impl World {
             return Some(Carried::Explore(e.point));
         }
         if let Some(p) = t.follow {
-            return Some(Carried::MoveOnto(self.piece_id(p)));
+            return Some(Carried::MoveOnto(self.thing_id(p.into())));
         }
         let facing = Some(o.facing);
         // A fight on the way holds up where it's headed, which it takes up
         // again once done.
         let headed = t.resume.map_or(o.position, |(to, _)| to);
         match o.order {
-            Order::Pursue(p) if t.onto_enemy => Some(Carried::MoveOnto(self.piece_id(p))),
+            Order::Pursue(p) if t.onto_enemy => Some(Carried::MoveOnto(self.thing_id(p.into()))),
             Order::Pursue(p) => Some(Carried::Pursue(match t.quarry {
                 Some(u) => self.units[u].id,
-                None => self.piece_id(p),
+                None => self.thing_id(p.into()),
             })),
             Order::Run => Some(Carried::Run { to: headed, facing }),
             Order::Attack => Some(Carried::Attack(headed)),
@@ -700,18 +691,18 @@ impl World {
             Command::Attack { to, .. } => Carried::Attack(to),
             Command::Pursue { enemy, unit, .. } => Carried::Pursue(match unit {
                 Some(u) => self.units[u].id,
-                None => self.piece_id(enemy),
+                None => self.thing_id(enemy.into()),
             }),
-            Command::MoveOnto { piece, .. } => Carried::MoveOnto(self.piece_id(piece)),
+            Command::MoveOnto { piece, .. } => Carried::MoveOnto(self.thing_id(piece.into())),
             Command::Guard { to, facing, .. } => Carried::Guard { at: to, facing },
-            Command::GuardPiece { piece, .. } => Carried::GuardThing(self.piece_id(piece)),
+            Command::GuardPiece { piece, .. } => Carried::GuardThing(self.thing_id(piece.into())),
             Command::Bombard { target, .. } => match target {
-                Shelled::Thing(p) => Carried::Bombard(self.piece_id(p)),
+                Shelled::Thing(p) => Carried::Bombard(self.thing_id(p.into())),
                 Shelled::Unit(u) => Carried::Bombard(self.units[u].id),
                 Shelled::Place(at) => Carried::BombardPlace(at),
             },
             Command::Explore { to, .. } => Carried::Explore(to),
-            Command::Repair { piece, .. } => Carried::Repair(self.piece_id(piece)),
+            Command::Repair { piece, .. } => Carried::Repair(self.thing_id(piece.into())),
             Command::Build {
                 ref template,
                 at,

@@ -370,16 +370,8 @@ pub(crate) fn caught<T: Copy>(
     near.into_iter().map(|(_, t, edge)| (t, edge)).collect()
 }
 
-/// What a shot is aimed at.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Aimed {
-    Thing(Target),
-    /// A spot on the ground.
-    Ground([f32; 2]),
-}
-
-/// What a unit's shot was aimed at, as its effects see it: what its use
-/// was on, even where that's died by the time the shot goes off.
+/// What a shot is aimed at. A unit's last, as its effects see it, is what
+/// its use was on, even where that's died by the time the shot goes off.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShotAt {
     Thing(Target),
@@ -387,20 +379,11 @@ pub enum ShotAt {
     Ground([f32; 2]),
 }
 
-impl From<Aimed> for ShotAt {
-    fn from(aimed: Aimed) -> ShotAt {
-        match aimed {
-            Aimed::Thing(t) => ShotAt::Thing(t),
-            Aimed::Ground(at) => ShotAt::Ground(at),
-        }
-    }
-}
-
-impl Aimed {
+impl ShotAt {
     pub(crate) fn thing(self) -> Option<Target> {
         match self {
-            Aimed::Thing(t) => Some(t),
-            Aimed::Ground(_) => None,
+            ShotAt::Thing(t) => Some(t),
+            ShotAt::Ground(_) => None,
         }
     }
 }
@@ -851,7 +834,7 @@ impl World {
         range: f32,
         t: Target,
         from: [f32; 2],
-    ) -> Option<Aimed> {
+    ) -> Option<ShotAt> {
         if self.fighter(t).is_some() {
             // Standing on a thing is in reach of it, and never too near, as
             // for choosing it.
@@ -860,7 +843,7 @@ impl World {
                 .is_some_and(|g| g > range || weapon.too_near(g))
                 && self.can_target(s, weapon, t)
                 && self.in_arc(s, weapon, t);
-            return hits.then_some(Aimed::Thing(t));
+            return hits.then_some(ShotAt::Thing(t));
         }
         let at = match t {
             Target::Unit(v) if self.units[v].left.is_none() => self.units[v].position,
@@ -870,7 +853,7 @@ impl World {
         };
         let gap = self.gap_to_spot(s, at);
         let fires = !gap.is_some_and(|g| g > range) && self.could_aim_at_spot(s, weapon, at, gap);
-        fires.then_some(Aimed::Ground(at))
+        fires.then_some(ShotAt::Ground(at))
     }
 
     /// Whether `s` could aim `weapon` at the ground at `at`, `gap` away,
@@ -932,7 +915,14 @@ impl World {
 
     /// Has the unit at `u` use its weapon `w` on what it's aimed at, the
     /// shot taken as aimed `on` that.
-    pub(crate) fn fire(&mut self, u: usize, w: usize, aimed: Aimed, on: ShotAt, fired: &mut Fired) {
+    pub(crate) fn fire(
+        &mut self,
+        u: usize,
+        w: usize,
+        aimed: ShotAt,
+        on: ShotAt,
+        fired: &mut Fired,
+    ) {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
         self.units[u].shot_at = Some(on);
@@ -945,7 +935,7 @@ impl World {
         &mut self,
         u: usize,
         w: usize,
-        aimed: Aimed,
+        aimed: ShotAt,
         bombard: bool,
         fired: &mut Fired,
     ) {
@@ -986,7 +976,7 @@ impl World {
     }
 
     /// Whether `t` is still on the map, its body or remains included.
-    fn target_on_map(&self, t: Target) -> bool {
+    pub(crate) fn target_on_map(&self, t: Target) -> bool {
         match t {
             Target::Unit(u) => self.unit_on_map(u),
             Target::Building(b) => self.building_on_map(b),
@@ -1202,7 +1192,7 @@ impl World {
             v.fired_ago[w] = 0.0;
             let bombard = self.bombards(s, weapon);
             v.shot_at = Some(ShotAt::Thing(t));
-            v.applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, fired));
+            v.applied = Some(self.shoot(s, w, weapon, ShotAt::Thing(t), bombard, fired));
         }
     }
 
@@ -1211,7 +1201,7 @@ impl World {
         &mut self,
         b: usize,
         w: usize,
-        aimed: Aimed,
+        aimed: ShotAt,
         bombard: bool,
         fired: &mut Fired,
     ) {
@@ -1231,7 +1221,7 @@ impl World {
         s: Target,
         w: usize,
         weapon: &Weapon,
-        aimed: Aimed,
+        aimed: ShotAt,
         bombard: bool,
         fired: &mut Fired,
     ) -> Vec<Target> {
@@ -1242,10 +1232,8 @@ impl World {
         }
         match weapon.flight {
             Some(flight) => {
-                fired.launched.push(Projectile {
-                    bombard,
-                    ..self.launch(s, by, w, weapon, flight, aimed)
-                });
+                let shot = self.launch((s, by), w, weapon, flight, aimed, bombard);
+                fired.launched.push(shot);
                 Vec::new()
             }
             None => {
@@ -1273,7 +1261,7 @@ impl World {
         s: Target,
         w: usize,
         weapon: &Weapon,
-        aimed: Aimed,
+        aimed: ShotAt,
         bombard: bool,
         fired: &mut Fired,
     ) -> Vec<Target> {
@@ -1292,10 +1280,8 @@ impl World {
         for (t, _) in picked {
             if let Some(flight) = weapon.flight {
                 // Each lands on its own target, as a single shot does.
-                fired.launched.push(Projectile {
-                    bombard,
-                    ..self.launch(s, by, w, weapon, flight, Aimed::Thing(t))
-                });
+                let shot = self.launch((s, by), w, weapon, flight, ShotAt::Thing(t), bombard);
+                fired.launched.push(shot);
                 continue;
             }
             // One that would refuse it takes its place and gets nothing.
@@ -1325,10 +1311,10 @@ impl World {
     }
 
     /// Where `aimed` is now.
-    pub(crate) fn aimed_point(&self, aimed: Aimed) -> [f32; 2] {
+    pub(crate) fn aimed_point(&self, aimed: ShotAt) -> [f32; 2] {
         match aimed {
-            Aimed::Thing(t) => self.position(t),
-            Aimed::Ground(at) => at,
+            ShotAt::Thing(t) => self.position(t),
+            ShotAt::Ground(at) => at,
         }
     }
 
@@ -1339,17 +1325,17 @@ impl World {
     /// Heights aren't simulated, so distances are across the ground.
     fn launch(
         &self,
-        s: Target,
-        by: u32,
+        (s, by): (Target, u32),
         w: usize,
         weapon: &Weapon,
         flight: tgdata::Flight,
-        aimed: Aimed,
+        aimed: ShotAt,
+        bombard: bool,
     ) -> Projectile {
         let set_off = self.position(s);
         let aim = match aimed {
-            Aimed::Thing(t) => self.aim_on(t, set_off),
-            Aimed::Ground(at) => at,
+            ShotAt::Thing(t) => self.aim_on(t, set_off),
+            ShotAt::Ground(at) => at,
         };
         let speed = match flight.kind {
             tgdata::FlightKind::Bomb => self.moving_at(s),
@@ -1378,7 +1364,7 @@ impl World {
             at: self.impact(s, weapon, led),
             lands: self.time + seconds,
             fired: self.time,
-            bombard: self.bombards(s, weapon),
+            bombard,
             saved_as: None,
         }
     }
@@ -1851,10 +1837,7 @@ impl World {
     /// Whether `s`'s turret for `weapon`, if it has one, can be aimed at
     /// `at`.
     pub(crate) fn in_arc_at(&self, s: Target, weapon: &Weapon, at: [f32; 2]) -> bool {
-        let (position, facing) = match s {
-            Target::Unit(u) => (self.units[u].position, self.units[u].facing),
-            Target::Building(b) => (self.buildings[b].position, self.buildings[b].facing),
-        };
+        let (position, facing) = (self.position(s), self.facing(s));
         // A disabled building that fires on still turns its turrets to.
         let turrets = self
             .any_fighter(s)
@@ -1911,14 +1894,10 @@ impl World {
     /// The outline weapons' ranges run to and from, where `t` stands; a
     /// point for what can't fight.
     fn outline(&self, t: Target) -> Obstacle {
-        let facing = match t {
-            Target::Unit(u) => self.units[u].facing,
-            Target::Building(b) => self.buildings[b].facing,
-        };
         let shape = self.any_fighter(t).map_or(Shape::Point, |f| f.target);
         Obstacle {
             position: self.position(t),
-            facing,
+            facing: self.facing(t),
             shape,
             soft: shape,
         }
@@ -2517,7 +2496,14 @@ mod tests {
         w.units[2].position = [10.0, 18.0];
         let t = Target::Unit(1);
         // 10 off less its radius, at 4 a second.
-        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        let fired = w.launch(
+            (Target::Unit(0), 1),
+            0,
+            &shell,
+            flight,
+            ShotAt::Thing(t),
+            false,
+        );
         assert_eq!(fired.at, [10.0, 18.0]);
         assert_eq!(fired.lands, w.time + 2.0);
         w.flying.push(fired);
@@ -2548,7 +2534,14 @@ mod tests {
         w.rules.remains.insert("soldier".into(), [10.0, 10.0]);
         w.units[2].position = [10.0, 30.0];
         let t = Target::Unit(1);
-        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        let fired = w.launch(
+            (Target::Unit(0), 1),
+            0,
+            &shell,
+            flight,
+            ShotAt::Thing(t),
+            false,
+        );
         w.flying.push(fired);
         // Killed and carried on to fall by the other, it's still aimed at.
         w.units[1].die(w.time);
@@ -2598,27 +2591,27 @@ mod tests {
         let mut w = battle(&[1, 2], vec![soldier(vec![bomb.clone()])], at_war());
         // 10 to the spot at 5 a second, not the bomb's own 25.
         w.units[0].speed = 5.0;
-        let aimed = Aimed::Ground([10.0, 20.0]);
-        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        let aimed = ShotAt::Ground([10.0, 20.0]);
+        let dropped = w.launch((Target::Unit(0), 1), 0, &bomb, flight, aimed, false);
         assert_eq!(dropped.lands, w.time + 2.0);
         // A shell flies at its own speed, whatever its firer's.
         let shell = tgdata::Flight {
             kind: tgdata::FlightKind::Lob,
             ..flight
         };
-        let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
+        let fired = w.launch((Target::Unit(0), 1), 0, &bomb, shell, aimed, false);
         assert!((fired.lands - (w.time + 0.4)).abs() < 1e-4);
         // Dropped by what's standing still, a bomb never lands.
         w.units[0].speed = 0.0;
-        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        let dropped = w.launch((Target::Unit(0), 1), 0, &bomb, flight, aimed, false);
         assert_eq!(dropped.lands, f32::INFINITY);
         assert_eq!(dropped.at, [10.0, 20.0]);
         // Nor is it led after a target on the move.
         let soldiers = vec![soldier(vec![bomb.clone()]), soldier(Vec::new())];
         let mut w = battle(&[1, 2], soldiers, at_war());
         w.units[0].speed = 0.0;
-        let on = Aimed::Thing(Target::Unit(1));
-        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, on);
+        let on = ShotAt::Thing(Target::Unit(1));
+        let dropped = w.launch((Target::Unit(0), 1), 0, &bomb, flight, on, false);
         let before = dropped.at;
         w.units[1].previous = [w.units[1].position[0] - 1.0, w.units[1].position[1]];
         w.flying.push(dropped);
@@ -2998,7 +2991,7 @@ mod tests {
         let started = [10.0, 21.0];
         assert_eq!(
             w.shot_at(s, &weapon, 12.0, t, started),
-            Some(Aimed::Thing(t))
+            Some(ShotAt::Thing(t))
         );
         // Out of reach where it is now.
         w.units[1].position = [10.0, 30.0];
@@ -3009,11 +3002,11 @@ mod tests {
         w.units[1].die(ticks);
         assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), None);
         weapon.volley_area = 2.0;
-        let body = Some(Aimed::Ground([10.0, 20.0]));
+        let body = Some(ShotAt::Ground([10.0, 20.0]));
         assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), body);
         // Gone from the map, it's where it stood as the use started.
         w.units[1].left = Some(crate::Left::Disbanded(ticks));
-        let (volley, at_spot) = (weapon.clone(), Some(Aimed::Ground(started)));
+        let (volley, at_spot) = (weapon.clone(), Some(ShotAt::Ground(started)));
         assert_eq!(w.shot_at(s, &volley, 12.0, t, started), at_spot);
         weapon.volley_area = 0.0;
         weapon.target_location = true;
@@ -3822,7 +3815,7 @@ mod tests {
         weapon.targets.excluded.clear();
         assert_eq!(
             w.shot_at(s, &weapon, 1.0, t, [10.0, 25.0]),
-            Some(Aimed::Thing(t))
+            Some(ShotAt::Thing(t))
         );
     }
 
@@ -4183,7 +4176,7 @@ mod tests {
         gun.hits.push(hit("self", true, Does::Morale(0.5)));
         let mut w = volleyed(gun.clone());
         let mut fired = Fired::default();
-        let aimed = Aimed::Thing(Target::Unit(2));
+        let aimed = ShotAt::Thing(Target::Unit(2));
         let applied = w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
         // The one aimed at and the nearest other enemy, at full strength,
         // and the user's own effect once.
@@ -4217,7 +4210,7 @@ mod tests {
         };
         let mut w = volleyed(gun.clone());
         let mut fired = Fired::default();
-        let aimed = Aimed::Thing(Target::Unit(2));
+        let aimed = ShotAt::Thing(Target::Unit(2));
         let applied = w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
         assert!(applied.is_empty());
         let targets: Vec<_> = fired.launched.iter().map(|p| p.target).collect();
@@ -4237,7 +4230,7 @@ mod tests {
         };
         let mut w = volleyed(gun.clone());
         let mut fired = Fired::default();
-        let aimed = Aimed::Thing(Target::Unit(2));
+        let aimed = ShotAt::Thing(Target::Unit(2));
         w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
         w.land_all(fired.hits, &mut Vec::new());
         // Two blasts round 10,20, each catching both enemies there.

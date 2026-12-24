@@ -75,11 +75,7 @@ impl World {
         let Some(effect) = self.rules.terrain_rules.effects.get(property) else {
             return false;
         };
-        let kind = self.rules.kinds.get(template);
-        let has = |p: &Id| {
-            p.as_str().eq_ignore_ascii_case(MOBILE)
-                || kind.is_some_and(|k| k.properties.contains(p))
-        };
+        let has = |p: &Id| *p == MOBILE || self.lists_property(template, p);
         effect.requires.iter().all(has)
     }
 

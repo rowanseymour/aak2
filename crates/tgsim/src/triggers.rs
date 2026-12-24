@@ -831,7 +831,7 @@ impl World {
     }
 
     /// The template `t` was made from.
-    fn template_of(&self, t: Thing) -> &Id {
+    pub(crate) fn template_of(&self, t: Thing) -> &Id {
         match t {
             Thing::Organization(r) => &self.organizations[r].template,
             Thing::Unit(u) => &self.units[u].template,
@@ -882,20 +882,20 @@ impl World {
 
     /// Whether `t` is itself in the state the game numbers `state`.
     pub(crate) fn in_trigger_state(&self, t: Thing, state: u32) -> bool {
-        let Some(state) = TriggerState::numbered(state) else {
+        let Some(&state) = STATES.get(state as usize) else {
             return false;
         };
         let states = match t {
-            _ if state == TriggerState::Dead => return self.dying(t),
+            _ if state == "dead" => return self.dying(t),
             Thing::Unit(u) => self.unit_states(u),
             Thing::Organization(r) => self.organization_states(r),
             Thing::Building(b) => self.building_states(b),
             Thing::Prop(_) => {
-                log::debug!("trigger state {} isn't told of {t:?}", state.name());
+                log::debug!("trigger state {} isn't told of {t:?}", state);
                 return false;
             }
         };
-        states.iter().any(|s| s.as_str() == state.name())
+        states.iter().any(|s| s.as_str() == state)
     }
 
     /// Whether `player` sees `t`: a regiment, or one of its units, when it
@@ -1690,82 +1690,56 @@ enum Role {
     Condition,
 }
 
-/// Declares the states a trigger can test, in the game's numbering, with
-/// the id each has in the data.
-macro_rules! states {
-    ($($variant:ident = $name:literal,)*) => {
-        /// A state a trigger can test a thing is in.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        enum TriggerState {
-            $($variant),*
-        }
-
-        impl TriggerState {
-            const ALL: &[TriggerState] = &[$(Self::$variant),*];
-
-            /// The state the game numbers `n`, if it numbers one so.
-            fn numbered(n: u32) -> Option<Self> {
-                Self::ALL.get(n as usize).copied()
-            }
-
-            /// Its id, e.g. `mind_resting`.
-            fn name(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $name),*
-                }
-            }
-        }
-    };
-}
-
-states! {
-    MindAttacking = "mind_attacking",
-    MindBombard = "mind_bombard",
-    MindBuilding = "mind_building",
-    MindChasing = "mind_chasing",
-    MindEngaged = "mind_engaged",
-    MindExhausted = "mind_exhausted",
-    MindGuarding = "mind_guarding",
-    MindJoining = "mind_joining",
-    MindMoving = "mind_moving",
-    MindReattaching = "mind_reattaching",
-    MindRegrouping = "mind_regrouping",
-    MindRepairing = "mind_repairing",
-    MindResting = "mind_resting",
-    MindRetreating = "mind_retreating",
-    MindRouting = "mind_routing",
-    MindReforming = "mind_reforming",
-    MindExploring = "mind_exploring",
-    MindRampaging = "mind_rampaging",
-    MindRazing = "mind_razing",
-    OutOfSupply = "out_of_supply",
-    UnderSiege = "under_siege",
-    Construction = "construction",
-    OrganizationEntrenched = "organization_entrenched",
-    Dead = "dead",
-    Falling = "falling",
-    StructurePacking = "structure_packing",
-    StructureUnpacking = "structure_unpacking",
-    StructureNormal = "structure_normal",
-    StructureResearching = "structure_researching",
-    StructureUpgrading = "structure_upgrading",
-    StructureRazing = "structure_razing",
-    StructureRecruiting = "structure_recruiting",
-    ActiveConstruction = "active_construction",
-    Summoning = "summoning",
-    Unpacked = "unpacked",
-    MindPacking = "mind_packing",
-    MindUnpacking = "mind_unpacking",
-    MissingPrimary = "missing_primary",
-    Unloading = "unloading",
-    Disabled = "disabled",
-    Targeted = "targeted",
-    HqAttached = "hq_attached",
-}
+/// The states a trigger can test a thing is in, by the id each has in the
+/// data, in the game's numbering.
+const STATES: [&str; 42] = [
+    "mind_attacking",
+    "mind_bombard",
+    "mind_building",
+    "mind_chasing",
+    "mind_engaged",
+    "mind_exhausted",
+    "mind_guarding",
+    "mind_joining",
+    "mind_moving",
+    "mind_reattaching",
+    "mind_regrouping",
+    "mind_repairing",
+    "mind_resting",
+    "mind_retreating",
+    "mind_routing",
+    "mind_reforming",
+    "mind_exploring",
+    "mind_rampaging",
+    "mind_razing",
+    "out_of_supply",
+    "under_siege",
+    "construction",
+    "organization_entrenched",
+    "dead",
+    "falling",
+    "structure_packing",
+    "structure_unpacking",
+    "structure_normal",
+    "structure_researching",
+    "structure_upgrading",
+    "structure_razing",
+    "structure_recruiting",
+    "active_construction",
+    "summoning",
+    "unpacked",
+    "mind_packing",
+    "mind_unpacking",
+    "missing_primary",
+    "unloading",
+    "disabled",
+    "targeted",
+    "hq_attached",
+];
 
 /// The game's number for the state `id`, as triggers name it.
 pub(crate) fn state_number(id: &str) -> Option<usize> {
-    (TriggerState::ALL.iter()).position(|s| s.name().eq_ignore_ascii_case(id))
+    STATES.iter().position(|s| s.eq_ignore_ascii_case(id))
 }
 
 /// The template a parameter names, or none for any.
@@ -3167,9 +3141,7 @@ mod tests {
         let counts = ["dead", "free", "attached", "missing"].map(|n| count(&w, n));
         assert_eq!(counts, [1.0, 1.0, 0.0, 0.0]);
         // What it's doing is one state, by the game's numbering.
-        let doing = super::TriggerState::ALL
-            .iter()
-            .position(|s| s.name() == w.activity(0));
+        let doing = super::state_number(w.activity(0));
         let regiment = crate::targets::Thing::Organization(0);
         assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
         assert!(!w.in_trigger_state(regiment, 17));
@@ -3181,12 +3153,7 @@ mod tests {
 
     #[test]
     fn buildings_and_units_have_their_own_states() {
-        let number = |name: &str| {
-            super::TriggerState::ALL
-                .iter()
-                .position(|s| s.name() == name)
-                .unwrap() as u32
-        };
+        let number = |name: &str| super::state_number(name).unwrap() as u32;
         let mut w = crate::testing::headquarters();
         let hq = Thing::Building(0);
         assert!(w.in_trigger_state(hq, number("structure_normal")));

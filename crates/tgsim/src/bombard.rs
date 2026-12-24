@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tgdata::Weapon;
 
 use crate::astray::Errand;
-use crate::combat::{Aimed, Fired};
+use crate::combat::{Fired, ShotAt};
 use crate::hash::digest;
 use crate::{
     ARRIVAL_REACH, Left, Notice, Order, Piece, Refused, Seen, State, Target, World, distance,
@@ -106,28 +106,28 @@ impl World {
 
     /// What the unit at `u` shells for `b`: of an organization, whichever
     /// of its members is nearest.
-    fn shell_aim(&self, u: usize, b: Bombardment) -> Option<Aimed> {
+    fn shell_aim(&self, u: usize, b: Bombardment) -> Option<ShotAt> {
         let from = self.units[u].position;
         match b.target {
-            Shelled::Place(at) => Some(Aimed::Ground(at)),
-            Shelled::Thing(Piece::Building(x)) => Some(Aimed::Thing(Target::Building(x))),
-            Shelled::Unit(v) => (self.units[v].alive()).then_some(Aimed::Thing(Target::Unit(v))),
+            Shelled::Place(at) => Some(ShotAt::Ground(at)),
+            Shelled::Thing(Piece::Building(x)) => Some(ShotAt::Thing(Target::Building(x))),
+            Shelled::Unit(v) => (self.units[v].alive()).then_some(ShotAt::Thing(Target::Unit(v))),
             Shelled::Thing(Piece::Organization(e)) => (self.survivors(e))
                 .min_by(|&a, &c| {
                     let d = |v: usize| distance(from, self.units[v].position);
                     d(a).total_cmp(&d(c))
                 })
-                .map(|v| Aimed::Thing(Target::Unit(v))),
+                .map(|v| ShotAt::Thing(Target::Unit(v))),
         }
     }
 
     /// Whether the unit at `u` could aim `weapon` at `aimed`, however far
     /// it is: only a weapon that [can be](Weapon::aims_at_ground) is aimed
     /// at the ground.
-    fn bears(&self, u: usize, weapon: &Weapon, aimed: Aimed) -> bool {
+    fn bears(&self, u: usize, weapon: &Weapon, aimed: ShotAt) -> bool {
         match aimed {
-            Aimed::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
-            Aimed::Ground(at) => {
+            ShotAt::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
+            ShotAt::Ground(at) => {
                 let s = Target::Unit(u);
                 self.could_aim_at_spot(s, weapon, at, self.gap_to_spot(s, at))
             }
@@ -139,7 +139,7 @@ impl World {
     /// The shot's own edge-to-edge test then always passes, the gap between
     /// two shapes being never more than between their centres. A
     /// regiment's in reach where its own position is, or what's aimed at.
-    fn shelling_weapons(&self, u: usize, aimed: Aimed, b: Bombardment) -> Vec<(usize, bool)> {
+    fn shelling_weapons(&self, u: usize, aimed: ShotAt, b: Bombardment) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
         };
@@ -218,12 +218,7 @@ impl World {
     pub(crate) fn shelled_gone(&self, target: Shelled) -> bool {
         !match target {
             Shelled::Place(_) => true,
-            Shelled::Thing(Piece::Organization(e)) => {
-                e < self.organizations.len() && !self.destroyed(e)
-            }
-            Shelled::Thing(Piece::Building(b)) => {
-                b < self.buildings.len() && self.fighter(Target::Building(b)).is_some()
-            }
+            Shelled::Thing(piece) => self.piece_exists(piece) && self.piece_stands(piece),
             Shelled::Unit(v) => self.units.get(v).is_some_and(|v| v.alive()),
         }
     }
@@ -322,14 +317,9 @@ impl World {
     /// judged as an organization's order is on this unit alone. Whether it
     /// took the order.
     pub(crate) fn bombard_alone(&mut self, u: usize, target: Shelled) -> bool {
-        let alive = match target {
-            Shelled::Place(_) => true,
-            Shelled::Unit(v) => self.units[v].alive(),
-            Shelled::Thing(Piece::Organization(e)) => !self.destroyed(e),
-            Shelled::Thing(Piece::Building(b)) => self.fighter(Target::Building(b)).is_some(),
-        };
+        let gone = self.shelled_gone(target);
         let b = self.bombardment(target);
-        if !alive || !self.can_bombard(u) || !self.unit_bombardable(u, b, true) {
+        if gone || !self.can_bombard(u) || !self.unit_bombardable(u, b, true) {
             return false;
         }
         let unit = &mut self.units[u];
@@ -462,10 +452,10 @@ impl World {
             (self.weapons(s).iter()).any(|w| self.shells_with(u, w) && can(w))
         };
         match self.shell_aim(u, b) {
-            Some(Aimed::Thing(t)) => {
+            Some(ShotAt::Thing(t)) => {
                 self.fighter(t).is_some() && shells(&|w| self.can_target(s, w, t))
             }
-            Some(aimed @ Aimed::Ground(_)) => shells(&|w| self.bears(u, w, aimed)),
+            Some(aimed @ ShotAt::Ground(_)) => shells(&|w| self.bears(u, w, aimed)),
             None => false,
         }
     }
@@ -492,9 +482,7 @@ impl World {
         // taking their places.
         if b.moving {
             self.set_bombard_moving(r, false);
-            let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
-            self.drop_route(r);
-            self.send_now(r, here, facing);
+            self.stand_here(r);
         }
         // Each is told afresh where the thing stands now, out of reach
         // driving there.
@@ -609,14 +597,14 @@ impl World {
         let rank = |w: usize| {
             let ready = self.ready(u, w);
             let score = match aimed {
-                Aimed::Thing(t) => {
+                ShotAt::Thing(t) => {
                     let rating = match ready {
                         true => crate::abilities::Rating::UseNow,
                         false => crate::abilities::Rating::Wait,
                     };
                     self.score(u, w, rating, t)
                 }
-                Aimed::Ground(_) => self.weapons(Target::Unit(u))[w].choice.priority,
+                ShotAt::Ground(_) => self.weapons(Target::Unit(u))[w].choice.priority,
             };
             (ready, score)
         };
@@ -640,7 +628,7 @@ impl World {
         if !self.turn_to_use(u, w, self.aimed_point(aimed)) {
             return;
         }
-        self.fire(u, w, aimed, aimed.into(), fired);
+        self.fire(u, w, aimed, aimed, fired);
     }
 
     /// Ends the organization at `r`'s bombard order, telling its side if
@@ -651,9 +639,7 @@ impl World {
         let organization = &self.organizations[r];
         let moving = organization.task.bombard.is_some_and(|b| b.moving);
         if moving && organization.engaged.is_empty() && self.underway(r) {
-            let (here, facing) = (self.standing_point(r), organization.facing);
-            self.drop_route(r);
-            self.send_now(r, here, facing);
+            self.stand_here(r);
         }
         let organization = &mut self.organizations[r];
         organization.task.bombard = None;
@@ -1023,7 +1009,7 @@ mod tests {
         w.units[1].die(0.0);
         let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
         let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
-        assert_eq!(shot, Some(Aimed::Ground([10.0, 11.0])));
+        assert_eq!(shot, Some(ShotAt::Ground([10.0, 11.0])));
         w.units[0].fighter_mut().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(
             w.gap_to_spot(Target::Unit(0), [10.0, 11.0])

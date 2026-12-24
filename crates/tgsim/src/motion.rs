@@ -62,7 +62,7 @@ impl World {
         // In the order a tick has each keep it standing.
         if unit.in_air() {
             None
-        } else if unit.using.is_some() || self.time < unit.used_till {
+        } else if unit.in_use(self.time) {
             Some(Halted::Using)
         } else if self.waiting_for_group(unit.organization) && !own {
             Some(Halted::Group)

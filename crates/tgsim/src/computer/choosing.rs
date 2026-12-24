@@ -1626,10 +1626,7 @@ fn bombard_fit(
             }
         }
         Member::Building(b) => {
-            let now = match piece {
-                Piece::Building(x) => world.buildings[x].position,
-                Piece::Organization(e) => world.centre(e),
-            };
+            let now = world.middle(piece);
             let held = planner.served(m) == Some(&goal.key);
             if !held && !crate::within(world.buildings[b].position, now, reach) {
                 return Fit::default();

@@ -390,9 +390,7 @@ impl World {
         };
         for &u in &organization.units {
             let unit = &mut self.units[u];
-            unit.target = None;
-            unit.closing = None;
-            unit.shelling = None;
+            unit.drop_work();
         }
         self.break_formation(r);
         self.run_away(r);
@@ -437,23 +435,14 @@ impl World {
             return;
         };
         let now = self.time;
-        match self.rout_point(r) {
-            Some(to) => {
-                self.organizations[r].mind = Mind::Routing {
-                    to: Some(to),
-                    until,
-                    retry: now,
-                };
-                self.send_along(r, to);
-            }
-            None => {
-                let retry = now + ROUT_RETRY;
-                self.organizations[r].mind = Mind::Routing {
-                    to: None,
-                    until,
-                    retry,
-                };
-            }
+        let to = self.rout_point(r);
+        let retry = match to {
+            Some(_) => now,
+            None => now + ROUT_RETRY,
+        };
+        self.organizations[r].mind = Mind::Routing { to, until, retry };
+        if let Some(to) = to {
+            self.send_along(r, to);
         }
     }
 

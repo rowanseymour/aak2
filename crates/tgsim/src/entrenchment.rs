@@ -107,12 +107,16 @@ impl World {
         taken.map(|(p, _)| p.clone()).collect()
     }
 
+    /// Whether `template` lists the property `p`.
+    pub(crate) fn lists_property(&self, template: &Id, p: &Id) -> bool {
+        (self.rules.kinds.get(template)).is_some_and(|k| k.properties.contains(p))
+    }
+
     /// Whether things made from `template` have every property in `needs`.
     pub(crate) fn qualifies(&self, template: &Id, needs: &[Id]) -> bool {
+        // Looked up once, as this is asked many times a tick.
         let kind = self.rules.kinds.get(template);
-        needs
-            .iter()
-            .all(|p| kind.is_some_and(|k| k.properties.contains(p)))
+        (needs.iter()).all(|p| kind.is_some_and(|k| k.properties.contains(p)))
     }
 
     /// The properties the unit at `u` takes from its organization's

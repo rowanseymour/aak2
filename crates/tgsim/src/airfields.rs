@@ -10,7 +10,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use tgdata::{AirJob, FlightKind, Id, Weapon};
 
 use crate::abilities::Rating;
-use crate::combat::Aimed;
+use crate::combat::ShotAt;
 use crate::delivery::Plunge;
 use crate::targets::User;
 mod saved;
@@ -19,7 +19,7 @@ pub use saved::{SavedAir, SavedGroup, SavedJob, SavedPhase, SavedSortie, SavedSt
 
 use crate::{
     Footing, Left, Notice, Piece, Refused, Relation, State, Target, World, ahead, bounding_radius,
-    distance, dot, rotated, turn_between, within, within_strictly,
+    cross, displacement, distance, dot, rotated, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -290,6 +290,13 @@ struct Plan {
     speed: f32,
 }
 
+impl Sortie {
+    /// Has it finish the pass it's in over `at`, firing no more.
+    fn finish_over(&mut self, at: [f32; 2]) {
+        (self.quit, self.cease, self.primed) = (Some(at), true, None);
+    }
+}
+
 impl Plan {
     /// A leg arriving level, if it asks a way at all.
     fn level(to: [f32; 2], heading: Option<[f32; 2]>, height: f32, speed: f32) -> Plan {
@@ -300,6 +307,11 @@ impl Plan {
             height,
             speed,
         }
+    }
+
+    /// A leg along a runway: at a point of it, raised by `raised`.
+    fn taxiing(taxi_height: f32, to: [f32; 2], way: [f32; 2], raised: f32, speed: f32) -> Plan {
+        Plan::level(to, Some(way), taxi_height + raised, speed)
     }
 
     /// The way it asks the plane to arrive, in three dimensions.
@@ -582,8 +594,7 @@ fn facing_of(u: [f32; 3]) -> [f32; 2] {
 /// How far `p` is to the left of the line through `o` along `line`,
 /// across the map; `None` for a point on it.
 fn beside(o: [f32; 2], line: [f32; 2], p: [f32; 3]) -> Option<f32> {
-    let d = [p[0] - o[0], p[1] - o[1]];
-    let off = line[0] * d[1] - line[1] * d[0];
+    let off = cross(line, displacement(o, flat(p)));
     (off != 0.0).then_some(off)
 }
 
@@ -663,13 +674,9 @@ impl Path {
                 let r = lay.turns.at(v);
                 let h = facing_of(u);
                 let left = rotated(h, FRAC_PI_2);
-                let d = [plan.to[0] - p[0], plan.to[1] - p[1]];
+                let d = displacement(flat(p), plan.to);
                 // On the line of flight counts as left.
-                let side = if h[0] * d[1] - h[1] * d[0] >= 0.0 {
-                    1.0
-                } else {
-                    -1.0
-                };
+                let side = if cross(h, d) >= 0.0 { 1.0 } else { -1.0 };
                 let Some(towards) = crate::heading(flat(p), plan.to) else {
                     return true;
                 };
@@ -687,8 +694,8 @@ impl Path {
                     lay.quarter(&mut bends, (turned.0, turned.1, plan.speed), side, r, goal)
                 } else if let Some(along) = asked.filter(|&w| dot(h, w) < RUNNING) {
                     let k = 2.0 * (1.0 - dot(h, along)) * r;
-                    let from = [p[0] - plan.to[0], p[1] - plan.to[1]];
-                    let across = match along[0] * from[1] - along[1] * from[0] >= 0.0 {
+                    let from = displacement(plan.to, flat(p));
+                    let across = match cross(along, from) >= 0.0 {
                         true => rotated(along, FRAC_PI_2),
                         false => rotated(along, -FRAC_PI_2),
                     };
@@ -1079,12 +1086,7 @@ impl World {
     /// Whether `base` is there to send planes out and take them in: a
     /// standing building, disabled or not, or a living unit.
     fn base_standing(&self, base: Target) -> bool {
-        match base {
-            Target::Building(b) => {
-                matches!(self.buildings[b].state, State::Standing | State::Disabled)
-            }
-            Target::Unit(u) => self.units[u].alive(),
-        }
+        !self.base_left(base)
     }
 
     /// Whether `base` is going up, packing or unpacking, and so sends
@@ -1107,10 +1109,7 @@ impl World {
 
     /// Where `base` stands and the way it faces.
     fn base_place(&self, base: Target) -> ([f32; 2], [f32; 2]) {
-        match base {
-            Target::Building(b) => (self.buildings[b].position, self.buildings[b].facing),
-            Target::Unit(u) => (self.units[u].position, self.units[u].facing),
-        }
+        (self.position(base), self.facing(base))
     }
 
     /// Whether `base` is packed into a truck, which has no runway.
@@ -1175,21 +1174,13 @@ impl World {
     /// Whether `base` is `player`'s and there to take orders: a standing
     /// building, disabled or not, or a living unit.
     fn base_for(&self, player: u32, base: Target) -> Result<(), Refused> {
-        match base {
-            Target::Building(b) if b < self.buildings.len() => {
-                match self.base_standing(base) && self.owner(base) == player {
-                    true => Ok(()),
-                    false => Err(Refused::NotYours),
-                }
-            }
-            Target::Building(_) => Err(Refused::NotYours),
-            Target::Unit(u) if u < self.units.len() => {
-                match self.units[u].alive() && self.owner(base) == player {
-                    true => Ok(()),
-                    false => Err(Refused::NotYours),
-                }
-            }
-            Target::Unit(_) => Err(Refused::NotYours),
+        let exists = match base {
+            Target::Building(b) => b < self.buildings.len(),
+            Target::Unit(u) => u < self.units.len(),
+        };
+        match exists && self.base_standing(base) && self.owner(base) == player {
+            true => Ok(()),
+            false => Err(Refused::NotYours),
         }
     }
 
@@ -1391,12 +1382,7 @@ impl World {
             (unit.aloft, unit.health) = (true, health);
             mana = unit.fighter.as_ref().map_or(0.0, |f| f.mana);
         }
-        self.sorties.push(Sortie {
-            airfield: base,
-            berth,
-            elsewhere: false,
-            template,
-            owner,
+        let sortie = Sortie {
             wave,
             job,
             stage: match plane {
@@ -1405,29 +1391,14 @@ impl World {
             },
             plane,
             height: taxi.taxi_height + strip.hangar_height,
-            rising: 0.0,
             attitude: Attitude::level(
                 taxi.taxi_height + strip.hangar_height + self.pathing.float_height(strip.hangar),
                 strip.hangar_way,
             ),
-            took_off: None,
             mana,
-            target: None,
-            leg: Leg::Start,
-            legs: Vec::new(),
-            approached_from: None,
-            path: None,
-            side: 1.0,
-            speed: 0.0,
-            plunge: None,
-            held: false,
-            primed: None,
-            quit: None,
-            cease: false,
-            lost: false,
-            circling: false,
-            pathed: false,
-        });
+            ..self.idle_sortie(base, berth, template)
+        };
+        self.sorties.push(sortie);
         if plane.is_some() {
             self.airbase_mut(base).hangar[berth].out = Some(s);
         }
@@ -1559,7 +1530,7 @@ impl World {
             altitude = was + (altitude - was).clamp(-most, most);
             sortie.height = altitude - ground;
         }
-        (sortie.attitude).moved([at[0] - from[0], at[1] - from[1]], altitude);
+        (sortie.attitude).moved(displacement(from, at), altitude);
     }
 
     /// Stops the plane at `u`, if an airfield sent it out and it's flying,
@@ -1629,13 +1600,8 @@ impl World {
         let taxi = self.taxi(&self.sorties[s].template);
         let full = self.sorties[s].plane.map_or(0.0, |u| self.flying_speed(u));
         // Each leg on the ground at its runway point's height.
-        let ground = |to, way, raised: f32, speed| Plan {
-            to,
-            heading: Some(way),
-            dive: 0.0,
-            height: taxi.taxi_height + raised,
-            speed,
-        };
+        let ground =
+            |to, way, raised, speed| Plan::taxiing(taxi.taxi_height, to, way, raised, speed);
         let mut legs = Vec::new();
         if strip.hangar_length > 0.0 {
             let (way, raised) = (strip.hangar_way, strip.hangar_height);
@@ -1653,13 +1619,8 @@ impl World {
             let end = strip.along(strip.length);
             legs.push(ground(end, strip.way, strip.height, full));
         }
-        legs.push(Plan {
-            to: strip.along(strip.climb()),
-            heading: Some(strip.way),
-            dive: 0.0,
-            height: taxi.height,
-            speed: full,
-        });
+        let up = strip.along(strip.climb());
+        legs.push(Plan::level(up, Some(strip.way), taxi.height, full));
         legs
     }
 
@@ -1690,14 +1651,18 @@ impl World {
         let kept = (self.sorties[s].path.as_ref()).is_some_and(|p| p.plan == plan && !p.stale(now));
         let path = match self.sorties[s].path.take().filter(|_| kept) {
             Some(path) => path,
-            None => {
-                let at = self.units[u].position;
-                let sortie = &self.sorties[s];
-                let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
-                self.lay_path(s, u, (from, sortie.attitude.nose(), sortie.speed), plan)
-            }
+            None => self.lay_path(s, u, self.flying_from(s, u), plan),
         };
         self.fly_path(s, u, path)
+    }
+
+    /// Where sortie `s`'s plane at `u` is in the air, the way its nose
+    /// points and its speed.
+    fn flying_from(&self, s: usize, u: usize) -> ([f32; 3], [f32; 3], f32) {
+        let at = self.units[u].position;
+        let sortie = &self.sorties[s];
+        let here = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+        (here, sortie.attitude.nose(), sortie.speed)
     }
 
     /// The path sortie `s`'s plane at `u` lays for `plan` from `from`: a
@@ -1796,9 +1761,7 @@ impl World {
     /// being the leg it's for.
     fn lay_legs(&self, s: usize, u: usize) -> Path {
         let sortie = &self.sorties[s];
-        let at = self.units[u].position;
-        let here = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
-        let mut from = (here, sortie.attitude.nose(), sortie.speed);
+        let mut from = self.flying_from(s, u);
         let mut bends = Vec::new();
         for &plan in &sortie.legs {
             let path = self.lay_path(s, u, from, plan);
@@ -1981,15 +1944,15 @@ impl World {
             };
             let at = self.position(Target::Building(b));
             let sortie = &mut self.sorties[s];
-            (sortie.quit, sortie.lost) = (Some(at), true);
-            (sortie.cease, sortie.primed) = (true, None);
+            sortie.lost = true;
+            sortie.finish_over(at);
         }
         if self.sorties[s].lost && between {
             return self.go_home(s, u);
         }
         let aimed = match (self.sorties[s].quit, self.sorties[s].job, target) {
-            (Some(at), _, _) | (None, Job::Attack(AirAim::Place(at)), _) => Aimed::Ground(at),
-            (None, _, Some(t)) => Aimed::Thing(t),
+            (Some(at), _, _) | (None, Job::Attack(AirAim::Place(at)), _) => ShotAt::Ground(at),
+            (None, _, Some(t)) => ShotAt::Thing(t),
             _ => return self.go_home(s, u),
         };
         if self.load_spent(s, u, aimed) {
@@ -1999,8 +1962,8 @@ impl World {
                 _ => {
                     let at = self.aimed_point(aimed);
                     let sortie = &mut self.sorties[s];
-                    (sortie.quit, sortie.target) = (Some(at), None);
-                    (sortie.cease, sortie.primed) = (true, None);
+                    sortie.target = None;
+                    sortie.finish_over(at);
                 }
             }
         }
@@ -2013,14 +1976,7 @@ impl World {
     /// `aimed`, weighing its attacks as it does each tick: one ready wins,
     /// then one only out of reach; else the first it has settles it, and
     /// it's spent if that one is short of load.
-    fn load_spent(&self, s: usize, u: usize, aimed: Aimed) -> bool {
-        #[derive(PartialEq)]
-        enum Weighed {
-            Ready,
-            OutOfReach,
-            Recharging,
-            Short,
-        }
+    fn load_spent(&self, s: usize, u: usize, aimed: ShotAt) -> bool {
         let mana = self.sorties[s].mana;
         let ranges = self.ranges(u);
         let user = User {
@@ -2030,31 +1986,29 @@ impl World {
         let Some(fighter) = self.units[u].fighter.as_ref() else {
             return false;
         };
-        let weighed: Vec<Weighed> = (fighter.weapons.iter().enumerate())
-            .filter(|&(_, w)| self.has(u, w))
-            .filter_map(|(i, w)| {
-                let (bears, gap) = match aimed {
-                    Aimed::Thing(t) => (
-                        self.reaches(user, &w.targets, t),
-                        self.gap(Target::Unit(u), t),
-                    ),
-                    Aimed::Ground(at) => (w.area > 0.0, self.gap_to_spot(Target::Unit(u), at)),
-                };
-                bears.then(|| match () {
-                    _ if gap.is_some_and(|g| g > ranges[i]) => Weighed::OutOfReach,
-                    _ if w.mana_cost > mana => Weighed::Short,
-                    _ if self.ready(u, i) => Weighed::Ready,
-                    _ => Weighed::Recharging,
-                })
-            })
-            .collect();
-        if weighed
-            .iter()
-            .any(|w| *w == Weighed::Ready || *w == Weighed::OutOfReach)
-        {
-            return false;
+        // Whether the first it has is short of load.
+        let mut first = None;
+        for (i, w) in fighter.weapons.iter().enumerate() {
+            if !self.has(u, w) {
+                continue;
+            }
+            let (bears, gap) = match aimed {
+                ShotAt::Thing(t) => (
+                    self.reaches(user, &w.targets, t),
+                    self.gap(Target::Unit(u), t),
+                ),
+                ShotAt::Ground(at) => (w.area > 0.0, self.gap_to_spot(Target::Unit(u), at)),
+            };
+            if !bears {
+                continue;
+            }
+            let short = w.mana_cost > mana;
+            if gap.is_some_and(|g| g > ranges[i]) || (!short && self.ready(u, i)) {
+                return false;
+            }
+            first.get_or_insert(short);
         }
-        weighed.first() == Some(&Weighed::Short)
+        first == Some(true)
     }
 
     /// A tick of going after sortie `s`'s target: straight after a plane
@@ -2209,13 +2163,7 @@ impl World {
         let (at, facing) = (self.units[u].position, self.units[u].facing);
         let towards = crate::heading(at, aim).unwrap_or(facing);
         let back = |way: [f32; 2]| ahead(aim, way, -standoff);
-        let plan = |to, heading, height| Plan {
-            to,
-            heading,
-            dive: 0.0,
-            height,
-            speed,
-        };
+        let plan = |to, heading, height| Plan::level(to, heading, height, speed);
         // Ahead along its nose, shorter for its pitch.
         let nose = flat(sortie.attitude.nose());
         let straight = |seconds: f32, height| {
@@ -2290,10 +2238,8 @@ impl World {
         (sortie.job, sortie.target, sortie.quit) = (Job::Escort { after: None }, None, None);
         (sortie.lost, sortie.cease, sortie.primed) = (false, false, None);
         sortie.circling = false;
-        let at = self.units[u].position;
         let sortie = &self.sorties[s];
-        let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
-        let from = (from, sortie.attitude.nose(), sortie.speed);
+        let from = self.flying_from(s, u);
         // A leg just begun has its path laid as it's flown; a chase, on to
         // about where it last aimed at the plane, at that one's height.
         let leg = match (chased, sortie.leg) {
@@ -2354,15 +2300,11 @@ impl World {
     ///
     /// [airfields#escort-enemy-gone]: ../../../docs/spec/airfields.toml
     fn escort_attacking(&mut self, s: usize, u: usize) -> Escorting {
-        let on_map = |w: &World, t: Target| match t {
-            Target::Unit(v) => w.unit_on_map(v),
-            Target::Building(b) => w.building_on_map(b),
-        };
         let between = self.sorties[s].leg.between();
         let body = self.sorties[s].target;
         if self.sorties[s].quit.is_some() {
             return match () {
-                _ if !body.is_some_and(|t| on_map(self, t)) => Escorting::Dropped,
+                _ if !body.is_some_and(|t| self.target_on_map(t)) => Escorting::Dropped,
                 _ if self.sorties[s].circling => Escorting::Circling,
                 // At the turn away with it still there, it's done.
                 _ if between => Escorting::Done,
@@ -2372,15 +2314,15 @@ impl World {
         if self.pick_target(s, u).is_some() {
             return Escorting::On;
         }
-        let Some(t) = body.filter(|&t| on_map(self, t)) else {
+        let Some(t) = body.filter(|&t| self.target_on_map(t)) else {
             return Escorting::Dropped;
         };
         // Killed: it fires no more, and finishes the pass it's in.
         let at = self.position(t);
         let chased = self.plane_of(t);
         let sortie = &mut self.sorties[s];
-        (sortie.quit, sortie.target, sortie.lost) = (Some(at), Some(t), true);
-        (sortie.cease, sortie.primed) = (true, None);
+        (sortie.target, sortie.lost) = (Some(t), true);
+        sortie.finish_over(at);
         match (sortie.leg, chased) {
             // On the approach or the turn away, it circles where it is.
             (leg, _) if leg.between() => {
@@ -2603,8 +2545,8 @@ impl World {
             (Piece::Organization(r), None) => self.leader_position(r),
         };
         let sortie = &mut self.sorties[s];
-        (sortie.quit, sortie.target) = (Some(at), None);
-        (sortie.cease, sortie.primed) = (true, None);
+        sortie.target = None;
+        sortie.finish_over(at);
     }
 
     /// Whether `piece` is still an intruder of `base`: an
@@ -2765,13 +2707,7 @@ impl World {
         let height = self.operational_height(&self.sorties[s].template);
         let there = self.base_place(home).0;
         let sortie = &mut self.sorties[s];
-        sortie.legs = vec![Plan {
-            to,
-            heading: Some(way),
-            dive: 0.0,
-            height,
-            speed: sortie.speed,
-        }];
+        sortie.legs = vec![Plan::level(to, Some(way), height, sortie.speed)];
         (sortie.approached_from, sortie.path) = (Some(there), None);
     }
 
@@ -2803,13 +2739,8 @@ impl World {
         let strip = self.strip(self.sorties[s].airfield);
         let taxi = self.taxi(&self.sorties[s].template);
         let (came, slow) = (self.sorties[s].speed, taxi.taxi_speed);
-        let ground = |to, way, raised: f32, speed| Plan {
-            to,
-            heading: Some(way),
-            dive: 0.0,
-            height: taxi.taxi_height + raised,
-            speed,
-        };
+        let ground =
+            |to, way, raised, speed| Plan::taxiing(taxi.taxi_height, to, way, raised, speed);
         let mut legs = Vec::new();
         match &strip.landing {
             None => {
@@ -3003,8 +2934,8 @@ impl World {
                 continue;
             }
             let aimed = match (sortie.quit, sortie.job, sortie.target) {
-                (Some(at), _, _) | (None, Job::Attack(AirAim::Place(at)), _) => Aimed::Ground(at),
-                (None, _, Some(t)) => Aimed::Thing(t),
+                (Some(at), _, _) | (None, Job::Attack(AirAim::Place(at)), _) => ShotAt::Ground(at),
+                (None, _, Some(t)) => ShotAt::Thing(t),
                 _ => continue,
             };
             if let Some(w) = self.sorties[s].primed.take() {
@@ -3019,7 +2950,7 @@ impl World {
                     self.units[u].id,
                     self.sorties[s].mana
                 );
-                self.fire(u, w, aimed, aimed.into(), fired);
+                self.fire(u, w, aimed, aimed, fired);
             }
             if !self.pointed_at(s, u, aimed) {
                 continue;
@@ -3032,14 +2963,14 @@ impl World {
     /// it: one that makes passes in three dimensions at the target itself,
     /// so diving at it; one that doesn't by the level part of its nose at
     /// where it aims ahead of it, so never in a steep dive or climb.
-    fn pointed_at(&self, s: usize, u: usize, aimed: Aimed) -> bool {
+    fn pointed_at(&self, s: usize, u: usize, aimed: ShotAt) -> bool {
         let at = self.units[u].position;
         let nose = self.sorties[s].attitude.nose();
         let target = self.aimed_point(aimed);
         if self.strafes(u) {
             let ground = self.pathing.float_height(target);
             let height = match aimed {
-                Aimed::Thing(t) => match (self.sortie_of(t), t) {
+                ShotAt::Thing(t) => match (self.sortie_of(t), t) {
                     (Some(x), _) => self.sorties[x].attitude.altitude[1],
                     (None, Target::Unit(v)) if self.units[v].in_air() => {
                         let delivering = self.deliveries.iter().find(|d| d.plane == Some(v));
@@ -3050,7 +2981,7 @@ impl World {
                     }
                     _ => ground,
                 },
-                Aimed::Ground(_) => ground,
+                ShotAt::Ground(_) => ground,
             };
             let from = [at[0], at[1], self.sorties[s].attitude.altitude[1]];
             let to = [target[0], target[1], height];
@@ -3064,20 +2995,20 @@ impl World {
     /// any is ready, in reach and paid for: on a thing, the one it would
     /// choose against it; on the ground, the best scoring that hits an
     /// area.
-    fn air_weapon(&mut self, s: usize, u: usize, aimed: Aimed) -> Option<usize> {
+    fn air_weapon(&mut self, s: usize, u: usize, aimed: ShotAt) -> Option<usize> {
         let mana = self.sorties[s].mana;
         let fighter = self.units[u].fighter.as_ref()?;
         let payable = |w: usize| fighter.weapons[w].mana_cost <= mana;
         let ranges = self.ranges(u);
         match aimed {
-            Aimed::Thing(t) => {
+            ShotAt::Thing(t) => {
                 let mut rng = self.rng;
                 let pick = self.choose(u, &ranges, t, &mut rng);
                 self.rng = rng;
                 pick.filter(|p| p.rating == Rating::UseNow && payable(p.weapon))
                     .map(|p| p.weapon)
             }
-            Aimed::Ground(at) => {
+            ShotAt::Ground(at) => {
                 let gap = self.gap_to_spot(Target::Unit(u), at);
                 (fighter.weapons.iter().enumerate())
                     .filter(|&(w, weapon)| {

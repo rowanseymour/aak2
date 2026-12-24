@@ -538,10 +538,7 @@ impl World {
             (self.units.get(u))
                 .is_some_and(|v| Piece::Organization(v.organization) == enemy && v.alive())
         };
-        let there = match enemy {
-            Piece::Organization(e) => e < self.organizations.len() && !self.destroyed(e),
-            Piece::Building(b) => (self.buildings.get(b)).is_some_and(|b| b.standing()),
-        };
+        let there = self.piece_exists(enemy) && self.piece_stands(enemy);
         !there || unit.is_some_and(|u| !member(u))
     }
 
@@ -614,8 +611,7 @@ impl World {
     ///
     /// [commands#lone-unit-commands]: ../../../docs/spec/commands.toml
     pub fn offers_attack(&self, r: usize) -> bool {
-        let armed = self.survivors(r).any(|u| self.wielded(u).next().is_some());
-        !self.lone(r) || (self.moves(r) && armed && !self.only_bombards(r))
+        !self.lone(r) || (self.moves(r) && self.armed(r) && !self.only_bombards(r))
     }
 
     /// Whether the organization at `r` has Guard: a regiment that moves.
@@ -634,11 +630,7 @@ impl World {
     /// but itself, even what's gone, which ends the guard at once.
     fn may_guard(&self, player: u32, organization: usize, piece: Piece) -> Result<(), Refused> {
         self.may_command(player, organization)?;
-        let there = match piece {
-            Piece::Organization(g) => g != organization && g < self.organizations.len(),
-            Piece::Building(b) => b < self.buildings.len(),
-        };
-        match there {
+        match piece != Piece::Organization(organization) && self.piece_exists(piece) {
             true => Ok(()),
             false => Err(Refused::Unable),
         }
@@ -649,6 +641,15 @@ impl World {
         match piece {
             Piece::Organization(r) => r < self.organizations.len(),
             Piece::Building(b) => b < self.buildings.len(),
+        }
+    }
+
+    /// Whether `piece` is there to be fought: an organization with someone
+    /// left, or a standing building.
+    pub(crate) fn piece_stands(&self, piece: Piece) -> bool {
+        match piece {
+            Piece::Organization(r) => !self.destroyed(r),
+            Piece::Building(b) => self.buildings[b].standing(),
         }
     }
 
@@ -810,10 +811,7 @@ impl World {
     /// it's to attack, stop and take it on at once, going after it itself
     /// rather than its organization moving or engaging.
     pub(crate) fn take_on_alone(&mut self, organization: usize) {
-        let here = self.standing_point(organization);
-        let facing = self.organizations[organization].facing;
-        self.drop_route(organization);
-        self.send_now(organization, here, facing);
+        self.stand_here(organization);
         let now = self.time;
         for &u in &self.organizations[organization].units {
             let unit = &mut self.units[u];

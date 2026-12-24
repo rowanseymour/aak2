@@ -437,7 +437,7 @@ impl World {
     /// Whether the unit at `u` is in the way of a building `player` places:
     /// only when it's an enemy's, or has no side at all.
     pub(crate) fn in_way_of(&self, player: u32, u: usize) -> bool {
-        let owner = self.organizations[self.units[u].organization].owner;
+        let owner = self.owner(crate::Target::Unit(u));
         self.sides.player(owner).is_none()
             || self.sides.relation(player, owner) == crate::Relation::Enemy
     }
@@ -562,21 +562,8 @@ impl World {
         to: [f32; 2],
         name: &str,
     ) -> bool {
-        let cargo = match self.rules.raisable.get(template).cloned() {
-            Some(mut organization) => {
-                organization.owner = player;
-                Cargo::Organization(Box::new(organization))
-            }
-            // A single thing, such as a crate.
-            None => {
-                let made = self.rules.drops.get(template);
-                let made = made.or_else(|| self.rules.made_buildings.get(template));
-                let Some(mut building) = made.cloned() else {
-                    return false;
-                };
-                building.id = self.take_ids(1);
-                Cargo::Building(Box::new(building))
-            }
+        let Some(cargo) = self.cargo_of(template, player) else {
+            return false;
         };
         let facing = crate::summons::FACING;
         let Some(d) = self.airlift(player, cargo, from, to, facing, None) else {
@@ -693,7 +680,7 @@ impl World {
                 .or_else(|| heading(entry, target))
                 .unwrap_or(crate::summons::FACING);
             let at = [plane.at[0], plane.at[1]];
-            let along = |p: [f32; 2]| (p[0] - entry[0]) * line[0] + (p[1] - entry[1]) * line[1];
+            let along = |p: [f32; 2]| crate::dot(crate::displacement(entry, p), line);
             let (owner, top) = (plane.kingdom, self.plane_speed(plane.kingdom, &airlift));
             let flight = plane.aircraft.flight.as_ref();
             // A circle is flown only for want of the leg it's on.
@@ -711,9 +698,7 @@ impl World {
                     let regiment = transport.last_delivered.filter(|&id| id != 0);
                     Some(self.resumed_drop(regiment, &cargo, delivered, all_out))
                 }
-                false => self
-                    .resumed_cargo(&cargo, owner)
-                    .map(|c| (Load::Cargo(c), 0)),
+                false => self.cargo_of(&cargo, owner).map(|c| (Load::Cargo(c), 0)),
             };
             let Some((load, released)) = resumed else {
                 log::warn!("plane {}: what it drops isn't here", plane.id);
@@ -854,9 +839,10 @@ impl World {
         (Load::Organization(r), released)
     }
 
-    /// What a saved delivery's plane yet to begin dropping carries, of
-    /// template `cargo` for `owner`; none for what can't be made.
-    fn resumed_cargo(&mut self, cargo: &Id, owner: u32) -> Option<Cargo> {
+    /// What a plane sent with `cargo`'s template for `owner` carries: a
+    /// regiment, or a single thing such as a crate; none for what can't be
+    /// made.
+    fn cargo_of(&mut self, cargo: &Id, owner: u32) -> Option<Cargo> {
         if let Some(mut organization) = self.rules.raisable.get(cargo).cloned() {
             organization.owner = owner;
             return Some(Cargo::Organization(Box::new(organization)));

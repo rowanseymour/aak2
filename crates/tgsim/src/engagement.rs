@@ -194,7 +194,13 @@ impl World {
         let mut run_into = Vec::new();
         for (u, unit) in self.units.iter().enumerate() {
             let r = unit.organization;
-            if !unit.alive() || unit.in_air() || !self.aggressive(r) || self.lone(r) {
+            // One standing runs into nothing.
+            if !unit.alive()
+                || unit.in_air()
+                || !unit.moving()
+                || self.lone(r)
+                || !self.aggressive(r)
+            {
                 continue;
             }
             if let Some(t) = self.run_into(u) {
@@ -214,10 +220,11 @@ impl World {
                 self.organizations[r].zone_inside.clear();
                 continue;
             }
-            let (inside, came) = self.look_round_zone(r);
+            let zone = self.control_zone(r);
+            let (inside, came) = self.look_round_zone(r, &zone);
             let (aggressive, target) = (self.aggressive(r), self.named_enemy(r));
             let takes = |e: &Piece| aggressive || target == Some(*e);
-            let found = self.in_control(r, &came).into_iter().filter(takes);
+            let found = self.in_control(r, &zone, &came).into_iter().filter(takes);
             meetings.extend(found.map(|e| (r, e)).collect::<Vec<_>>());
             self.organizations[r].zone_inside = inside;
         }
@@ -276,11 +283,11 @@ impl World {
         }
     }
 
-    /// What stands in the control zone of the organization at `r` now, by
+    /// What stands in `zone`, the control zone of the organization at `r`, by
     /// its footing there, and what of that has come in since its last
     /// look.
-    fn look_round_zone(&self, r: usize) -> (BTreeMap<Target, Footing>, Vec<Target>) {
-        let inside = self.footings(&self.control_zone(r));
+    fn look_round_zone(&self, r: usize, zone: &Zone) -> (BTreeMap<Target, Footing>, Vec<Target>) {
+        let inside = self.footings(zone);
         let was = &self.organizations[r].zone_inside;
         let came = (inside.iter())
             .filter(|&(t, at)| came_in(was.get(t), at))
@@ -677,11 +684,7 @@ impl World {
         let gone = quarry.is_some_and(|u| {
             Piece::Organization(self.units[u].organization) != enemy || !self.units[u].alive()
         });
-        let dead = match enemy {
-            Piece::Organization(e) => self.destroyed(e),
-            Piece::Building(b) => !self.buildings[b].standing(),
-        };
-        gone || dead || !self.hostile(r, enemy)
+        gone || !self.piece_stands(enemy) || !self.hostile(r, enemy)
     }
 
     /// Has the unit at `u`, standing alone and attacking, give up its
@@ -778,14 +781,13 @@ impl World {
     }
 
     /// The enemies with something that `came` into an organization's
-    /// control zone that its members can fire on, but for what it left a
+    /// control zone, `zone`, that its members can fire on, but for what it left a
     /// fight with that's not come onto a tile of the zone new to it.
-    fn in_control(&self, r: usize, came: &[Target]) -> Vec<Piece> {
-        let zone = self.control_zone(r);
+    fn in_control(&self, r: usize, zone: &Zone, came: &[Target]) -> Vec<Piece> {
         let fires_on = |t: Target| self.fires_on(r, t);
         let left_behind = &self.organizations[r].left_behind;
         let came_in = |t: Target| match left_behind.iter().find(|(l, _)| *l == t) {
-            Some((_, was)) => self.zone_tiles(&zone, t).iter().any(|t| !was.contains(t)),
+            Some((_, was)) => self.zone_tiles(zone, t).iter().any(|t| !was.contains(t)),
             None => true,
         };
         let mut found = Vec::new();
