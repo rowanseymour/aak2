@@ -1311,6 +1311,50 @@ mod tests {
     }
 
     #[test]
+    fn lights_hidden_with_their_vehicle_stay_hidden_at_night() {
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(crate::orders::testing::fresh()))
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, (follow, show_by_time).chain());
+        app.world_mut().resource_mut::<Effects>().set_night(true);
+        let world = app.world_mut();
+        let vehicle = world.spawn((Transform::default(), visible(false))).id();
+        let effect = || Effect {
+            vfx: Id::from("headlight_01"),
+            by: None,
+            cause: None,
+            ends: None,
+            real: false,
+            discard: false,
+        };
+        let on = OnThing {
+            point: Transform::IDENTITY,
+            offset: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+        };
+        let light = Follow {
+            anchor: vehicle,
+            on,
+            gyroscope: false,
+        };
+        let spot = (Transform::default(), visible(true));
+        let light = world.spawn((effect(), NightOnly, light, spot)).id();
+        let pool = (effect(), NightOnly, Tied(vehicle), spot);
+        let pool = world.spawn(pool).id();
+        let shown = |app: &App| [light, pool].map(|e| *app.world().get::<Visibility>(e).unwrap());
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Hidden; 2]);
+        app.world_mut().entity_mut(vehicle).insert(visible(true));
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Inherited; 2]);
+        app.world_mut().resource_mut::<Effects>().set_night(false);
+        app.update();
+        assert_eq!(shown(&app), [Visibility::Hidden; 2]);
+    }
+
+    #[test]
     fn effects_kept_out_of_scripted_scenes_hide_while_one_plays() {
         let mut app = App::new();
         app.insert_resource(effects(HashMap::new()))

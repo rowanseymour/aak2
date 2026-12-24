@@ -226,14 +226,18 @@ pub(super) fn follow(
     }
 }
 
-/// The effects shown only at times.
-type AtTimes = Or<(With<NightOnly>, With<NotInFilm>)>;
+/// The effects shown only at times, apart from those [`follow`] shows with
+/// what they're on.
+type AtTimes = (
+    Or<(With<NightOnly>, With<NotInFilm>)>,
+    Without<Tied>,
+    Without<Follow>,
+);
 
 /// What [`show_by_time`] looks at of an effect shown only at times.
 type Gated = (
     &'static Effect,
     &'static mut Visibility,
-    Has<Tied>,
     Has<NightOnly>,
     Has<NotInFilm>,
 );
@@ -242,8 +246,8 @@ type Gated = (
 /// of scripted scenes only while none plays. Those shown with what
 /// they're on are left to `follow`.
 pub(super) fn show_by_time(effects: Res<Effects>, mut gated: Query<Gated, AtTimes>) {
-    for (effect, mut visibility, tied, nightly, unfilmed) in &mut gated {
-        if tied || matches!(effect.by, Some(Subject::Scenery(_))) {
+    for (effect, mut visibility, nightly, unfilmed) in &mut gated {
+        if matches!(effect.by, Some(Subject::Scenery(_))) {
             continue;
         }
         visibility.set_if_neq(visible(effects.shows(nightly, unfilmed)));
