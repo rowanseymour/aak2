@@ -10,6 +10,7 @@ use tgrender::space::map_point;
 use tgsim::World;
 
 use crate::deliveries::Flights;
+use crate::selection::Thing;
 use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 
 /// A place on the map the driver has put the cursor, in world units, for
@@ -316,6 +317,37 @@ pub(crate) fn plane_under(planes: &[(usize, Vec3, f32)], ray: Ray3d) -> Option<u
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(r, _)| r)
+}
+
+/// What letting go of the box being dragged would select, while one is.
+#[derive(Resource, Default)]
+pub(crate) struct Boxed(pub(crate) Vec<Thing>);
+
+/// Empties [`Boxed`] each frame, for selecting to fill again while it still
+/// takes the mouse: a drag can end unseen, such as when a menu opens.
+pub(crate) fn unbox(mut boxed: ResMut<Boxed>) {
+    if !boxed.0.is_empty() {
+        boxed.0.clear();
+    }
+}
+
+/// Everything shown as in focus: what the cursor is over and what's
+/// [`Boxed`]
+/// ([selection](../../../docs/spec/selection.toml#focus-mark)).
+#[derive(SystemParam)]
+pub(crate) struct InFocus<'w> {
+    focus: Res<'w, Focus>,
+    boxed: Res<'w, Boxed>,
+}
+
+impl InFocus<'_> {
+    pub(crate) fn things(&self) -> impl Iterator<Item = Thing> + '_ {
+        (self.focus.thing().into_iter()).chain(self.boxed.0.iter().copied())
+    }
+
+    pub(crate) fn holds(&self, thing: Thing) -> bool {
+        self.things().any(|t| t == thing)
+    }
 }
 
 /// Lets go of what the cursor was over while a scripted scene or the

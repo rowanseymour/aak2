@@ -8,7 +8,7 @@ use tgsim::World;
 use crate::deliveries::Flights;
 use crate::marks::SelectionBox;
 use crate::orders::Orders;
-use crate::pointing::GroundCursor;
+use crate::pointing::{Boxed, GroundCursor};
 use crate::ui_scale::place_on_map;
 use crate::{
     Drawn, Focus, Loaded, Local, Selection, Sim, actions, banners, fog, minimap, selection, sound,
@@ -84,7 +84,8 @@ pub(crate) fn keep_selection(
 /// Left click selects what's under the cursor, whoever's it is, and
 /// dragging what the box covers, by [`selection`]'s rules; with Shift or
 /// Ctrl held, a click adds to the selection or takes back out what's in it,
-/// and a box adds to it.
+/// and a box adds to it. While a box is held, [`Boxed`] keeps what letting
+/// go would take.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -100,7 +101,7 @@ pub(crate) fn select(
         Res<Flights>,
         Query<(&GlobalTransform, &InheritedVisibility)>,
     ),
-    mut selection: ResMut<Selection>,
+    (mut selection, mut boxed): (ResMut<Selection>, ResMut<Boxed>),
     mut start: bevy::prelude::Local<Option<Vec2>>,
     ui: Res<UiScale>,
     mut shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
@@ -143,16 +144,17 @@ pub(crate) fn select(
             visibility.set_if_neq(Visibility::Hidden);
         }
     }
-    if !released || start.take().is_none() {
+    let let_go = released && start.take().is_some();
+    if !let_go && dragged.is_none() {
         return;
     }
     let sim = &sim.0;
     let rank = |t| selection::rank(sim, local.0, t);
     let adding = queuing(&keys);
-    // Written even where it's left as it was: selecting what's selected
-    // again turns the display back.
-    let selection = &mut *selection;
     let Some(rect) = dragged else {
+        // Written even where it's left as it was: selecting what's selected
+        // again turns the display back.
+        let selection = &mut *selection;
         let thing = match *focus {
             Focus::Organization(r) if !sim.destroyed(r) && !scenery.unpickable(sim, r) => {
                 Some(selection::Thing::Organization(r))
@@ -230,18 +232,25 @@ pub(crate) fn select(
             inside.push((selection::Thing::Flare(f.id), at));
         }
     }
-    if !adding {
-        selection.clear();
-    }
+    let mut taken = match adding {
+        true => selection.clone(),
+        false => Selection::Nothing,
+    };
     // Nearest the middle of what's selected, else of the box.
-    let held: Vec<Vec2> = (selection.organizations().iter())
+    let held: Vec<Vec2> = (taken.organizations().iter())
         .filter_map(|&r| sim.survivors(r).find_map(unit_at))
         .collect();
     let middle = match held.len() {
         0 => rect.center(),
         n => held.iter().sum::<Vec2>() / n as f32,
     };
-    selection.boxed(rank, inside, middle);
+    let covered: Vec<selection::Thing> = inside.iter().map(|&(t, _)| t).collect();
+    taken.boxed(rank, inside, middle);
+    match let_go {
+        // Written even where it's the same, as for a click.
+        true => *selection = taken,
+        false => boxed.0 = taken.held_of(covered),
+    }
 }
 
 /// Whether Shift or Ctrl is held: a click on the map then adds to the

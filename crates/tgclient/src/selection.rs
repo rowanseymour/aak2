@@ -246,6 +246,12 @@ impl Selection {
             self.add(&rank, thing);
         }
     }
+
+    /// Those of `things` that are selected.
+    pub fn held_of(&self, mut things: Vec<Thing>) -> Vec<Thing> {
+        things.retain(|&t| self.holds(t));
+        things
+    }
 }
 
 #[cfg(test)]
@@ -262,6 +268,23 @@ mod tests {
         assert_eq!(Selection::Building(0).ordered(&w), [0]);
         assert_eq!(Selection::Organizations(vec![1]).ordered(&w), [1]);
         assert!(Selection::Nothing.ordered(&w).is_empty());
+    }
+
+    #[test]
+    fn a_held_box_would_take_only_the_highest_ranked_of_what_it_covers() {
+        let covered = [
+            Thing::Building(0),
+            Thing::Organization(1),
+            Thing::Organization(2),
+        ];
+        let inside = covered.map(|t| (t, Vec2::ZERO)).to_vec();
+        let mut s = Selection::default();
+        s.boxed(ranked, inside.clone(), Vec2::ZERO);
+        assert_eq!(s.held_of(covered.to_vec()), covered[1..]);
+        // What's selected already but outside the box isn't among them.
+        let mut s = Selection::Organizations(vec![0]);
+        s.boxed(ranked, inside, Vec2::ZERO);
+        assert_eq!(s.held_of(covered.to_vec()), []);
     }
 
     /// Organization 0 is the player's, organizations 1 and 2 and building 0 an

@@ -14,9 +14,11 @@ use tgrender::space::world;
 use tgrender::{MapAssets, MapObject, Tint};
 use tgsim::{Moved, Relation, World};
 
+use crate::pointing::InFocus;
+use crate::selection::Thing;
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
 use crate::views::{BuildingView, UnitView, Viewed};
-use crate::{Drawn, Focus, Loaded, Local, Screen, Selection, Sim, flares, ui};
+use crate::{Drawn, Loaded, Local, Screen, Selection, Sim, flares, ui};
 
 /// What things are marked with and how each mark is drawn.
 #[derive(Resource)]
@@ -166,7 +168,7 @@ impl Flashes {
 /// Starts what triggers flash, and ends flashes that have run out.
 pub(crate) fn flash(
     sim: Res<Sim>,
-    focus: Res<Focus>,
+    focus: InFocus,
     time: Res<Time<Real>>,
     mut flashes: ResMut<Flashes>,
     orders: Option<ResMut<crate::orders::Orders>>,
@@ -199,7 +201,7 @@ pub(crate) fn flash(
         }
     }
     flashes.seen = shown.len();
-    flashes.end(now, |thing| focuses(&sim.0, *focus, thing));
+    flashes.end(now, |thing| focuses(&sim.0, &focus, thing));
 }
 
 /// What flashes for an order aimed at `aimed`: a regiment's banner with
@@ -220,14 +222,14 @@ fn aimed_things(sim: &World, aimed: tgsim::Shelled) -> Vec<Flashed> {
 
 /// Whether `focus` is on `thing`, a unit counting as its organization and a
 /// city's building as its city.
-fn focuses(sim: &World, focus: Focus, thing: Flashed) -> bool {
+fn focuses(sim: &World, focus: &InFocus, thing: Flashed) -> bool {
     match thing {
-        Flashed::Organization(r) => focus == Focus::Organization(r),
-        Flashed::Unit(u) => focus == Focus::Organization(sim.units[u].organization),
-        Flashed::Building(b) => match focus {
-            Focus::Building(f) => f == b || sim.city_buildings(f).contains(&b),
+        Flashed::Organization(r) => focus.holds(Thing::Organization(r)),
+        Flashed::Unit(u) => focus.holds(Thing::Organization(sim.units[u].organization)),
+        Flashed::Building(b) => focus.things().any(|t| match t {
+            Thing::Building(f) => f == b || sim.city_buildings(f).contains(&b),
             _ => false,
-        },
+        }),
     }
 }
 
@@ -333,7 +335,7 @@ type ShownMark = (
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_focus(
     mut commands: Commands,
-    focus: Res<Focus>,
+    focus: InFocus,
     selection: Res<Selection>,
     sim: Res<Sim>,
     loaded: Res<Loaded>,
@@ -354,9 +356,8 @@ pub(crate) fn show_focus(
     let now = real.elapsed_secs();
     let cutscene = sim.0.triggers.cutscene;
     let mut wanted = Vec::new();
-    // Nothing's focused in a scripted scene (`pointing::unfocus`).
-    let focus = *focus;
-    // Nor does anything show that it's selected.
+    // Nothing's focused in a scripted scene (`pointing::unfocus`), nor does
+    // anything show that it's selected.
     let selected = |thing: Marked| {
         !cutscene
             && match thing {
@@ -370,7 +371,7 @@ pub(crate) fn show_focus(
     };
     for flare in &sim.0.flares {
         let thing = Marked::Flare(flare.id);
-        let focused = focus == Focus::Flare(flare.id);
+        let focused = focus.holds(Thing::Flare(flare.id));
         for vfx in marks.on(&flare.template, selected(thing), focused) {
             wanted.push(Wanted {
                 thing,
@@ -388,14 +389,23 @@ pub(crate) fn show_focus(
     let flashed = flashes.flashing().filter(|_| !cutscene);
     let mut ringed: Vec<usize> = Vec::new();
     let mut boxed: Vec<usize> = Vec::new();
-    match focus {
-        Focus::Organization(r) => ringed.extend(&sim.0.organizations[r].units),
-        // With the rest of its city, as far as the player knows of it.
-        Focus::Building(b) => boxed.extend(
-            (sim.0.city_buildings(b).into_iter())
-                .filter(|&o| o == b || fog.building(o) != crate::fog::Look::Hidden),
-        ),
-        Focus::Nothing | Focus::Flare(_) => {}
+    for thing in focus.things() {
+        match thing {
+            Thing::Organization(r) => {
+                let units = sim.0.organizations[r].units.iter().copied();
+                ringed.extend(units.filter(|&u| fog.shows_unit(u)));
+            }
+            // With the rest of its city, as far as the player knows of it.
+            Thing::Building(b) => {
+                for o in sim.0.city_buildings(b) {
+                    let known = o == b || fog.building(o) != crate::fog::Look::Hidden;
+                    if known && !boxed.contains(&o) {
+                        boxed.push(o);
+                    }
+                }
+            }
+            Thing::Flare(_) => {}
+        }
     }
     for thing in flashed {
         match thing {
@@ -417,7 +427,7 @@ pub(crate) fn show_focus(
         if !(ringed.contains(&u) || selected) || !unit.alive() {
             continue;
         }
-        let focused = focus == Focus::Organization(unit.organization);
+        let focused = focuses(&sim.0, &focus, Flashed::Unit(u));
         let focused = ringed.contains(&u) && flashes.marked(Flashed::Unit(u), focused, now);
         let position = unit.drawn_at(t);
         let [x, y] = position;
@@ -437,7 +447,7 @@ pub(crate) fn show_focus(
     let picked = selection.building().filter(|b| !boxed.contains(b));
     for b in boxed.iter().copied().chain(picked) {
         let thing = Marked::Building(b);
-        let focused = focuses(&sim.0, focus, Flashed::Building(b));
+        let focused = focuses(&sim.0, &focus, Flashed::Building(b));
         let focused = boxed.contains(&b) && flashes.marked(Flashed::Building(b), focused, now);
         let building = &sim.0.buildings[b];
         let view = viewed.building(b).and_then(|e| buildings.get(e).ok());
@@ -741,6 +751,31 @@ mod tests {
             toggle: 0.25,
             toggles: 8,
         })
+    }
+
+    #[test]
+    fn what_a_dragged_box_would_take_is_in_focus_with_whats_pointed_at() {
+        use bevy::ecs::system::RunSystemOnce;
+        let sim = crate::orders::testing::with_hq(1);
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(crate::Focus::Building(0));
+        world.insert_resource(crate::pointing::Boxed(vec![Thing::Organization(0)]));
+        let on = |world: &mut bevy::prelude::World| {
+            let sim = sim.clone();
+            let look = move |focus: InFocus| {
+                [
+                    Flashed::Building(0),
+                    Flashed::Organization(0),
+                    Flashed::Unit(sim.organizations[0].units[0]),
+                    Flashed::Organization(1),
+                ]
+                .map(|thing| focuses(&sim, &focus, thing))
+            };
+            world.run_system_once(look).unwrap()
+        };
+        assert_eq!(on(&mut world), [true, true, true, false]);
+        world.run_system_once(crate::pointing::unbox).unwrap();
+        assert_eq!(on(&mut world), [true, false, false, false]);
     }
 
     #[test]
