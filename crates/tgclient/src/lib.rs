@@ -1200,6 +1200,18 @@ pub fn keys_free(
     chat::closed(chat) && dialog.is_none_or(connection::closed) && !typing.is_typing()
 }
 
+/// Whether Escape is the game menu's: as [`keys_free`], but the chat bar can
+/// be open so long as it has lost the keyboard.
+pub(crate) fn escape_free(
+    chat: Option<Res<chat::Chat>>,
+    dialog: Option<Res<connection::Dialog>>,
+    typing: Typing,
+) -> bool {
+    chat.is_none_or(|c| !c.holds_escape())
+        && dialog.is_none_or(connection::closed)
+        && !typing.is_typing()
+}
+
 /// Whether a field to type in has the keyboard.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Typing<'w, 's> {

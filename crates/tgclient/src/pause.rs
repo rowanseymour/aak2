@@ -281,7 +281,7 @@ impl Plugin for PausePlugin {
                     // Escape's own asking comes with its press.
                     note_press.after(crate::keys::send),
                     toggle
-                        .run_if(crate::keys_free)
+                        .run_if(crate::escape_free)
                         .run_if(crate::displays::closed)
                         // It goes over the menu, which would open unseen.
                         .run_if(crate::connection::closed),

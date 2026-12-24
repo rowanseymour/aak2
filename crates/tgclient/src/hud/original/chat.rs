@@ -73,7 +73,7 @@ pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Dr
     };
     drawing.draw(|kit| {
         let bar = (windows::window(&mut commands, widget, Display::None, kit))
-            .insert(Bar)
+            .insert((Bar, GlobalZIndex(crate::ui::layer::CHAT)))
             .id();
         let at = widget.bounds(Rect::SCREEN);
         for child in &widget.children {
@@ -86,6 +86,17 @@ pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Dr
                 {
                     commands.entity(holder).insert(Typed);
                 }
+                commands
+                    .spawn((
+                        Laid::over(child.bounds(at), Vec2::ZERO),
+                        Node::default(),
+                        Button,
+                        Hovered::default(),
+                        crate::ui::called(chat::BOX),
+                        crate::ui::Blocks,
+                        ChildOf(bar),
+                    ))
+                    .observe(chat::take_keyboard);
             } else if child.name == SEND {
                 laid::button(&mut commands, bar, (child, at), chat::SEND, false, kit)
                     .observe(chat::send_pressed);
@@ -405,6 +416,7 @@ fn words(
     commands.spawn((
         kit.letters.text(&font, "", colour),
         TextLayout::new(Justify::Left, LineBreak::NoWrap),
+        TextBackgroundColor(Color::NONE),
         ChildOf(line),
     ));
     Some(line)
@@ -416,7 +428,7 @@ pub(super) fn leave(mut commands: Commands) {
 }
 
 /// Shows the bar while the chat's open, naming who it's for and what's
-/// typed.
+/// typed, lit while highlighted.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     chat: Res<Chat>,
@@ -428,6 +440,7 @@ pub(super) fn show(
     shown: Query<&Children, With<Shown>>,
     typed: Query<&Children, With<Typed>>,
     mut texts: Query<&mut Text>,
+    mut backs: Query<&mut TextBackgroundColor>,
 ) {
     let added = bars.iter().any(|(_, bar)| bar.is_added());
     if !chat.is_changed() && !added {
@@ -453,6 +466,15 @@ pub(super) fn show(
         chat.shown(&words, &sim.0, &leaders, &log),
     );
     fill(typed.iter().collect(), chat.typed());
+    let lit = match chat.is_lit() {
+        true => crate::fields::ORIGINAL_LIT,
+        false => Color::NONE,
+    };
+    for &text in typed.iter().flatten() {
+        if let Ok(mut back) = backs.get_mut(text) {
+            back.set_if_neq(TextBackgroundColor(lit));
+        }
+    }
 }
 
 #[cfg(test)]
