@@ -184,6 +184,8 @@ pub(super) enum Work {
         amount: f32,
         requested: bool,
     },
+    /// One particular building, packed up.
+    Pack { building: usize },
     /// What the ally `to` asked for, given if it's a building that can be.
     /// It takes `member`, the thing itself, where that's something the
     /// player puts to work.
@@ -215,6 +217,21 @@ pub(super) enum Work {
     /// A builder that can repair `piece`, which stands at `at`, given the
     /// repair order on it.
     Repair { piece: Piece, at: [f32; 2] },
+}
+
+impl Work {
+    /// The one thing the goal concerns and takes, where it's worth its
+    /// priority with it and nothing without
+    /// ([computer-players#unit-specific-goals]).
+    ///
+    /// [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
+    pub fn own(&self) -> Option<Member> {
+        match *self {
+            Work::Pack { building } => Some(Member::Building(building)),
+            Work::GiveThing { member, .. } => member,
+            _ => None,
+        }
+    }
 }
 
 /// How much strength a fight wants, and how much its worth grows with it.
