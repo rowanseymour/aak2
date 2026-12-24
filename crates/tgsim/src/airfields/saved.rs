@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use tgdata::{AirJob, Id};
 use tgmap::{FlightPath, FlightPiece};
 
-use super::{AirAim, Attitude, Bend, Job, Leg, Path, Plan, SAMPLES, Sortie, Stage, bezier, flat};
+use super::flight::{Bend, SAMPLES, bezier};
+use super::{AirAim, Attitude, Job, Leg, Path, Plan, Sortie, Stage, flat};
 use crate::resume::Named;
 use crate::{Piece, Target, World, dot};
 
