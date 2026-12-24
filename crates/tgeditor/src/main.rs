@@ -222,7 +222,7 @@ fn main() -> ExitCode {
     .insert_resource(loaded)
     .insert_resource(lighting)
     .add_systems(Startup, setup)
-    .add_systems(Update, (objects::toggle_markers, cycle_lighting));
+    .add_systems(Update, (toggle_markers, cycle_lighting));
     if let Some(c) = camera {
         app.insert_resource(c);
     }
@@ -302,11 +302,23 @@ fn setup(
     ));
 }
 
+/// Shows or hides all placeholder markers on `M`.
+fn toggle_markers(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut markers: Query<&mut Visibility, With<objects::Marker>>,
+) {
+    if keys.just_pressed(KeyCode::KeyM) {
+        for mut v in &mut markers {
+            v.toggle_visible_hidden();
+        }
+    }
+}
+
 /// Moves to the next lighting preset on `L`, keeping the sun's direction.
 fn cycle_lighting(
     keys: Res<ButtonInput<KeyCode>>,
     mut lighting: ResMut<Lighting>,
-    mut suns: Query<&mut DirectionalLight>,
+    mut suns: Query<&mut DirectionalLight, With<tgrender::light::MapSun>>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut text: Query<&mut Text, With<Help>>,
 ) {

@@ -22,7 +22,7 @@ enum Kind {
     Modelless,
 }
 
-/// Marks a placeholder marker, which [`toggle_markers`] shows and hides.
+/// Marks a placeholder marker.
 #[derive(Component)]
 pub struct Marker;
 
@@ -115,16 +115,4 @@ pub fn spawn(
         spawned.push(marker.id());
     }
     spawned
-}
-
-/// Shows or hides all placeholder markers.
-pub fn toggle_markers(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut markers: Query<&mut Visibility, With<Marker>>,
-) {
-    if keys.just_pressed(KeyCode::KeyM) {
-        for mut v in &mut markers {
-            v.toggle_visible_hidden();
-        }
-    }
 }

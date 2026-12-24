@@ -11,6 +11,7 @@ use bevy::text::Font as Face;
 use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Button, ScrollArea};
 use tgdata::widgets::{Rect, Tiles, ViewElement, Widget};
+use tgrender::textures;
 
 use super::Pictures;
 use super::lettering::{LayoutScale, Letters, PLAIN};
@@ -411,17 +412,7 @@ fn pixels(pictures: &mut Pictures, path: &str) -> Option<Pixels> {
 
 /// An image `size` across and down of `data`'s pixels, four bytes each.
 fn image(size: UVec2, data: Vec<u8>) -> Image {
-    Image::new(
-        bevy::render::render_resource::Extent3d {
-            width: size.x,
-            height: size.y,
-            depth_or_array_layers: 1,
-        },
-        bevy::render::render_resource::TextureDimension::D2,
-        data,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-        bevy::asset::RenderAssetUsages::RENDER_WORLD,
-    )
+    textures::image_2d(size, 1, data, textures::rgba8_format(true))
 }
 
 /// A tiled decal `size` across and down: the corners' quarters in the

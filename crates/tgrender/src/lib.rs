@@ -293,7 +293,7 @@ pub fn spawn_land(
     sun: &Sun,
     tag: impl Bundle + Clone,
 ) -> Option<Handle<GroundMaterial>> {
-    let (shade, filled) = (prepared.shade, prepared.filled);
+    let (shade, map_sun) = (prepared.shade, prepared.sun);
     let built = prepared.finish(&mut assets.images);
     let ground = built.ground.map(|(mut mesh, material)| {
         if assets.picking.0 {
@@ -320,7 +320,7 @@ pub fn spawn_land(
             tag.clone(),
         ));
     }
-    for light in light::spawn(commands, sun, filled, shade)
+    for light in light::spawn(commands, sun, map_sun, shade)
         .into_iter()
         .flatten()
     {

@@ -170,13 +170,18 @@ impl RtsCamera {
         self.distance / game_distance()
     }
 
+    /// The speed the keys zoom and turn it by: the scroll's starting one.
+    fn scroll_speed(&self) -> f32 {
+        self.scroll.map_or(2.0, |s| s.speed)
+    }
+
     /// Zooms the game's camera by the mouse wheel's `notches` (forward
     /// zooming in), and the keys zooming `keyed` (out less in) over
     /// `ms`, a frame's whole milliseconds, as fast as the scroll's
     /// starting speed and how far out it was last asked to be.
     fn zoom_by(&mut self, notches: f32, keyed: f32, ms: f32) {
         let wheel = (-notches * ZOOM_NOTCH).clamp(-ZOOM_BURST, ZOOM_BURST);
-        let speed = self.scroll.map_or(2.0, |s| s.speed);
+        let speed = self.scroll_speed();
         let keys = keyed * ms * 0.001 * self.remembered * speed;
         if wheel != 0.0 || keys != 0.0 {
             self.zoom_to(self.zoomed() + wheel + keys);
@@ -197,7 +202,7 @@ impl RtsCamera {
     /// `keyed` (left less right) over `dt` real seconds.
     fn turn_by(&mut self, turn: CameraTurn, dragged: f32, keyed: f32, dt: f32) {
         // The data's degrees a pixel turn clockwise, seen from above.
-        let speed = self.scroll.map_or(2.0, |s| s.speed);
+        let speed = self.scroll_speed();
         let degrees = keyed * turn.scale * speed * dt - dragged * turn.per_pixel;
         self.yaw += degrees.to_radians();
     }

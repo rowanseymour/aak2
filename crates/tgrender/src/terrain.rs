@@ -9,10 +9,10 @@ use tgdata::{DepthColor, GameData, Id, TextureAnimation};
 use tgmap::Ground;
 
 use crate::blend::{self, Blend, GroundMaterial};
-use crate::light::Filled;
+use crate::light::MapSun;
 use crate::space::world;
-use crate::water::{self, Water, WaterMaterial};
-use crate::{meshes, textures};
+use crate::water::{Water, WaterMaterial};
+use crate::{decals, meshes, textures};
 
 /// Tile corners, counter-clockwise seen from above.
 const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
@@ -60,7 +60,7 @@ pub struct Prepared {
     water: Option<PreparedWater>,
     /// The share of the sun's light a shadow takes away.
     pub(crate) shade: f32,
-    pub(crate) filled: Filled,
+    pub(crate) sun: MapSun,
 }
 
 struct PreparedGround {
@@ -104,7 +104,7 @@ impl Prepared {
                     alpha_mode: AlphaMode::Blend,
                     perceptual_roughness: 1.0,
                     reflectance: 0.0,
-                    depth_bias: water::SORT_BIAS,
+                    depth_bias: decals::WATER_SORT,
                     ..default()
                 },
                 extension: Water {
@@ -123,9 +123,6 @@ impl Prepared {
 const TEXTURE_SIZE: usize = 256;
 /// Side of each water animation frame.
 const FRAME_SIZE: usize = 128;
-/// World units across one repeat of the water's texture: `AVars.tgi`'s
-/// `TerrainBlockSize`, whatever the water terrain's `texture_width`.
-const WATER_REPEAT: f32 = 8.0;
 
 /// A terrain type used by the map, as one layer of the texture array.
 struct Kind {
@@ -213,40 +210,31 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         }
         let fps = animation.map_or(0.0, |a| a.fps);
         let count = frames.len() as f32;
+        // Whatever the water terrain's `texture_width`.
+        let repeat = game.terrain_block_size();
         PreparedWater {
             mesh: water_mesh(ground, &water, &colors, fade),
-            animation: Vec4::new(WATER_REPEAT, WATER_REPEAT, fps, count),
+            animation: Vec4::new(repeat, repeat, fps, count),
             frames: textures::texture_array(frames),
         }
     });
-    if kinds.is_empty() {
-        return Prepared {
-            ground: None,
-            water,
-            shade: game.shadow_shade(),
-            filled: Filled::by(ground),
-        };
-    }
-
-    let masks = blend::mask_array(&game.transition_masks());
-    let order: Vec<(i32, u16)> = terrain
-        .tiles
-        .iter()
-        .map(|t| kinds[layer(t.terrain) as usize].order)
-        .collect();
-    let mesh = ground_mesh(ground, side, |x, y| match masks {
-        Some(_) => Layers::of(side, x, y, &order, |&(_, t)| layer(t)),
-        None => Layers::single(layer(terrain.at(x, y).terrain)),
-    });
-    let mut repeats = [Vec4::ONE; blend::MAX_TYPES];
-    for (r, k) in repeats.iter_mut().zip(&kinds) {
-        *r = Vec4::new(k.repeat[0], k.repeat[1], 0.0, 0.0);
-    }
-    let textures = textures::texture_array(kinds.into_iter().map(|k| k.image).collect());
-    Prepared {
-        shade: game.shadow_shade(),
-        filled: Filled::by(ground),
-        ground: Some(PreparedGround {
+    let land = (!kinds.is_empty()).then(|| {
+        let masks = blend::mask_array(&game.transition_masks());
+        let order: Vec<(i32, u16)> = terrain
+            .tiles
+            .iter()
+            .map(|t| kinds[layer(t.terrain) as usize].order)
+            .collect();
+        let mesh = ground_mesh(ground, side, |x, y| match masks {
+            Some(_) => Layers::of(side, x, y, &order, |&(_, t)| layer(t)),
+            None => Layers::single(layer(terrain.at(x, y).terrain)),
+        });
+        let mut repeats = [Vec4::ONE; blend::MAX_TYPES];
+        for (r, k) in repeats.iter_mut().zip(&kinds) {
+            *r = Vec4::new(k.repeat[0], k.repeat[1], 0.0, 0.0);
+        }
+        let textures = textures::texture_array(kinds.into_iter().map(|k| k.image).collect());
+        PreparedGround {
             mesh,
             layers: blend::Layers {
                 repeats,
@@ -259,8 +247,13 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
             textures,
             masks: masks.unwrap_or_else(blend::empty_masks),
             fog: blend::fog_image(side, vec![255; side * side]),
-        }),
+        }
+    });
+    Prepared {
+        ground: land,
         water,
+        shade: game.shadow_shade(),
+        sun: MapSun::filling(ground),
     }
 }
 

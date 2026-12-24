@@ -1853,11 +1853,9 @@ pub enum Lone {
 /// its index.
 type Alone = Option<(Lone, usize)>;
 
-/// The map's sun: not the stage's own light, nor the menu backdrop's, still
-/// up as the match starts.
-type MapSun = (
-    With<DirectionalLight>,
-    Without<bevy::camera::visibility::RenderLayers>,
+/// The match's sun: not the menu backdrop's, still up as the match starts.
+type MatchSun = (
+    With<tgrender::light::MapSun>,
     Without<crate::backdrop::Backdrop>,
 );
 
@@ -1874,7 +1872,7 @@ pub fn portray(
     mut assets: MapAssets,
     mut stage: ResMut<Stage>,
     mut asked: bevy::ecs::system::Local<Option<(Sitter, Alone)>>,
-    suns: Query<&Transform, MapSun>,
+    suns: Query<&Transform, MatchSun>,
 ) {
     let mode = showing.now.as_ref().map(|(mode, _)| mode);
     let wanted = mode.and_then(|mode| {

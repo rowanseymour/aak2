@@ -22,7 +22,7 @@ use crate::MapObject;
 use crate::cache::cached;
 use crate::glow::GlowMaterial;
 use crate::lit::LitMaterial;
-use crate::loader::{Loader, Textures};
+use crate::loader::{Loader, Textures, parse_nif};
 use crate::measures::Measures;
 use crate::particles::{self, Frames, System};
 use crate::rig::{Clips, Nodes, Rig};
@@ -584,7 +584,7 @@ pub fn animate(
     for (mut a, mut transform) in &mut parts {
         a.time += a.pace.dt(&time, &real);
         if let Some(moved) = a.moved() {
-            *transform = moved;
+            transform.set_if_neq(moved);
         }
     }
 }
@@ -691,7 +691,7 @@ enum Placed {
 pub struct Models {
     /// What every model, texture and clip is read from.
     game: Arc<GameData>,
-    pub(crate) views: HashMap<Id, Option<View>>,
+    pub(crate) views: HashMap<Id, Option<Arc<View>>>,
     /// The faces the object display shows, by id.
     pub(crate) portraits: HashMap<Id, Portrait>,
     /// By path, what they're loaded to play and where their textures are
@@ -723,13 +723,6 @@ pub struct Models {
     pickable: bool,
 }
 
-/// How a model's parts are painted as it's spawned.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Paint {
-    /// Its owner's colour, for the parts that take it.
-    pub colour: Option<[f32; 3]>,
-}
-
 /// Which of its view's animations a model is loaded to play.
 #[derive(Clone, Copy)]
 pub(crate) struct Plays<'a> {
@@ -742,45 +735,47 @@ pub(crate) struct Plays<'a> {
 }
 
 impl<'a> Plays<'a> {
-    /// A unit's: idling, moving, and using its abilities and dying once
-    /// each.
-    pub fn unit(view: &'a View) -> Self {
+    /// A unit's: idling, moving if it `moves`, and using its abilities and
+    /// dying once each.
+    pub fn unit(view: &'a View, moves: bool) -> Self {
         Plays {
             idle: idle(view),
-            moves: true,
+            moves,
             once,
         }
     }
 
-    /// The move animations of `view`'s it plays, in the order it lists them.
-    fn moving_in<'v>(&self, view: &'v View) -> Vec<&'v tgdata::Animation> {
-        match self.moves {
-            true => moving_in(&view.animations).collect(),
-            false => Vec::new(),
+    /// What it plays of `list`, idling with `idle`. A model that never
+    /// moves has no other idles either, which are for between an attack's
+    /// shots.
+    fn of_list(
+        &self,
+        list: &'a [tgdata::Animation],
+        idle: Option<&'a tgdata::Animation>,
+    ) -> LookPlays<'a> {
+        let once = self.once;
+        let other = |a: &&tgdata::Animation| {
+            a.kind == AnimationKind::Idle
+                && idle.is_none_or(|i| !a.ids.eq_ignore_ascii_case(&i.ids))
+        };
+        let (idles, moving) = match self.moves {
+            true => (
+                list.iter().filter(other).collect(),
+                moving_in(list).collect(),
+            ),
+            false => (Vec::new(), Vec::new()),
+        };
+        LookPlays {
+            idle,
+            idles,
+            moving,
+            once: list.iter().filter(|a| once(a)).collect(),
         }
     }
 
-    /// The animations of `list` it can idle with besides `idle`, as it does
-    /// between an attack's shots: none for a model that never moves.
-    fn other_idles<'v>(
-        &self,
-        list: &'v [tgdata::Animation],
-        idle: Option<&tgdata::Animation>,
-    ) -> Vec<&'v tgdata::Animation> {
-        let moves = self.moves;
-        let other = |a: &&tgdata::Animation| {
-            moves
-                && a.kind == AnimationKind::Idle
-                && idle.is_none_or(|i| !a.ids.eq_ignore_ascii_case(&i.ids))
-        };
-        list.iter().filter(other).collect()
-    }
-
-    /// The animations of `view`'s it plays once: what a model's cache key
-    /// and the clips it loads are both made from.
-    fn once_in<'v>(&self, view: &'v View) -> impl Iterator<Item = &'v tgdata::Animation> {
-        let once = self.once;
-        view.animations.iter().filter(move |a| once(a))
+    /// What it plays in its plain look.
+    fn plain(&self, view: &'a View) -> LookPlays<'a> {
+        self.of_list(&view.animations, self.idle)
     }
 
     /// What it plays in each of `view`'s looks that has its own
@@ -792,26 +787,15 @@ impl<'a> Plays<'a> {
         let same = |a: &tgdata::Animation, b: &tgdata::Animation| {
             a.kind == b.kind && a.ids.eq_ignore_ascii_case(&b.ids)
         };
-        let named = |list: &[tgdata::Animation], a| list.iter().any(|b| same(a, b));
-        let once = self.once;
         (view.looks.iter())
             .map(|(look, list)| {
-                let plain = self.moving_in(view).into_iter().filter(|a| !named(list, a));
-                let moving = match self.moves {
-                    true => moving_in(list).chain(plain).collect(),
-                    false => Vec::new(),
-                };
-                let own = self.once_in(view).filter(|a| !named(list, a));
                 let idle = idle_in(list).or(self.idle);
-                let plain = self.other_idles(&view.animations, idle);
-                let mut idles = self.other_idles(list, idle);
-                idles.extend(plain.into_iter().filter(|a| !named(list, a)));
-                let plays = LookPlays {
-                    idle,
-                    idles,
-                    moving,
-                    once: list.iter().filter(|a| once(a)).chain(own).collect(),
-                };
+                let mut plays = self.of_list(list, idle);
+                let plain = self.of_list(&view.animations, idle);
+                let lacks = |a: &&tgdata::Animation| !list.iter().any(|b| same(a, b));
+                plays.idles.extend(plain.idles.into_iter().filter(lacks));
+                plays.moving.extend(plain.moving.into_iter().filter(lacks));
+                plays.once.extend(plain.once.into_iter().filter(lacks));
                 (look.as_str(), plays)
             })
             .collect()
@@ -825,6 +809,16 @@ struct LookPlays<'a> {
     idles: Vec<&'a tgdata::Animation>,
     moving: Vec<&'a tgdata::Animation>,
     once: Vec<&'a tgdata::Animation>,
+}
+
+impl<'a> LookPlays<'a> {
+    /// Everything it plays, in the order a model's cache key has them.
+    fn animations(&self) -> impl Iterator<Item = &'a tgdata::Animation> {
+        (self.idle.into_iter())
+            .chain(self.idles.iter().copied())
+            .chain(self.moving.iter().copied())
+            .chain(self.once.iter().copied())
+    }
 }
 
 /// How an effect's model plays.
@@ -868,7 +862,9 @@ impl Models {
     ) -> Self {
         Models {
             subfolder: game.biome_subfolders().get(&Id::from(biome)).cloned(),
-            views: game.views(),
+            views: (game.views().into_iter())
+                .map(|(id, view)| (id, view.map(Arc::new)))
+                .collect(),
             portraits: game.portraits(),
             models: HashMap::new(),
             textures: Textures::new(formats),
@@ -891,7 +887,7 @@ impl Models {
     }
 
     /// The view a template's things are drawn with, if it has one.
-    pub(crate) fn view(&self, template: &str) -> Option<&View> {
+    pub(crate) fn view(&self, template: &str) -> Option<&Arc<View>> {
         self.views.get(&Id::from(template))?.as_ref()
     }
 
@@ -981,9 +977,7 @@ impl Models {
         {
             return Some(nif.clone());
         }
-        let nif = Nif::parse(&self.game.read_in(self.subfolder.as_deref(), path)?)
-            .map_err(|e| warn!("{path}: {e}"))
-            .ok()?;
+        let nif = parse_nif(&self.game.read_in(self.subfolder.as_deref(), path)?, path)?;
         if let Some(kind) = &nif.incomplete {
             debug!("{path}: stops at {kind}");
         }
@@ -995,8 +989,7 @@ impl Models {
     /// The `.kf` file at `path`.
     fn clip(&mut self, path: &str) -> Option<Arc<Nif>> {
         cached(&mut self.clips, path, || {
-            let kf = Nif::parse(&self.game.read(path)?).map_err(|e| warn!("{path}: {e}"));
-            kf.ok().map(Arc::new)
+            parse_nif(&self.game.read(path)?, path).map(Arc::new)
         })
     }
 
@@ -1102,10 +1095,7 @@ impl Models {
         into: f32,
     ) -> Option<Entity> {
         let view = self.view(&thing.head.template)?.clone();
-        let path = match unpacking {
-            true => view.unpacking.clone()?,
-            false => view.packing.clone()?,
-        };
+        let path = self.model_path(thing, Some(unpacking))?.to_string();
         let model = self.own_animation(assets, &path, &view)?;
         if !matches!(model.meshes, Meshes::Rig(_)) {
             return None;
@@ -1114,8 +1104,8 @@ impl Models {
         let root = commands
             .spawn((root(&path, placed(thing, &view)), test))
             .id();
-        let paint = self.owners_paint(Some(owner));
-        self.spawn_meshes(commands, assets, root, model, paint, into);
+        let colour = self.colour_of(Some(owner));
+        self.spawn_meshes(commands, assets, root, model, Some(colour), into);
         Some(root)
     }
 
@@ -1191,18 +1181,14 @@ impl Models {
         moves: bool,
     ) -> Option<Entity> {
         let path = variation(thing, view)?;
-        let plays = Plays {
-            moves,
-            ..Plays::unit(view)
-        };
-        let model = self.model(assets, path, view, plays)?;
-        let paint = self.owners_paint(owner);
+        let model = self.model(assets, path, view, Plays::unit(view, moves))?;
+        let colour = self.colour_of(owner);
         let test = self.screen_test(path, view.scale * thing.placement.scale);
         let mut root = commands.spawn((
             root(thing.head.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
             ModelClock::default(),
-            SideColour(self.colour_of(owner)),
+            SideColour(colour),
             test,
         ));
         if let Some(size) = model.selection {
@@ -1215,7 +1201,7 @@ impl Models {
         // run of ids lands well apart.
         let offset = (thing.head.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
-        self.spawn_meshes(commands, assets, root, model, paint, offset);
+        self.spawn_meshes(commands, assets, root, model, Some(colour), offset);
         let death = view.death.as_deref();
         if death.is_some_and(|path| self.own_animation(assets, path, view).is_some()) {
             commands.entity(root).insert(Wreck { model: None });
@@ -1261,10 +1247,7 @@ impl Models {
                         ChildOf(root),
                     ))
                     .id();
-                let paint = Paint {
-                    colour: Some(colour.0),
-                };
-                self.spawn_meshes(commands, assets, holder, model, paint, 0.0);
+                self.spawn_meshes(commands, assets, holder, model, Some(colour.0), 0.0);
                 wreck.model = Some(holder);
             }
         }
@@ -1285,7 +1268,7 @@ impl Models {
         let view = View::of_models(vec![path.to_string()], texture_dirs.to_vec());
         let model = self.own_animation(assets, path, &view)?;
         let root = commands.spawn(root(path, transform)).id();
-        self.spawn_meshes(commands, assets, root, model, Paint::default(), 0.0);
+        self.spawn_meshes(commands, assets, root, model, None, 0.0);
         Some(root)
     }
 
@@ -1314,26 +1297,27 @@ impl Models {
     }
 
     /// Spawns a model's meshes and particle systems under `root`, painted
-    /// as `paint` says, animations `offset` seconds in.
+    /// in `colour` where they take their owner's, animations `offset` seconds
+    /// in.
     pub(crate) fn spawn_meshes(
         &mut self,
         commands: &mut Commands,
         assets: &mut ModelAssets,
         root: Entity,
         model: Model,
-        paint: Paint,
+        colour: Option<[f32; 3]>,
         offset: f32,
     ) {
         // A rig's nodes, for particle systems that hang from them.
         let rigged = match model.meshes {
             Meshes::Parts(parts) => {
-                self.spawn_parts(commands, assets, root, parts, paint, offset);
+                self.spawn_parts(commands, assets, root, parts, colour, offset);
                 None
             }
             Meshes::Rig(rig) => {
                 let materials = rig
                     .parts()
-                    .map(|p| self.own_paint(assets, p, paint))
+                    .map(|p| self.own_paint(assets, p, colour))
                     .collect();
                 let joints = rig.spawn(commands, root, offset, materials);
                 Some((rig, joints))
@@ -1347,19 +1331,20 @@ impl Models {
     }
 
     /// Spawns a model's meshes that stand as modelled under `root`,
-    /// painted as `paint` says, animations `offset` seconds in.
+    /// painted in `colour` where they take their owner's, animations
+    /// `offset` seconds in.
     fn spawn_parts(
         &mut self,
         commands: &mut Commands,
         assets: &mut ModelAssets,
         root: Entity,
         parts: Vec<Part>,
-        paint: Paint,
+        colour: Option<[f32; 3]>,
         offset: f32,
     ) {
         let materials: Vec<_> = parts
             .iter()
-            .map(|p| self.own_paint(assets, p, paint))
+            .map(|p| self.own_paint(assets, p, colour))
             .collect();
         commands.entity(root).with_children(|parent| {
             for (part, material) in parts.into_iter().zip(materials) {
@@ -1380,13 +1365,6 @@ impl Models {
     pub fn colour_of(&self, owner: Option<u32>) -> [f32; 3] {
         let colour = owner.and_then(|o| self.colours.get(&o));
         colour.copied().unwrap_or(self.default_colour)
-    }
-
-    /// How a model of the player `owner`'s is painted on the map.
-    fn owners_paint(&self, owner: Option<u32>) -> Paint {
-        Paint {
-            colour: Some(self.colour_of(owner)),
-        }
     }
 
     /// `material`, a team-coloured copy, painted in `colour` instead;
@@ -1412,8 +1390,13 @@ impl Models {
 
     /// A part's material as [`Self::paint`] gives it, copied if the part's
     /// animation changes it.
-    fn own_paint(&mut self, assets: &mut ModelAssets, part: &Part, paint: Paint) -> PartMaterial {
-        let material = self.paint(assets, part, paint.colour);
+    fn own_paint(
+        &mut self,
+        assets: &mut ModelAssets,
+        part: &Part,
+        colour: Option<[f32; 3]>,
+    ) -> PartMaterial {
+        let material = self.paint(assets, part, colour);
         match part.paints() {
             true => assets.materials.copy(&material),
             false => material,
@@ -1471,53 +1454,32 @@ impl Models {
         view: &View,
         plays: Plays,
     ) -> Option<Model> {
-        let once = plays.once_in(view);
+        let plain = plays.plain(view);
         let looks = plays.looks(view);
         // Each look's clips under its name, so they can't be taken for
         // another's.
         let in_looks = looks.iter().flat_map(|(look, l)| {
-            let clips = (l
-                .idle
-                .into_iter()
-                .chain(l.idles.iter().copied())
-                .chain(l.moving.iter().copied())
-                .chain(l.once.iter().copied()))
-            .map(clip_key);
-            std::iter::once(format!("look {look}")).chain(clips)
+            std::iter::once(format!("look {look}")).chain(l.animations().map(clip_key))
         });
-        let moving = plays.moving_in(view);
-        let idles = plays.other_idles(&view.animations, plays.idle);
-        let own = (plays
-            .idle
-            .into_iter()
-            .chain(idles)
-            .chain(moving)
-            .chain(once))
-        .map(clip_key);
+        let own = plain.animations().map(clip_key);
         let key = ModelKey::playing(path, own.chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
         }
         let model = self.parse(path).and_then(|nif| {
-            let clips = self.clips(view, plays);
+            let clips = self.clips(&plain, &looks);
             self.build(assets, &nif, path, view, clips)
         });
         self.models.insert(key, model.clone());
         model
     }
 
-    /// The clips a rig plays, as `plays` picks them from `view`; `None`
-    /// without an idle clip that can be read.
-    fn clips(&mut self, view: &View, plays: Plays) -> Option<Clips> {
-        let own = LookPlays {
-            idle: plays.idle,
-            idles: plays.other_idles(&view.animations, plays.idle),
-            moving: plays.moving_in(view),
-            once: plays.once_in(view).collect(),
-        };
-        let mut clips = self.look_clips(&own)?;
-        clips.looks = (plays.looks(view).into_iter())
-            .filter_map(|(look, l)| Some((look.to_string(), self.look_clips(&l)?)))
+    /// The clips a rig plays: `plain` in its plain look, and `looks` in its
+    /// others; `None` without an idle clip that can be read.
+    fn clips(&mut self, plain: &LookPlays, looks: &[(&str, LookPlays)]) -> Option<Clips> {
+        let mut clips = self.look_clips(plain)?;
+        clips.looks = (looks.iter())
+            .filter_map(|(look, l)| Some((look.to_string(), self.look_clips(l)?)))
             .collect();
         Some(clips)
     }
@@ -1693,7 +1655,7 @@ fn selection_box(nif: &Nif, frames: &Frames) -> Option<Vec2> {
     })?;
     let g = nif.get_as::<nif::Geometry>(shape.data)?;
     // Where the nodes above it put it, which may turn it.
-    let placed = frames.0.get(&at).map_or(shape.av.transform, |a| a.model);
+    let placed = frames.placed(at, &shape.av);
     let (mut min, mut max) = (Vec2::MAX, Vec2::MIN);
     for &p in &g.positions {
         let [x, y, _] = placed.apply(p);

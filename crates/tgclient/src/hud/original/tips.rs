@@ -3,10 +3,9 @@
 //! tooltips), for the grid's buttons and every [`Hint`](crate::ui::Hint)
 //! within the layouts' screen alike.
 
-use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use tgdata::widgets::{Edge, SCREEN, Tiles, Widget};
+use tgrender::textures;
 
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
 use super::{GAME, Pictures};
@@ -203,17 +202,7 @@ pub(super) fn framed(pictures: &mut Pictures, tiles: &Tiles) -> Option<(Handle<I
         UVec2::new(c, 2 * c),
     );
     copy(&center, UVec2::ZERO, UVec2::splat(c));
-    let image = Image::new(
-        Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        out,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
+    let image = textures::image_2d(UVec2::splat(side), 1, out, textures::rgba8_format(true));
     Some((pictures.images.add(image), c as f32))
 }
 

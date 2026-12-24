@@ -17,21 +17,22 @@ const HEADROOM: f32 = 20.0;
 const REACH: f32 = 2.0;
 const MOST_MAPS: usize = 4;
 
-/// The space a map fills, which its sun's shadows are fitted to: opposite
-/// corners, in Bevy axes.
+/// A light of the map's sun, with the space its map fills, which its
+/// shadows are fitted to: opposite corners, in Bevy axes.
 #[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct Filled {
+pub struct MapSun {
     min: Vec3,
     max: Vec3,
 }
 
-impl Filled {
-    pub fn by(ground: &Ground) -> Filled {
+impl MapSun {
+    /// For a map of `ground`.
+    pub(crate) fn filling(ground: &Ground) -> MapSun {
         let (low, high) =
             (ground.heights.iter()).fold((f32::MAX, f32::MIN), |(l, h), &y| (l.min(y), h.max(y)));
         let size = ground.size();
         let (a, b) = (world(0.0, 0.0, low), world(size, size, high + HEADROOM));
-        Filled {
+        MapSun {
             min: a.min(b),
             max: a.max(b),
         }
@@ -93,7 +94,7 @@ fn cascades([near, far]: [f32; 2]) -> CascadeShadowConfig {
 /// from the camera on would mostly cover the empty air before it.
 pub(crate) fn fit_shadows(
     cameras: Query<(&Camera, &Transform, &Projection), With<RtsCamera>>,
-    mut suns: Query<(&Filled, &mut CascadeShadowConfig)>,
+    mut suns: Query<(&MapSun, &mut CascadeShadowConfig)>,
 ) {
     let Some((_, eye, Projection::Perspective(view))) =
         cameras.iter().find(|(camera, ..)| camera.is_active)
@@ -107,13 +108,13 @@ pub(crate) fn fit_shadows(
     }
 }
 
-/// Lights a map filling `filled` from its sun, whose shadows take away
+/// Lights the map of `map_sun` from its sun, whose shadows take away
 /// `shade` of its light: two lights, that share casting shadows and the
 /// rest not, either left out where its share is nothing.
 pub(crate) fn spawn(
     commands: &mut Commands,
     sun: &Sun,
-    filled: Filled,
+    map_sun: MapSun,
     shade: f32,
 ) -> [Option<Entity>; 2] {
     let mut ambient = GlobalAmbientLight::default();
@@ -128,7 +129,7 @@ pub(crate) fn spawn(
             ..default()
         };
         color_lights(&mut directional, &mut ambient, sun.diffuse, sun.ambient);
-        Some(commands.spawn((directional, facing, filled)).id())
+        Some(commands.spawn((directional, facing, map_sun)).id())
     });
     commands.insert_resource(ambient);
     lights
@@ -161,8 +162,8 @@ pub fn color_lights(
 mod tests {
     use super::*;
 
-    fn filled() -> Filled {
-        Filled::by(&Ground::from_heights(vec![4.0; 129 * 129]))
+    fn filled() -> MapSun {
+        MapSun::filling(&Ground::from_heights(vec![4.0; 129 * 129]))
     }
 
     fn seen(cam: &RtsCamera) -> Option<[f32; 2]> {

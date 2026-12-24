@@ -236,6 +236,97 @@ impl Frames {
         anchors.push(*self.0.get(&r?)?);
         Some(anchors.len() - 1)
     }
+
+    /// Where the object at nif index `at`, whose own place is `av`'s, is in
+    /// the model: where the nodes above it put it, which may turn it.
+    pub fn placed(&self, at: usize, av: &nif::SceneObject) -> nif::Transform {
+        self.0.get(&at).map_or(av.transform, |a| a.model)
+    }
+}
+
+impl Collider {
+    /// As `c` has it, at the anchor `anchor` adds, or else its system's own.
+    fn read(c: &nif::Collider, mut anchor: impl FnMut(nif::Ref) -> Option<usize>) -> Collider {
+        let shape = match &c.shape {
+            nif::ColliderShape::Plane {
+                width,
+                height,
+                x_axis,
+                y_axis,
+            } => ColliderShape::Plane {
+                x_axis: in_world(*x_axis),
+                y_axis: in_world(*y_axis),
+                width: *width,
+                height: *height,
+            },
+            nif::ColliderShape::Sphere { radius } => ColliderShape::Sphere { radius: *radius },
+        };
+        Collider {
+            anchor: anchor(c.object).unwrap_or(0),
+            bounce: c.bounce,
+            die: c.die_on_collide,
+            shape,
+        }
+    }
+}
+
+impl Shape {
+    /// As `shape` has it, at the anchors `anchor` adds, or else its
+    /// system's own; `None` for meshes with none to be born on.
+    fn read(
+        nif: &Nif,
+        shape: &EmitterShape,
+        mut anchor: impl FnMut(nif::Ref) -> Option<usize>,
+    ) -> Option<Shape> {
+        Some(match shape {
+            EmitterShape::Box { object, size } => Shape::Box {
+                anchor: anchor(*object).unwrap_or(0),
+                size: Vec3::from(*size),
+            },
+            EmitterShape::Cylinder {
+                object,
+                radius,
+                height,
+            } => Shape::Cylinder {
+                anchor: anchor(*object).unwrap_or(0),
+                radius: *radius,
+                height: *height,
+            },
+            EmitterShape::Sphere { object, radius } => Shape::Sphere {
+                anchor: anchor(*object).unwrap_or(0),
+                radius: *radius,
+            },
+            EmitterShape::Mesh {
+                meshes,
+                velocity,
+                emission,
+                axis,
+            } => {
+                let meshes: Vec<_> = (meshes.iter())
+                    .filter_map(|&r| {
+                        let shape = nif.get_as::<nif::Shape>(r)?;
+                        let g = nif.get_as::<nif::Geometry>(shape.data)?;
+                        Some(EmitterMesh {
+                            anchor: anchor(r)?,
+                            positions: g.positions.iter().map(|&p| in_world(p)).collect(),
+                            normals: g.normals.iter().map(|&n| in_world(n)).collect(),
+                            triangles: g.triangles.clone(),
+                        })
+                    })
+                    .filter(|m| !m.positions.is_empty())
+                    .collect();
+                if meshes.is_empty() {
+                    return None;
+                }
+                Shape::Mesh {
+                    meshes,
+                    velocity: *velocity,
+                    emission: *emission,
+                    axis: in_world(*axis),
+                }
+            }
+        })
+    }
 }
 
 impl System {
@@ -262,31 +353,9 @@ impl System {
                 ModifierKind::AgeDeath { .. } => StepKind::Age,
                 ModifierKind::Position => StepKind::Move,
                 ModifierKind::ColliderManager { collider } => {
-                    let mut colliders = Vec::new();
-                    for c in nif.chain::<nif::Collider>(*collider) {
-                        let shape = match &c.shape {
-                            nif::ColliderShape::Plane {
-                                width,
-                                height,
-                                x_axis,
-                                y_axis,
-                            } => ColliderShape::Plane {
-                                x_axis: in_world(*x_axis),
-                                y_axis: in_world(*y_axis),
-                                width: *width,
-                                height: *height,
-                            },
-                            nif::ColliderShape::Sphere { radius } => {
-                                ColliderShape::Sphere { radius: *radius }
-                            }
-                        };
-                        colliders.push(Collider {
-                            anchor: anchor(c.object).unwrap_or(0),
-                            bounce: c.bounce,
-                            die: c.die_on_collide,
-                            shape,
-                        });
-                    }
+                    let colliders: Vec<_> = (nif.chain::<nif::Collider>(*collider))
+                        .map(|c| Collider::read(c, &mut anchor))
+                        .collect();
                     if colliders.is_empty() {
                         continue;
                     }
@@ -317,58 +386,8 @@ impl System {
                     None => continue,
                 },
                 ModifierKind::Emitter(e) => {
-                    let shape = match &e.shape {
-                        EmitterShape::Box { object, size } => Shape::Box {
-                            anchor: anchor(*object).unwrap_or(0),
-                            size: Vec3::from(*size),
-                        },
-                        EmitterShape::Cylinder {
-                            object,
-                            radius,
-                            height,
-                        } => Shape::Cylinder {
-                            anchor: anchor(*object).unwrap_or(0),
-                            radius: *radius,
-                            height: *height,
-                        },
-                        EmitterShape::Sphere { object, radius } => Shape::Sphere {
-                            anchor: anchor(*object).unwrap_or(0),
-                            radius: *radius,
-                        },
-                        EmitterShape::Mesh {
-                            meshes,
-                            velocity,
-                            emission,
-                            axis,
-                        } => {
-                            let meshes = meshes
-                                .iter()
-                                .filter_map(|&r| {
-                                    let shape = nif.get_as::<nif::Shape>(r)?;
-                                    let g = nif.get_as::<nif::Geometry>(shape.data)?;
-                                    Some(EmitterMesh {
-                                        anchor: anchor(r)?,
-                                        positions: g
-                                            .positions
-                                            .iter()
-                                            .map(|&p| in_world(p))
-                                            .collect(),
-                                        normals: g.normals.iter().map(|&n| in_world(n)).collect(),
-                                        triangles: g.triangles.clone(),
-                                    })
-                                })
-                                .filter(|m| !m.positions.is_empty())
-                                .collect::<Vec<_>>();
-                            if meshes.is_empty() {
-                                continue;
-                            }
-                            Shape::Mesh {
-                                meshes,
-                                velocity: *velocity,
-                                emission: *emission,
-                                axis: in_world(*axis),
-                            }
-                        }
+                    let Some(shape) = Shape::read(nif, &e.shape, &mut anchor) else {
+                        continue;
                     };
                     let keyed = |kind| timed(kind, &m.name);
                     StepKind::Emit(Box::new(Emitter {

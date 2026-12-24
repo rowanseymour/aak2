@@ -1,7 +1,6 @@
 //! Lighting the match by the sun as the sim works it out
 //! ([`tgsim::World::light`]), darker while paused.
 
-use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use tgdata::GameData;
 use tgsim::Colours;
@@ -54,7 +53,10 @@ pub(crate) fn follow(
     // The menu's backdrop has a sun of its own, still up as the match starts.
     mut lights: Query<
         &mut DirectionalLight,
-        (Without<RenderLayers>, Without<crate::backdrop::Backdrop>),
+        (
+            With<tgrender::light::MapSun>,
+            Without<crate::backdrop::Backdrop>,
+        ),
     >,
 ) {
     let now = sim.time_at(fixed.overstep_fraction());

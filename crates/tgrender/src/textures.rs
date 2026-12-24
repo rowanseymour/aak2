@@ -27,7 +27,7 @@ pub fn read(
 pub fn read_at(
     game: &GameData,
     path: &str,
-    height: Option<u32>,
+    height: u32,
     formats: CompressedImageFormats,
     srgb: bool,
 ) -> Option<Image> {
@@ -35,7 +35,7 @@ pub fn read_at(
         warn!("no {path} in the data");
         return None;
     };
-    decode_at(&bytes, path, height, formats, srgb)
+    decode_at(&bytes, path, Some(height), formats, srgb)
 }
 
 /// Whether the image file named `name` is an SVG, drawn at whatever size
@@ -58,7 +58,7 @@ pub fn decode(
 
 /// Decodes an image file as [`decode`] does, but an SVG `height` texels
 /// down, if given, as [`svg`] draws it.
-pub fn decode_at(
+fn decode_at(
     bytes: &[u8],
     name: &str,
     height: Option<u32>,
@@ -147,7 +147,7 @@ pub fn image_2d(size: UVec2, layers: u32, data: Vec<u8>, format: TextureFormat) 
 }
 
 /// [`image_2d`] from the data of all its `mips` levels, a layer at a time.
-pub fn mipmapped(
+pub(crate) fn mipmapped(
     size: UVec2,
     layers: u32,
     mips: u32,
@@ -175,7 +175,7 @@ fn extent(size: UVec2, layers: u32) -> Extent3d {
 
 /// Stacks equally sized images, each with the same mip chain, into one
 /// array texture with a repeating sampler.
-pub fn texture_array(layers: Vec<Image>) -> Image {
+pub(crate) fn texture_array(layers: Vec<Image>) -> Image {
     let first = &layers[0];
     let size = first.size();
     let mips = first.texture_descriptor.mip_level_count;
@@ -187,7 +187,7 @@ pub fn texture_array(layers: Vec<Image>) -> Image {
 
 /// An array texture with a repeating sampler, of `count` layers of `size`,
 /// each with `mips` levels, from their data one after another.
-pub fn array_image(
+pub(crate) fn array_image(
     data: Vec<u8>,
     size: UVec2,
     mips: u32,
@@ -206,7 +206,7 @@ pub fn array_image(
 
 /// A square, mipmapped array layer of side `n` from its RGBA8 pixels, in
 /// stored colour values (see [`crate::stored`]).
-pub fn layer_image(data: Vec<u8>, n: usize) -> Image {
+pub(crate) fn layer_image(data: Vec<u8>, n: usize) -> Image {
     let mut image = image_2d(UVec2::splat(n as u32), 1, data, rgba8_format(false));
     generate_mipmaps(&mut image);
     image
@@ -260,14 +260,11 @@ pub fn rgba8(image: Image) -> Option<Image> {
 /// Decompresses the top level of a BC1-3 (DXT1-5) image to RGBA8, for
 /// textures that are resampled or stacked on the CPU. Other images pass
 /// through unchanged.
-pub fn decompress(image: Image) -> Option<Image> {
-    let (block, srgb) = match image.texture_descriptor.format {
-        TextureFormat::Bc1RgbaUnorm => (Bc::One, false),
-        TextureFormat::Bc1RgbaUnormSrgb => (Bc::One, true),
-        TextureFormat::Bc2RgbaUnorm => (Bc::Two, false),
-        TextureFormat::Bc2RgbaUnormSrgb => (Bc::Two, true),
-        TextureFormat::Bc3RgbaUnorm => (Bc::Three, false),
-        TextureFormat::Bc3RgbaUnormSrgb => (Bc::Three, true),
+fn decompress(image: Image) -> Option<Image> {
+    let block = match image.texture_descriptor.format {
+        TextureFormat::Bc1RgbaUnorm | TextureFormat::Bc1RgbaUnormSrgb => Bc::One,
+        TextureFormat::Bc2RgbaUnorm | TextureFormat::Bc2RgbaUnormSrgb => Bc::Two,
+        TextureFormat::Bc3RgbaUnorm | TextureFormat::Bc3RgbaUnormSrgb => Bc::Three,
         _ => return Some(image),
     };
     let (w, h) = (image.width() as usize, image.height() as usize);
@@ -289,7 +286,7 @@ pub fn decompress(image: Image) -> Option<Image> {
         }
     }
     let size = UVec2::new(w as u32, h as u32);
-    Some(image_2d(size, 1, out, rgba8_format(srgb)))
+    Some(image_2d(size, 1, out, rgba8_format(true)))
 }
 
 #[derive(Clone, Copy)]

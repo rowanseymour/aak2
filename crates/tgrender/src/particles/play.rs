@@ -116,11 +116,11 @@ pub fn place_copies(
             let global = *home * transform;
             if let Some((id, e)) = shown.next_if(|&(id, _)| id == p.id) {
                 if let Ok((mut t, mut g, children)) = copies.get_mut(e) {
-                    *t = transform;
-                    *g = global;
+                    t.set_if_neq(transform);
+                    g.set_if_neq(global);
                     for &child in children {
                         if let Ok((t, mut g)) = parts.get_mut(child) {
-                            *g = global * *t;
+                            g.set_if_neq(global * *t);
                         }
                     }
                 }
@@ -236,15 +236,11 @@ pub(super) struct Particle {
     left: Option<f32>,
 }
 
-/// Where the anchors are this frame, in the space particles are kept in.
-struct Space {
-    anchors: Vec<Affine3A>,
-}
-
 impl System {
     /// Runs its modifiers over `dt` seconds, and any it missed while off
-    /// screen.
-    fn step(&self, state: &mut State, space: &Space, dt: f32) {
+    /// screen. `anchors` is where its anchors are this frame, in the space
+    /// its particles are kept in.
+    fn step(&self, state: &mut State, anchors: &[Affine3A], dt: f32) {
         let back = state.missed > 0.0;
         let dt = dt + std::mem::take(&mut state.missed);
         let before = state.time;
@@ -281,7 +277,7 @@ impl System {
         if back {
             for step in &self.steps {
                 if let StepKind::Emit(e) = &step.kind {
-                    self.emit(e, state, space, before, dt, bearing(0, true));
+                    self.emit(e, state, anchors, before, dt, bearing(0, true));
                 }
             }
             for p in &mut state.particles {
@@ -301,7 +297,7 @@ impl System {
                 }
                 StepKind::Emit(_) if back => {}
                 StepKind::Emit(e) => {
-                    self.emit(e, state, space, before, dt, bearing(i + 1, false));
+                    self.emit(e, state, anchors, before, dt, bearing(i + 1, false));
                 }
                 StepKind::Gravity {
                     anchor,
@@ -311,7 +307,7 @@ impl System {
                     spherical,
                     turbulence,
                 } => {
-                    let frame = space.anchors[*anchor];
+                    let frame = anchors[*anchor];
                     let origin = Vec3::from(frame.translation);
                     let axis = frame.transform_vector3(*axis).normalize_or_zero();
                     for p in &mut state.particles {
@@ -340,7 +336,7 @@ impl System {
                     range,
                     falloff,
                 } => {
-                    let frame = space.anchors[*anchor];
+                    let frame = anchors[*anchor];
                     let origin = Vec3::from(frame.translation);
                     let axis = frame.transform_vector3(*axis).normalize_or_zero();
                     for p in &mut state.particles {
@@ -364,7 +360,7 @@ impl System {
                 }
                 StepKind::Collide(colliders) => {
                     let frames: Vec<Affine3A> =
-                        colliders.iter().map(|c| space.anchors[c.anchor]).collect();
+                        colliders.iter().map(|c| anchors[c.anchor]).collect();
                     state.particles.retain_mut(|p| {
                         if p.new {
                             return true;
@@ -428,7 +424,7 @@ impl System {
         &self,
         e: &Emitter,
         state: &mut State,
-        space: &Space,
+        anchors: &[Affine3A],
         before: f32,
         dt: f32,
         bearing: Bearing,
@@ -486,6 +482,9 @@ impl System {
         }
         ages.sort_by(|a, b| b.total_cmp(a));
         ages.truncate(room);
+        if ages.is_empty() {
+            return;
+        }
         let mut settings = e.settings.clone();
         if let Some(r) = &e.radius {
             settings.radius = r.keys.sample(r.time(t, phase)).unwrap_or(settings.radius);
@@ -496,7 +495,7 @@ impl System {
         for age in ages {
             // Back from off screen, the modifiers that follow age and move
             // it over the whole step.
-            let mut p = birth(&settings, &e.shape, space, &mut state.rng);
+            let mut p = birth(&settings, &e.shape, anchors, &mut state.rng);
             p.age = if back && aged { age - dt } else { age };
             p.position += p.velocity * if back && moved { age - dt } else { age };
             p.id = state.born;
@@ -626,7 +625,7 @@ fn grow_fade(g: &nif::GrowFade, p: &Particle) -> f32 {
 }
 
 /// A new particle as `e` bears it.
-fn birth(e: &nif::Emitter, shape: &Shape, space: &Space, rng: &mut Rng) -> Particle {
+fn birth(e: &nif::Emitter, shape: &Shape, anchors: &[Affine3A], rng: &mut Rng) -> Particle {
     let speed = e.speed + rng.signed() * e.speed_variation / 2.0;
     let declination = e.declination + rng.signed() * e.declination_variation;
     let planar = e.planar_angle + rng.signed() * e.planar_angle_variation;
@@ -642,7 +641,7 @@ fn birth(e: &nif::Emitter, shape: &Shape, space: &Space, rng: &mut Rng) -> Parti
             let at = Vec3::new(rng.signed(), rng.signed(), rng.signed())
                 * in_world(size.to_array()).abs()
                 / 2.0;
-            placed(space.anchors[*anchor], at, direction * speed)
+            placed(anchors[*anchor], at, direction * speed)
         }
         Shape::Cylinder {
             anchor,
@@ -653,12 +652,12 @@ fn birth(e: &nif::Emitter, shape: &Shape, space: &Space, rng: &mut Rng) -> Parti
             let r = rng.unit() * radius;
             let h = rng.signed() * height / 2.0;
             let at = in_world([r * angle.cos(), r * angle.sin(), h]);
-            placed(space.anchors[*anchor], at, direction * speed)
+            placed(anchors[*anchor], at, direction * speed)
         }
         Shape::Sphere { anchor, radius } => {
             let (r, a, b) = (rng.unit() * radius, rng.unit() * TAU, rng.unit() * TAU);
             let at = in_world([r * a.cos() * b.sin(), r * a.sin() * b.sin(), r * b.cos()]);
-            placed(space.anchors[*anchor], at, direction * speed)
+            placed(anchors[*anchor], at, direction * speed)
         }
         Shape::Mesh {
             meshes,
@@ -668,7 +667,7 @@ fn birth(e: &nif::Emitter, shape: &Shape, space: &Space, rng: &mut Rng) -> Parti
         } => {
             let mesh = &meshes[rng.below(meshes.len())];
             let (at, normal) = mesh.spot(*emission, rng);
-            let frame = space.anchors[mesh.anchor];
+            let frame = anchors[mesh.anchor];
             let flight = match (velocity, normal) {
                 (0, Some(n)) => n * speed,
                 (2, _) => {
@@ -886,14 +885,10 @@ pub fn play(
             true => Affine3A::IDENTITY,
             false => own.inverse(),
         };
-        let space = Space {
-            anchors: particles
-                .anchors
-                .iter()
-                .map(|&a| to_space * anchors.get(a).map_or(own, |g| g.affine()))
-                .collect(),
-        };
-        particles.system.step(&mut particles.state, &space, dt);
+        let anchors: Vec<Affine3A> = (particles.anchors.iter())
+            .map(|&a| to_space * anchors.get(a).map_or(own, |g| g.affine()))
+            .collect();
+        particles.system.step(&mut particles.state, &anchors, dt);
     }
 }
 
@@ -982,19 +977,17 @@ mod tests {
     }
 
     fn play(system: &System, seconds: f32, dt: f32) -> State {
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
-        run(system, &mut state, &space, seconds, dt);
+        run(system, &mut state, &anchors, seconds, dt);
         state
     }
 
     /// Steps `state` on for `seconds` in frames of `dt`.
-    fn run(system: &System, state: &mut State, space: &Space, seconds: f32, dt: f32) {
+    fn run(system: &System, state: &mut State, anchors: &[Affine3A], seconds: f32, dt: f32) {
         let mut t = 0.0;
         while t < seconds - 1e-4 {
-            system.step(state, space, dt);
+            system.step(state, anchors, dt);
             t += dt;
         }
     }
@@ -1012,13 +1005,11 @@ mod tests {
     /// `system` played for `seconds`, then off screen for `away` seconds,
     /// then back for one frame of `dt`.
     fn back_from(system: &System, seconds: f32, away: f32, dt: f32) -> (State, State) {
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = play(system, seconds, dt);
         let before = state.clone();
         state.missed += away;
-        system.step(&mut state, &space, dt);
+        system.step(&mut state, &anchors, dt);
         (before, state)
     }
 
@@ -1124,12 +1115,10 @@ mod tests {
         let (before, after) = back_from(&s, 1.0, 10.0, 0.5);
         assert!((4..=6).contains(&(after.born - before.born)));
         // And from the next frame it emits as usual.
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = after;
         let born = state.born;
-        run(&s, &mut state, &space, 1.0, 0.1);
+        run(&s, &mut state, &anchors, 1.0, 0.1);
         assert!((9..=11).contains(&(state.born - born)));
     }
 
@@ -1215,11 +1204,9 @@ mod tests {
 
     /// The ages of those born over one more frame of `dt`.
     fn born_over(system: &System, state: &mut State, dt: f32) -> Vec<f32> {
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let born = state.born;
-        system.step(state, &space, dt);
+        system.step(state, &anchors, dt);
         (state.particles.iter())
             .filter(|p| p.id >= born)
             .map(|p| p.age)
@@ -1356,9 +1343,7 @@ mod tests {
             falloff: f32::MAX,
         };
         let s = system(vec![drag]);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
         state.particles.push(Particle {
             position: Vec3::ZERO,
@@ -1375,7 +1360,7 @@ mod tests {
             new: false,
             left: None,
         });
-        s.step(&mut state, &space, 0.01);
+        s.step(&mut state, &anchors, 0.01);
         let v = state.particles[0].velocity;
         assert_eq!(v.x, 1.0);
         assert!((v.y - 2.0 * (1.0 - 30.0 * 0.5 * 0.01)).abs() < 1e-5);
@@ -1447,9 +1432,7 @@ mod tests {
             },
         };
         let s = system(vec![StepKind::Collide(vec![floor]), StepKind::Move]);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
         state
             .particles
@@ -1458,7 +1441,7 @@ mod tests {
         state
             .particles
             .push(moving(Vec3::new(9.0, 1.0, 0.0), Vec3::new(0.0, -4.0, 0.0)));
-        s.step(&mut state, &space, 0.5);
+        s.step(&mut state, &anchors, 0.5);
         let [bounced, missed] = [&state.particles[0], &state.particles[1]];
         // Hit halfway through, then up at half speed for the quarter second
         // left.
@@ -1476,14 +1459,12 @@ mod tests {
             shape: ColliderShape::Sphere { radius: 1.0 },
         };
         let s = system(vec![StepKind::Collide(vec![ball]), StepKind::Move]);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
         state
             .particles
             .push(moving(Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0)));
-        s.step(&mut state, &space, 0.5);
+        s.step(&mut state, &anchors, 0.5);
         let p = &state.particles[0];
         assert_eq!(p.velocity, Vec3::new(-4.0, 0.0, 0.0));
         assert!((p.position.x - 0.0).abs() < 1e-5);
@@ -1498,14 +1479,12 @@ mod tests {
             shape: ColliderShape::Sphere { radius: 1.0 },
         };
         let s = system(vec![StepKind::Collide(vec![ball])]);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
         state
             .particles
             .push(moving(Vec3::new(2.0, 0.0, 0.0), Vec3::new(-4.0, 0.0, 0.0)));
-        s.step(&mut state, &space, 0.5);
+        s.step(&mut state, &anchors, 0.5);
         assert!(state.particles.is_empty());
     }
 
@@ -1557,10 +1536,8 @@ mod tests {
         let mut state = play(&s, 0.45, 0.05);
         let kept = state.particles.len();
         assert!(kept > 0);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
-        s.step(&mut state, &space, 0.5);
+        let anchors = [Affine3A::IDENTITY];
+        s.step(&mut state, &anchors, 0.5);
         assert_eq!(state.particles.len(), kept);
         assert!(born_over(&s, &mut state, 2.0).is_empty());
         assert_eq!(state.particles.len(), kept);
@@ -1577,20 +1554,18 @@ mod tests {
             speed: 2.0,
         };
         let s = system(vec![spin]);
-        let space = Space {
-            anchors: vec![Affine3A::IDENTITY],
-        };
+        let anchors = [Affine3A::IDENTITY];
         let mut state = State::new(1, 0.0);
         let mut p = moving(Vec3::ZERO, Vec3::ZERO);
         p.new = true;
         p.age = 0.25;
         state.particles.push(p);
-        s.step(&mut state, &space, 0.5);
+        s.step(&mut state, &anchors, 0.5);
         // Its age at birth is cleared with the frame's new flags, so it
         // turns for the whole frame.
         assert_eq!(state.particles[0].axis, Some(Vec3::Y));
         assert!((state.particles[0].angle - 1.0).abs() < 1e-5);
-        s.step(&mut state, &space, 3.0);
+        s.step(&mut state, &anchors, 3.0);
         assert!((state.particles[0].angle - (7.0 - TAU)).abs() < 1e-4);
 
         let mut rng = Rng(3);

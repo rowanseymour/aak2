@@ -63,22 +63,10 @@ pub(super) fn at(pixels: &[u8], i: usize, j: usize) -> [u8; 4] {
 
 /// Saves a gridded picture to a PNG file.
 pub(super) fn save(pixels: &[u8], file: &std::path::Path) -> Result<(), String> {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::prelude::Image;
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let side = (MARGIN + SIDE) as u32;
-    let image = Image::new(
-        Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        pixels.to_vec(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    tgrender::shot::save(&image, file).map_err(|e| format!("{}: {e}", file.display()))
+    use tgrender::textures::{image_2d, rgba8_format};
+    let side = bevy::math::UVec2::splat((MARGIN + SIDE) as u32);
+    let image = image_2d(side, 1, pixels.to_vec(), rgba8_format(true));
+    tgrender::shot::save(&image, file)
 }
 
 /// Lightens a pixel, so the map shows through a grid line.

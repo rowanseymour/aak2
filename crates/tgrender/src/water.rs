@@ -10,8 +10,6 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::decals;
-
 pub type WaterMaterial = ExtendedMaterial<StandardMaterial, Water>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -42,11 +40,6 @@ impl From<&Water> for WaterUniform {
         }
     }
 }
-
-/// The water's `depth_bias`: after the decals laid on the ground beneath it
-/// and before every model's blending shapes, as the game draws it. Sorted by
-/// its centre alone, the map-wide surface could veil the shore's waves.
-pub const SORT_BIAS: f32 = decals::UNDER_ALL / 2.0;
 
 impl MaterialExtension for Water {
     fn fragment_shader() -> ShaderRef {
