@@ -1367,11 +1367,16 @@ fn take_buildings(
 /// Moves a thing whose template keeps it to the half-tile grid onto it.
 fn snap(thing: &mut Thing, bodies: &Bodies) {
     if body_of(bodies, thing).is_some_and(|b| b.tile_locked) {
-        let step = pathing::CELL_SIZE / 2.0;
-        for c in &mut thing.head.position[..2] {
-            *c = (*c / step).round() * step;
-        }
+        let [x, y, _] = thing.head.position;
+        [thing.head.position[0], thing.head.position[1]] = snap_to_half_tiles([x, y]);
     }
+}
+
+/// Where something tile-locked asked for at `at` stands: at the nearest
+/// half tile, the higher of two as near.
+pub fn snap_to_half_tiles(at: [f32; 2]) -> [f32; 2] {
+    let step = pathing::CELL_SIZE / 2.0;
+    at.map(|c| (c / step + 0.5).floor() * step)
 }
 
 /// Where a placement preview of something tile-locked with blocking

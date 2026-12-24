@@ -19,8 +19,10 @@ impl World {
     /// Whether what `unpacks` makes would fit standing at `at` facing
     /// `facing`, with the room around it buildings need: among the
     /// buildings and scenery where it blocks, and anywhere on the map
-    /// where it doesn't.
+    /// where it doesn't. Asked of where it will stand
+    /// ([`World::stood_at`]).
     pub fn room_to_unpack(&self, unpacks: &Unpacks, at: [f32; 2], facing: [f32; 2]) -> bool {
+        let at = self.stood_at(&unpacks.building.template, at);
         let obstacle = unpacks.building.obstacle.as_ref();
         let placed = Obstacle::new(at, unpack_facing(facing), unpacks.room);
         if obstacle.is_none() {
@@ -42,6 +44,7 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
     ) -> bool {
+        let at = self.stood_at(&unpacks.building.template, at);
         let facing = unpack_facing(facing);
         let Some(obstacle) = unpacks.building.obstacle.as_ref() else {
             return self
@@ -214,14 +217,27 @@ impl World {
         });
     }
 
-    /// Sets `building` at `at` facing `facing`, its footprint with it and
-    /// blocking the ground there.
+    /// Where something of `template` put down at `at` stands: at the
+    /// nearest half tile if it's tile-locked, which is also where it needs
+    /// room ([objects#room-at-snapped-spot]).
+    ///
+    /// [objects#room-at-snapped-spot]: ../../../docs/spec/objects.toml
+    pub(crate) fn stood_at(&self, template: &tgdata::Id, at: [f32; 2]) -> [f32; 2] {
+        match self.rules.tile_locked.contains(template) {
+            true => tgmap::snap_to_half_tiles(at),
+            false => at,
+        }
+    }
+
+    /// Sets `building` where it [stands](World::stood_at) put down at `at`,
+    /// facing `facing`, its footprint with it and blocking the ground there.
     pub(crate) fn set_down(
         &mut self,
         building: &mut tgmap::Building,
         at: [f32; 2],
         facing: [f32; 2],
     ) {
+        let at = self.stood_at(&building.template, at);
         (building.position, building.facing) = (at, facing);
         if let Some(o) = &mut building.obstacle {
             (o.position, o.facing) = (at, facing);
@@ -544,6 +560,60 @@ mod tests {
         assert!(w.units[0].position[1] < 25.0);
         // A person's aim there is refused at the click.
         assert!(!aims(&w, r, [28.0, 20.0], NORTH));
+    }
+
+    /// [`placed_truck`] unpacking into a tile-locked 10 by 10 HQ, with a
+    /// bunker of player 1's at 35,51, as Allied mission 2 has them.
+    fn beside_a_bunker(regiment: bool) -> (World, usize) {
+        let mut w = open_ground();
+        w.rules.tile_locked.insert(Id::from("depot"));
+        let mut bunker = building(40, 1, [35.0, 51.0]);
+        let o = bunker.obstacle.as_mut().unwrap();
+        o.shape = Shape::Circle { radius: 2.0 };
+        o.soft = Shape::Circle { radius: 2.1 };
+        w.add_buildings(&[bunker]);
+        let square = |side| Shape::Rect {
+            width: side,
+            height: side,
+        };
+        let r = placed_truck(&mut w, |t| {
+            if regiment {
+                t.template = "regiment_hq".into();
+            }
+            let unpacks = t.unpacks.as_mut().unwrap();
+            unpacks.building.obstacle.as_mut().unwrap().shape = square(10.0);
+            unpacks.room = square(14.0);
+        });
+        (w, r)
+    }
+
+    #[test]
+    fn a_tile_locked_building_unpacks_where_its_half_tile_has_room() {
+        // `objects#room-at-snapped-spot`: off the grid the bunker is
+        // nearer than the room kept round it, at 42,42 just clear.
+        for regiment in [false, true] {
+            let (mut w, r) = beside_a_bunker(regiment);
+            let at = [41.945217, 42.2665];
+            assert!(aims(&w, r, at, NORTH));
+            w.apply(1, unpack(r, at)).unwrap();
+            run(&mut w, 15.0);
+            assert!(!w.notices.contains(&cannot(r)));
+            let hq = &w.buildings[1];
+            assert_eq!(hq.position, [42.0, 42.0]);
+            assert_eq!(hq.obstacle.as_ref().unwrap().position, [42.0, 42.0]);
+        }
+    }
+
+    #[test]
+    fn a_tile_locked_building_doesnt_unpack_where_its_half_tile_has_no_room() {
+        let (mut w, r) = beside_a_bunker(false);
+        assert!(!aims(&w, r, [42.0, 42.6], NORTH));
+        let truck = crate::targets::Thing::Organization(r);
+        let at = crate::scripted::Aim::At([42.0, 42.6]);
+        assert!(w.order_by_trigger(truck, crate::scripted::ScriptCommand::Unpack, at));
+        run(&mut w, 15.0);
+        assert!(w.notices.contains(&cannot(r)));
+        assert_eq!(w.buildings.len(), 1);
     }
 
     #[test]

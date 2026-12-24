@@ -189,7 +189,7 @@ impl Arrivals<'_> {
             return;
         };
         let position = match body.tile_locked {
-            true => position.map(|c| (c / HALF_TILE).round() * HALF_TILE),
+            true => crate::snap_to_half_tiles(position),
             false => position,
         };
         if !self.fits(body, position, facing) {
@@ -349,8 +349,6 @@ fn untaken(drawn: usize, n: usize, taken: &HashSet<usize>) -> usize {
         false => drawn,
     }
 }
-
-const HALF_TILE: f32 = pathing::CELL_SIZE / 2.0;
 
 /// The thing `id` among `things`, organizations' members among them.
 fn find(things: &mut [Thing], id: u32) -> Option<&mut Thing> {

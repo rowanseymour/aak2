@@ -241,7 +241,7 @@ pub struct Rules {
     /// The templates whose buildings face the default way when they're
     /// built, however they were aimed.
     pub axis_locked: HashSet<Id>,
-    /// The templates whose placement previews keep to the tile grid.
+    /// The templates whose things keep to the tile grid.
     pub tile_locked: HashSet<Id>,
     /// How far beyond its footprint a building being built needs clear
     /// ground.

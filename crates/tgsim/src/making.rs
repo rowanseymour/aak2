@@ -44,6 +44,7 @@ impl World {
         self.sides.player(owner)?;
         if let Some(kind) = self.rules.props.get(template).copied() {
             let to = self.made_spot(at, Some(kind.shape), Domain::Land)?;
+            let to = self.stood_at(template, to);
             if kind.blocks && !self.stays(to, kind.shape, Domain::Land) {
                 return None;
             }
@@ -94,6 +95,7 @@ impl World {
         let (shape, domain) = self.made_body(&building.template);
         let shape = shape.or(building.obstacle.as_ref().map(|o| o.shape));
         let to = self.made_spot(at, shape, domain)?;
+        let to = self.stood_at(&building.template, to);
         let blocks = building.obstacle.as_ref().map(|o| o.shape);
         if blocks.is_some_and(|shape| !self.stays(to, shape, domain)) {
             return None;
@@ -248,5 +250,10 @@ mod tests {
         // What doesn't block stays where it's found room.
         assert!(w.make_named(&Id::from("flag"), 1, at, "Flag"));
         assert_eq!(w.props[0].position, at);
+        // A tile-locked one is looked at again where it stands, here just
+        // clear.
+        w.rules.tile_locked.insert("compass".into());
+        assert!(w.make_named(&Id::from("compass"), 1, [x + 2.6, y], ""));
+        assert_eq!(w.props[1].position, [x + 3.0, y]);
     }
 }

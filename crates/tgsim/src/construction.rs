@@ -250,10 +250,12 @@ impl World {
         (footprint.zip(room)).is_some_and(|(f, r)| self.room_in_sight(player, &f, &r, true))
     }
 
-    /// Where a building of `template` would stand at `at` facing `facing`.
+    /// Where a building of `template` put up at `at` facing `facing` would
+    /// [stand](World::stood_at).
     fn footprint(&self, template: &Id, at: [f32; 2], facing: [f32; 2]) -> Option<Obstacle> {
         let site = self.rules.buildable.get(template)?;
         let shape = site.obstacle.as_ref().map(|o| o.shape);
+        let at = self.stood_at(template, at);
         Some(crate::delivery::spot(at, unpack_facing(facing), shape))
     }
 
@@ -705,6 +707,16 @@ pub(crate) mod tests {
         assert_eq!(east(&mut w), [1.0, 0.0]);
         w.rules.axis_locked.insert(Id::from("bunker"));
         assert_eq!(east(&mut w), tgmap::UNPACKED_FACING);
+    }
+
+    #[test]
+    fn a_tile_locked_site_goes_up_on_the_half_tile_grid() {
+        // `construction#room-retested`
+        let mut w = engineers();
+        w.rules.tile_locked.insert(Id::from("bunker"));
+        w.apply(1, build([10.3, 19.6])).unwrap();
+        run_until(&mut w, 20.0, |w| !w.buildings.is_empty());
+        assert_eq!(w.buildings[0].position, [10.0, 20.0]);
     }
 
     /// Whether player 1 could aim a bunker at `at`.

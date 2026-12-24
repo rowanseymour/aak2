@@ -1336,12 +1336,12 @@ text = '''An unpack order to a regiment sends the regiment to the ordered spot f
 [[topic.rule]]
 id = "unpack-on-arrival"
 tags = ["code"]
-text = '''Once the regiment has arrived (within 0.5, above), the member in its layout's `PrimarySlot` (the truck, which leads whenever that slot is filled) unpacks where it stands: the building goes at the truck's own position less its `packed_position_offset` (0, 0 on every stock truck), not the ordered spot, facing as the order says (see [buildings](buildings.toml#packing-and-unpacking)). With that slot empty, nothing unpacks and the message comes at once (below).'''
+text = '''Once the regiment has arrived (within 0.5, above), the member in its layout's `PrimarySlot` (the truck, which leads whenever that slot is filled) unpacks where it stands: the building goes at the truck's own position less its `packed_position_offset` (0, 0 on every stock truck), not the ordered spot, then moved to the half-tile grid like any `tile_locked` building, facing as the order says (see [buildings](buildings.toml#packed-position-offset)). With that slot empty, nothing unpacks and the message comes at once (below).'''
 
 [[topic.rule]]
 id = "unpack-room-only"
 tags = ["code"]
-text = '''Nothing about the truck's facing, or its trailer, is tested. The only test is room for the building.'''
+text = '''Nothing about the truck's facing, or its trailer, is tested. The only test is room for the building ([buildings](buildings.toml#room-to-unpack)).'''
 
 [[topic.rule]]
 id = "cannot-unpack"
@@ -1356,7 +1356,7 @@ text = '''If the regiment gives up the move (above), the same message is shown, 
 [[topic.rule]]
 id = "lone-truck-unpacks"
 tags = ["code"]
-text = '''A truck in no regiment drives to the ordered spot itself, needing exact arrival (above), unless it's already within 0.1 of it. Once there it unpacks where it stands, once: with no room, the same message at once and no second try. If it can't get there, the same message and it stays a truck.'''
+text = '''A truck in no regiment drives to the ordered spot itself, needing exact arrival (above), unless it's already within 0.1 of it. Once there it unpacks where it stands, on the half-tile grid as a regiment's truck does ([unpack-on-arrival](#unpack-on-arrival)), once: with no room, the same message at once and no second try. If it can't get there, the same message and it stays a truck.'''
 
 [[topic]]
 title = "Explore orders"

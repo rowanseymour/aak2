@@ -20,7 +20,7 @@ id = "packed-position-offset"
 tags = ["code"]
 text = '''
 `packed_position_offset` is a world-space offset, never turned by any facing:
-- Unpacking puts the building at the truck's position minus the offset, facing the way the unpack order gives.
+- Unpacking puts the building at the truck's position minus the offset, moved to the nearest half tile if it's `tile_locked`, as nearly every building is ([objects](objects.toml#tile-locked)), facing the way the unpack order gives.
 - Packing puts the truck at the building's position plus the offset, facing `packed_orientation` (also in world space).
 - Every shipped offset is 0, 0. An offset longer than the building's radius is a logged error at load but still used.
 '''
@@ -33,7 +33,7 @@ text = '''The truck always comes from the truck's own template, whichever buildi
 [[topic.rule]]
 id = "room-to-unpack"
 tags = ["code", "data"]
-text = '''Room to unpack is the room-to-stand check in [objects](objects.toml), as it applies to unpacking. Nothing else in placing the building refuses an unpack (see [Settlements and spacing](#settlements-and-spacing)), so a spot the placement refuses is always one without room.'''
+text = '''Room to unpack is the room-to-stand check in [objects](objects.toml#room-to-stand), as it applies to unpacking: the building's padded shape, at the half-tile spot it will stand on rather than the truck's exact position ([objects](objects.toml#room-at-snapped-spot)). It's the same for a lone truck and one leading a regiment, and for a player's, a computer player's and a trigger's order. Nothing else in placing the building refuses an unpack (see [Settlements and spacing](#settlements-and-spacing)), so a spot the placement refuses is always one without room.'''
 
 [[topic.rule]]
 id = "units-under-unpack"

@@ -120,7 +120,7 @@ On arrival the first member on the map (in the regiment's member order, whether 
 [[topic.rule]]
 id = "room-retested"
 tags = ["code"]
-text = '''The place is tested for room to stand again as the site appears, padded as when aiming, and with units counted the same way, enemies only, but now against every such thing there, seen or not: buildings, other sites, and enemy units. If anything is in the way the site isn't made: "Could not create %s" (`construct_error_creating`, the template's name) is posted the same way, nothing is paid and the order ends. So enemy troops standing on the place when the builders arrive stop it, while the builders' own regiment and other friendly troops never do.'''
+text = '''The place is tested for room to stand again as the site appears, padded as when aiming, at the half-tile spot the site will stand on ([objects](objects.toml#room-at-snapped-spot); it matters for a regiment sent to a spot offset from the click, above), and with units counted the same way, enemies only, but now against every such thing there, seen or not: buildings, other sites, and enemy units. If anything is in the way the site isn't made: "Could not create %s" (`construct_error_creating`, the template's name) is posted the same way, nothing is paid and the order ends. So enemy troops standing on the place when the builders arrive stop it, while the builders' own regiment and other friendly troops never do.'''
 
 [[topic.rule]]
 id = "enemies-nearby"
