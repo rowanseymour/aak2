@@ -290,7 +290,7 @@ text = '''When the regiment arrives (within 0.5 of where it was sent), it faces 
 [[topic.rule]]
 id = "new-order-while-moving"
 tags = ["code"]
-text = '''**A new order while moving** takes effect for the whole regiment in the step the order is carried out ([order-first-look](#order-first-look)): the route is planned and every member is handed its new route then, dropping the old one, wherever it is. The same fresh hand-out happens during a move when the regiment's formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage.'''
+text = '''**A new order while moving** takes effect for the whole regiment in the step the order is carried out ([order-first-look](#order-first-look)): the route is planned and every member is handed its new route then, dropping the old one, wherever it is. The same fresh hand-out happens during a move when the regiment's formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage. What the units do with it is under [new-route-first-look](#new-route-first-look).'''
 
 [[topic]]
 title = "Keeping place"
@@ -645,13 +645,63 @@ No detour is made when something would be in its way, tested by its blocking sha
 - where the detour ends: standing where it meets the line, or on the leg's point for a dash straight at it;
 - along the detour's first stretch: the strip its blocking shape would cover going as far as 1.5 seconds at its current speed would take it (no further than where the detour ends), from where the 45-degree turn would leave it, or for a dash from where it stands.
 
-Nothing else on the way is tested. A look that comes straight after a blocked step deals only with that step ([blocked-step](#blocked-step)), so a unit whose every step is blocked is never given a detour, however far it is off its line. Without a detour, the look goes on as [look-ahead](#look-ahead) has it.
+Nothing else on the way is tested. A look that comes straight after a blocked step deals with that step ([blocked-step](#blocked-step)) and makes no detour, so a unit whose every step is blocked is never given one, however far it is off its line. Only a finished stage comes before the blocked step ([stage-before-blocked-step](#stage-before-blocked-step)). Without a detour, the look goes on as [look-ahead](#look-ahead) has it.
 '''
 
 [[topic.rule]]
 id = "look-ahead"
 tags = ["code"]
 text = '''At a look that makes no detour, a unit on a planned route that faces its leg's heading exactly sweeps its blocking shape ahead along that heading, the thing its move is to left out ([blocked-by-own-destination](#blocked-by-own-destination)), as far as 1.5 seconds at its current speed would take it (at least one step's travel, and no further than level with its leg's point). Something in that sweep is dealt with as if a step had just been blocked by it ([blocked-step](#blocked-step)), though the unit was never stopped: it goes round it, waits for it or fights it as that has it. A unit already level with its leg's point or past it along the heading (less than 0.0001 short of it) has passed the point instead. A unit not yet facing its heading makes no sweep. A truck at a speed of 3 sweeps 4.5 ahead.'''
+
+[[topic.rule]]
+id = "stage-before-blocked-step"
+tags = ["code"]
+text = '''
+At every look, a unit driving a route it planned for itself first tests whether its stage is done ([area-stages](#area-stages)). That goes for the look straight after a blocked step, and for one that comes while it is driving to a temporary point. When the stage is done:
+- its whole route is dropped there and then, temporary points included, and so is the blocked step: it doesn't finish going round first, and doesn't start to;
+- if it hasn't arrived, it plans the next stage from where it stands and drives that.
+
+Only when the stage isn't done does the look deal with the blocked step, or carry on to the temporary point.
+
+A unit driving a route its regiment handed it (its leader's or a member's) has no stage of its own to test: the regiment judges the stage, at the regiment's looks.
+'''
+
+[[topic.rule]]
+id = "lone-unit-held-at-corner"
+tags = ["code"]
+text = '''So a lone unit can be held at a corner for good. Take one stopped by a closed tile's corner while it stands in its stage's area or one bordering it, with a straight line to that area's centre still crossing closed ground. The look after the blocked step finds the stage done and plans again, choosing the same area ([stage-area-chosen-again](#stage-area-chosen-again)). From the same spot that gives the same route, with the same first leg. It turns to face that leg if it wasn't yet, is blocked again on its next step, and plans again, at every step. It never goes round and, each stage starting its plans over, never fails: it stands there until it is given another order. Stopped by the same corner outside those areas, or on its last stage, it goes round as usual.'''
+quirk = '''Nothing suggests a stall was meant: going round exists to get a unit off just such a corner, and the test for a finished stage happens to come before it.'''
+
+[[topic.rule]]
+id = "new-route-first-look"
+tags = ["code"]
+text = '''
+A regiment hands out its routes ([new-order-while-moving](#new-order-while-moving)) without regard to what its leader or members are in the middle of: it never waits for one that is going round something. A unit handed a route drops everything of the old one: its temporary points (a sidestep's, a short-range route's, a detour's) and a step just blocked that it hasn't dealt with. The wait between short-range routes ([short-range-route](#short-range-route)) starts over too. The units it is ignoring stay ignored ([ignored-units](#ignored-units)).
+
+It looks at the new route in the same step, as at any ordinary look:
+- If the first leg's heading is exactly the one it was already driving or turning to, the look is a full one: a unit facing that heading exactly gets back on line if it is off it, or else sweeps ahead ([look-ahead](#look-ahead)). What the sweep meets it goes round there and then, by temporary points ahead of the new route's own.
+- If the heading differs at all, or the unit was standing still, it only takes the leg up, and has its full look on the next step.
+'''
+
+[[topic.rule]]
+id = "replanning-leader-at-corner"
+tags = ["code"]
+text = '''
+This is what gets a regiment's leader past a corner while the regiment plans again every step ([stage-done-when-looked-at](#stage-done-when-looked-at)):
+1. The corner blocks its step. In that same step the regiment plans from where it stands. It hasn't moved, so the route and its first heading are exactly the last ones.
+2. If it isn't facing that heading yet, it goes on turning a step's worth at each blocked step. Once it is, its look at the route just handed to it sweeps ahead, meets the corner and works out going round ([going-round](#going-round)).
+3. On the next step it faces the sidestep point at once and drives one step towards it.
+4. The regiment then plans again. The temporary points are dropped, and the new route starts from where the leader now is, a step off its old line. It turns back onto that route's heading at its own rate, moving as it turns.
+5. If the corner blocks it again, the same happens from the new spot.
+
+So it seldom gets as far as its sidestep point. It works its way out a step or more at a time, until a route planned from where it stands clears the corner.
+'''
+
+[[topic.rule]]
+id = "replanning-member-at-corner"
+tags = ["code"]
+text = '''A member gets past a corner in the same way, but its legs have the headings of its leader's route ([organized-formation-routes](#organized-formation-routes)), not ones worked out from where it stands. So while the regiment plans again every step, a blocked member goes round only on a step whose handed-out first heading is exactly the one before. That is so while the leader is itself held where it stands, or drives a leg along a map axis. On a slanted leg the heading, worked out afresh from the leader's new position each step, nearly always differs in its last digits, and then the member only takes the leg up, is blocked again and waits where it stands. It goes round once the headings repeat or the regiment stops planning every step.'''
+quirk = '''Whether a blocked member goes round hangs on rounding in the last digits of a heading, which can't have been meant.'''
 
 [[topic]]
 title = "Bumping into things"
@@ -679,7 +729,7 @@ text = '''A thing the unit already overlaps as the step begins doesn't count aga
 id = "blocked-step"
 tags = ["code"]
 text = '''
-A step that fails the test isn't taken: the unit stays where it is that step (having turned as usual), and looks again straight away rather than at its next scheduled look. What it does then depends on what was in the way:
+A step that fails the test isn't taken: the unit stays where it is that step (having turned as usual), and looks again straight away rather than at its next scheduled look. If that look finds its stage done, it plans the next one and the blocked step is forgotten ([stage-before-blocked-step](#stage-before-blocked-step)). If it was on a straight leg made with no route planned ([A destination close by](#a-destination-close-by)), it drops that leg whatever was in the way and, if it hasn't arrived, plans from where it stands: a short-range route on an exact move with the destination less than 3 away, a route otherwise. Otherwise what it does depends on what was in the way:
 - a thing that has since gone: it carries on;
 - an enemy: as [combat](combat.toml#running-into) has it;
 - another unit: as [unit-in-the-way](#unit-in-the-way) has it;
@@ -857,15 +907,16 @@ id = "short-range-route"
 tags = ["code", "data"]
 text = '''
 A short-range route takes the unit round what's near it, towards its next route point, or its destination when it has none.
-- The area: a grid of half-unit cells (4 to a tile side), 16 tiles (32 units) square, centred on the unit and moved in to stay on the map.
+- The area: a grid of half-unit cells (4 to a tile side), 16 tiles (32 units) square, centred on the unit and moved in to stay on the map. For testing and for route points, every cell's centre is shifted by the same amount, so that the unit stands exactly at the centre of its own cell. Which tile a cell belongs to goes by the unshifted grid.
 - The goal: a goal beyond the grid is first brought in to its edge. Where the unit wouldn't have room at the goal, the goal is moved back towards the unit half a cell at a time until it would. A goal that gets back to the unit means no route.
 - A clear line: if the unit could drive straight to the goal without being blocked, the route is just that one point.
 - The search: otherwise it searches cell to cell, each cell linked to its 8 neighbours, over cells whose tiles are open to the unit, favouring cells nearer the goal (nearness as in [blocked-tiles-not-areas](#blocked-tiles-not-areas)).
-  - Each step into a cell tests the unit's blocking shape there. For the first `LowPathingAccuracyDepth` (5) steps from the start, the shape is swept along the step; further out, it's tested only where it ends.
+  - Each step into a cell tests the unit's blocking shape there. For the first `LowPathingAccuracyDepth` (5) steps from the start, the shape is swept along the step; further out, it's tested only where it ends. The step into the goal's cell is tested to the goal itself, not the cell's centre.
   - Moving units count as obstacles only for the first `LowPathingIgnoreMovingDepth` (3) steps; beyond that they're ignored.
   - After `LowPathingExaminedMax` (512) cells, or when the goal can't be reached, the route goes to the cell it reached nearest the goal instead.
-- The result: the route becomes temporary route points at each cell where its direction changes, ahead of the route's own.
-- Timing: a unit works one out at most once every `LowPathingWaitMinimum` (2) seconds. One that needs another sooner stops and looks again 1 s later.
+- The result: the route becomes temporary route points at each cell where its direction changes, ahead of the route's own. The last is the goal itself when its cell was reached, and as the goal is seldom at a cell's centre, the cell before it is usually a point too.
+- Its first leg: because of the shift, the unit's real line to the first point is the line of cells that was searched, and it faces each leg at once ([sidestep-legs](#sidestep-legs)). So nothing that stands still, tile corners included, blocks its first steps along the route, whatever part of a cell it stood in.
+- Timing: a unit works one out at most once every `LowPathingWaitMinimum` (2) seconds. One that needs another sooner stops and looks again 1 s later. The wait starts over, so that it may work one out at once, with each new move or route it's given ([new-route-first-look](#new-route-first-look)) and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)).
 - No route: when the route would get it no nearer than where it stands, it drops any temporary points and stops. If its next route point is within 3, that point counts as passed, with the usual failure if it was the last and the unit isn't within 0.5 of it. Otherwise its move fails.
 '''
 
@@ -873,9 +924,9 @@ A short-range route takes the unit round what's near it, towards its next route 
 id = "blocked-until-free"
 tags = ["code"]
 text = '''
-Nothing counts a unit's blocked steps or the time it spends blocked, and going round or working out short-range routes any number of times never gives a move up. From its first step blocked by a building, scenery or closed ground, with room on its next route point, a unit works out going round ([going-round](#going-round)) at every blocked step until one of these happens:
+Nothing counts a unit's blocked steps or the time it spends blocked, and going round or working out short-range routes any number of times never gives a move up. From its first step blocked by a building, scenery or closed ground, with room on its next route point, a unit works out going round ([going-round](#going-round)) at every blocked step, unless its stage is done ([stage-before-blocked-step](#stage-before-blocked-step)), until one of these happens:
 - a way round works, or it carries on and a step comes clear: it drives free;
-- it works out a short-range route and drives its points; blocked again, it goes round afresh with those points dropped, working out at most one short-range route every 2 s;
+- it works out a short-range route and drives its points; blocked again, it goes round afresh with those points dropped, working out short-range routes no oftener than [short-range-route](#short-range-route) allows;
 - a short-range route gets it no nearer, which passes its next route point or fails its move as [short-range-route](#short-range-route) has it. A lone truck sent to unpack whose move fails shows "Cannot unpack" and stays a truck ([lone-truck-unpacks](#lone-truck-unpacks)).
 
 So a truck facing its leg's heading in a gap between two buildings, with one of them across that heading and the gap too narrow for either way round, works out a short-range route at its first blocked step: the line along its heading is blocked by the same building, so it never carries on there, however clear the way to its route point is.
@@ -1264,9 +1315,9 @@ Each finished stage starts the tries over ([Arriving](#arriving)), so this re-pl
 id = "stage-done-when-looked-at"
 tags = ["code"]
 text = '''
-Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between. For a regiment the test uses the regiment's own position, which trails its leader ([regiment-position](#regiment-position)), not the leader's. A regiment looks again on the very next simulation step after each plan that finds a route ([regiment-look-times](#regiment-look-times)). So a regiment that keeps choosing the same area plans again every step, for as long as its position stays in that area or one bordering it. A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart.
+Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between. For a regiment the test uses the regiment's own position, which trails its leader ([regiment-position](#regiment-position)), not the leader's. A regiment looks again on the very next simulation step after each plan that finds a route ([regiment-look-times](#regiment-look-times)). So a regiment that keeps choosing the same area plans again every step, for as long as its position stays in that area or one bordering it. A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart (0.3 to 0.6 s while going round something), and straight after any blocked step ([stage-before-blocked-step](#stage-before-blocked-step)).
 
-Handing a moving unit a new route doesn't slow it. The leader keeps its speed, takes up the new route on the same step it's handed it, and moves its full step on every step of the simulation. So a regiment held in this loop doesn't creep: its leader drives on at its usual pace along a route planned afresh each step, and the regiment goes round the obstacle as fast as on any other route. The same goes for every member handed its route then, and for a lone unit planning at its own looks.
+Handing a moving unit a new route doesn't slow it. The leader keeps its speed, takes up the new route on the same step it's handed it, and moves its full step on every step of the simulation. So a regiment held in this loop doesn't creep: its leader drives on at its usual pace along a route planned afresh each step, and the regiment goes round the obstacle as fast as on any other route, unless a corner stops one of its units ([replanning-leader-at-corner](#replanning-leader-at-corner)). The same goes for every member handed its route then, and for a lone unit planning at its own looks.
 '''
 
 [[topic.rule]]
@@ -1566,6 +1617,11 @@ text = '''The trailer is only ever dragged. It never limits or blocks the truck'
 id = "trailer-after-snap"
 tags = ["code", "guess"]
 text = '''When the truck faces a new way at once (a snap, above), its hitch point jumps and the trailer is left pointing across or through the truck until driving straightens it: the tangled look. It changes nothing in play.'''
+
+[[open]]
+q = '''Units stopped by a closed tile's corner while their stage is planned over and over haven't been watched in the game: does a lone truck really stand there for good ([lone-unit-held-at-corner](#lone-unit-held-at-corner)), and does a member wait while its leader drives on along a slanted leg ([replanning-member-at-corner](#replanning-member-at-corner))? Both are read from the rules.'''
+by = "analysis"
+asked = 2026-12-25
 
 [[open]]
 q = '''A lone unit with a round soft shape moved onto a `SQUARE` or `RECT` building hasn't been watched, only a truck ([own-destination-watched](#own-destination-watched)): the soldier tried took no orders. The rules give it the same course; which lone units other than trucks a player can order at all isn't known.'''
