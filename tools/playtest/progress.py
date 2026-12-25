@@ -83,27 +83,24 @@ def record(campaigns, run, report, result, blocked_by=()):
     mission[run["hud"]] = kept
 
 
-def standing(mission):
-    """A mission's one result: won by an agent under either interface, else
-    played through by a person, else the agents' worst."""
-    results = {mission[hud]["result"] for hud in HUDS if hud in mission}
-    if mission.get("human"):
-        results.add("human")
-    return next((r for r in ("won", "human", "blocked", "played") if r in results), None)
+def playable(mission):
+    """Whether anyone, person or agent, has got through a mission."""
+    return bool(mission.get("human")) or any(
+        mission[hud]["result"] == "won" for hud in HUDS if hud in mission)
 
 
 def readme(campaigns, text):
-    """The README with each campaign's row showing how it stands."""
+    """The README with each campaign's row showing which missions are playable."""
     lines = text.split("\n")
     for campaign in campaigns:
         rows = [i for i, line in enumerate(lines)
                 if line.startswith("|") and line.split("|")[1].strip() == campaign["name"]]
         if len(rows) != 1:
             raise Wrong(f"the README has {len(rows)} rows for {campaign['name']}, not one")
-        stands = [standing(m) for m in campaign["mission"]]
-        playable = sum(s in ("won", "human") for s in stands)
-        lines[rows[0]] = (f"| {campaign['name']:<17} | {''.join(SQUARES[s] for s in stands)} "
-                          f"[{playable} of {len(stands)} playable](docs/progress.md) |")
+        through = [playable(m) for m in campaign["mission"]]
+        squares = "".join(SQUARES["won" if t else None] for t in through)
+        lines[rows[0]] = (f"| {campaign['name']:<17} | {squares} "
+                          f"[{sum(through)} of {len(through)} playable](docs/progress.md) |")
     return "\n".join(lines)
 
 
