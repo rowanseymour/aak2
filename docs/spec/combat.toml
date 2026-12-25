@@ -390,15 +390,26 @@ Range is edge to edge, for both `range` and `min_range`: the gap between the fir
 id = "recharge-time"
 tags = ["code", "data"]
 text = '''
-An ability can fire again once its recharge has passed since it last fired. The recharge is the longer of the definition's `recharge_time` and its attack animation's length ([ability-animations](#ability-animations)) plus its `reload_time` (as `Templates/template_abilitydefinition.tgi` says), divided by the firing thing's `RECHARGE_TIME` multiplier ([special operations](special-ops.toml#what-the-modifiers-do)). It's ready from the start: no initial delay, and no jitter.
+An ability can be used again once its recharge has passed since the start of the last use whose shot went off: since that use's animation started, not since the shot part-way through it ([shot-at-key-point](#shot-at-key-point)). So two shots in a row are the recharge apart, not the recharge plus the wait for the key point. Time a turret spends turning onto the target comes before the animation and doesn't count. With no animation the use starts as the shot goes off, so the count runs from the shot. The recharge is the longer of the definition's `recharge_time` and its attack animation's length ([ability-animations](#ability-animations)) plus its `reload_time` (as `Templates/template_abilitydefinition.tgi` says), divided by the firing thing's `RECHARGE_TIME` multiplier ([special operations](special-ops.toml#what-the-modifiers-do)). It's ready from the start: no initial delay, and no jitter.
+- A use whose shot never goes off starts no recharge, however far its animation got: cut short before the key point ([use-cut-short](#use-cut-short)), or refused when tested again there ([target-gone-while-turning](#target-gone-while-turning)). The ability is as ready as before that use.
 - The multiplier is read when the time is checked, so a change to it shortens or lengthens a recharge already under way.
 - It applies to buildings as to units, and to each of a defending building's weapons: the building's own properties set it.
 '''
 
+[[topic.rule.example]]
+given = { recharge_time = 9, length = 3, key_ratio = 0.5, first_use_starts_at_seconds = 0 }
+then = { first_shot_at_seconds = 1.5, next_use_starts_at_seconds = 9, next_shot_at_seconds = 10.5, seconds_between_shots = 9 }
+note = "mortar firing on at a target in reach"
+
+[[topic.rule.example]]
+given = { recharge_time = 9, length = 3, key_ratio = 0.5, first_use_starts_at_seconds = 0, sets_off_at_seconds = 1 }
+then = { shot_goes_off = false, ready_again_at_seconds = 1 }
+note = "mortar moved before its key point"
+
 [[topic.rule]]
 id = "use-lasts-animation"
 tags = ["code", "data"]
-text = '''A unit also can't start another use while one is still playing: a use lasts as long as its animation ([ability-animations](#ability-animations)), and the unit decides again only when it's over. Its recharge is never shorter than that animation plus `reload_time` before the `RECHARGE_TIME` multiplier is applied (above). So a multiplier that speeds an ability up can't make it fire more than once per animation, while one that slows it stretches even an ability whose `recharge_time` is shorter than its animation. Engineers' building and repairing are the stock case: no recharge, a 1-second `build1`, one use a second ([construction](construction.toml#building-and-repairing-work)).'''
+text = '''A unit also can't start another use while one is still playing: a use lasts as long as its animation ([ability-animations](#ability-animations)), and the unit decides again only when it's over. Its recharge is never shorter than that animation plus `reload_time` before the `RECHARGE_TIME` multiplier is applied (above). So a multiplier that speeds an ability up can't make it fire more than once per animation, while one that slows it stretches even an ability whose `recharge_time` is shorter than its animation. Engineers' building and repairing are the stock case: `recharge_time` 0 and a 1-second `build1`, so a 1-second recharge that runs out just as the animation does, and one use a second ([construction](construction.toml#heal-rate)).'''
 
 [[topic.rule]]
 id = "ability-animations"
@@ -723,14 +734,14 @@ tags = ["code"]
 text = '''
 Any use, chosen or told, goes ahead once started whatever becomes of its target; only the unit setting off or another use cuts it short ([use-cut-short](#use-cut-short)):
 - If the target dies or leaves the map while the turret is still turning, the turret stops turning and the attack goes on at once. A target that only moves out of reach is followed by the turret as usual.
-- When the shot goes off (after the turn, at the animation's key point: [shot-at-key-point](#shot-at-key-point)), it's tested again ([Range and recharge](#range-and-recharge)), with the target where it is then. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A target out of reach, out of the arc or no longer matching gets nothing. A shot that doesn't go off leaves the ability charged; the use still plays out, and the unit then decides again.
+- When the shot goes off (after the turn, at the animation's key point: [shot-at-key-point](#shot-at-key-point)), the target is tested again, but not its distance: one that was in reach when the use started is still fired at, however far off it is by then, or however close inside `min_range`. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A target out of the turret's arc or no longer matching `targets` gets nothing, nor does one already at full health from an ability that heals, or one already holding the enchantment from an ability that enchants. A shot that doesn't go off leaves the ability charged ([recharge-time](#recharge-time)); the use still plays out, and the unit then decides again.
 '''
 
 [[topic.rule]]
 id = "use-cut-short"
 tags = ["code"]
 text = '''
-A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged, and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
+A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged ([recharge-time](#recharge-time)), and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
 - A told use is no exception: one whose shot hasn't gone off yet (its turret still turning, say) is dropped when the unit sets off, and the shot never goes off. The stop that comes before it can itself set a regiment's member walking, back to its place or out of another's way, soon after; that walk drops the told use like any other.
 - Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation keeps it: a paratrooper from the moment he reaches the ground until his `SUMMON` animation ends ([deliveries](deliveries.toml#touchdown)), 1 second in AA. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
 '''
