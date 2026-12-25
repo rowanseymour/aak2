@@ -347,6 +347,8 @@ impl Unit {
         self.kept_up = None;
         self.stage_done = false;
         self.approaching = None;
+        // A new route may be gone round something on at once.
+        self.short_route_at = None;
     }
 
     /// Sets it off along `route` to stop at `goal`, which is where it's
@@ -1033,6 +1035,42 @@ impl World {
                     self.take_copy(organization, l, u, &route.points, (place, exact), false);
                 }
                 _ => self.take_place(u, place, facing, exact),
+            }
+        }
+        if !lone {
+            self.look_at_handed(organization);
+        }
+    }
+
+    /// Has each unit of the organization at `r`, just handed a route, that
+    /// was blocked this step go round what's in its way afresh, if it
+    /// already faces along the route's first leg
+    /// ([movement#new-route-first-look]). Facing another way, it turns
+    /// first, so a regiment planning again every step has a blocked leader
+    /// work its way out from the second plan made on one spot
+    /// ([movement#replanning-leader-at-corner]).
+    ///
+    /// [movement#new-route-first-look]: ../../../docs/spec/movement.toml
+    /// [movement#replanning-leader-at-corner]: ../../../docs/spec/movement.toml
+    fn look_at_handed(&mut self, r: usize) {
+        let reach = self.rules.leg_reach;
+        let blocked: Vec<_> = (self.organizations[r].units.iter())
+            .filter_map(|&u| Some((u, self.units[u].blocked?)))
+            .filter(|&(u, _)| {
+                let unit = &self.units[u];
+                // One on an errand of its own was handed nothing.
+                unit.alive() && unit.moving() && unit.errand.is_none()
+            })
+            .collect();
+        if blocked.is_empty() {
+            return;
+        }
+        let around = Surroundings::new(self);
+        for (u, b) in blocked {
+            let unit = &mut self.units[u];
+            unit.take_leg(reach);
+            if unit.course.leg.is_some_and(|l| l.heading == unit.facing) {
+                self.blocked(&around, u, b);
             }
         }
     }
@@ -2397,10 +2435,11 @@ impl World {
             }
             // It judges its stage done only when it looks, or checks where
             // it is on running out of route. A look a blocked step brings
-            // on deals with that step alone ([movement#blocked-step]):
-            // planning again then would drop the way round it just found.
+            // on deals with that step first, unlike the original's
+            // ([movement#lone-unit-held-at-corner]): planning again would
+            // drop the way round it just found, every step.
             //
-            // [movement#blocked-step]: ../../../docs/spec/movement.toml
+            // [movement#lone-unit-held-at-corner]: ../../../docs/spec/movement.toml
             let blocked = self.units[u].blocked.is_some();
             if looked && !blocked || self.units[u].course.path.is_empty() {
                 self.end_area_stage(u);
@@ -4837,15 +4876,10 @@ mod tests {
         }
     }
 
-    /// [movement#blocked-step]: a look that a blocked step brings on deals
-    /// with that step alone. Here a truck clips a lake's corner beside the
-    /// area its stage heads for, where any other look plans the same stage
-    /// again.
-    ///
-    /// [movement#blocked-step]: ../../../docs/spec/movement.toml
-    #[test]
-    fn a_truck_clipping_a_corner_beside_its_stages_area_goes_round_it() {
-        let mut m = member(10, [71.0, 26.0], 2.0);
+    /// A member sized like a truck: its soft shape reaches well past its
+    /// blocking one.
+    fn truck_at(id: u32, at: [f32; 2]) -> tgmap::Member {
+        let mut m = member(id, at, 2.0);
         (m.template, m.shape) = ("truck".into(), Some(Shape::Circle { radius: 0.65 }));
         let mut fighter = soldier(Vec::new());
         fighter.soft = Shape::Rect {
@@ -4853,24 +4887,102 @@ mod tests {
             height: 3.0,
         };
         m.fighter = Some(fighter);
+        m
+    }
+
+    /// 40 tiles of land with `lakes`, each from its first tile over so many
+    /// tiles each way.
+    fn with_lakes(lakes: &[(i32, i32, i32, i32)]) -> Pathing {
         let mut pathing = Pathing::uniform(40, Domain::Land);
-        for x in 17..28 {
-            for y in 17..31 {
-                pathing.set(Tile::new(x, y), Domain::Naval);
+        for &(x, y, width, height) in lakes {
+            for x in x..x + width {
+                for y in y..y + height {
+                    pathing.set(Tile::new(x, y), Domain::Naval);
+                }
             }
         }
-        let truck = organization(1, "truck", 7, m);
-        let mut w = World::from_organizations(Sides::default(), pathing, &[truck]);
-        w.units[0].turn_radius = 1.0;
-        let to = [12.0, 56.0];
-        move_to(&mut w, 7, 0, to);
+        pathing
+    }
+
+    /// Whether the unit at `u` is ever blocked by the ground on a stage of
+    /// the way, as `w` plays on for a minute.
+    fn clips(w: &mut World, u: usize) -> bool {
         let mut clipped = false;
         for _ in 0..crate::testing::steps_in(60.0) {
             w.tick();
-            let unit = &w.units[0];
-            clipped |= unit.blocked.is_some() && unit.course.stage_area.is_some();
+            let ground = matches!(w.units[u].blocked, Some(crate::Blocker::Ground(_)));
+            clipped |= ground && w.units[u].course.stage_area.is_some();
         }
-        assert!(clipped);
+        clipped
+    }
+
+    /// Unlike in the original ([movement#lone-unit-held-at-corner]), a
+    /// truck that clips a lake's corner beside the area its stage heads
+    /// for, where each look plans the same stage again, isn't held there.
+    ///
+    /// [movement#lone-unit-held-at-corner]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_truck_clipping_a_corner_beside_its_stages_area_goes_round_it() {
+        let truck = organization(1, "truck", 7, truck_at(10, [71.0, 26.0]));
+        let lake = with_lakes(&[(17, 17, 11, 14)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &[truck]);
+        w.units[0].turn_radius = 1.0;
+        let to = [12.0, 56.0];
+        move_to(&mut w, 7, 0, to);
+        assert!(clips(&mut w, 0));
+        let at = w.units[0].position;
+        assert!(within(at, to, ARRIVAL_REACH), "{at:?}");
+    }
+
+    /// [movement#replanning-leader-at-corner]: planning again every step
+    /// doesn't hold a regiment's leader at a corner.
+    ///
+    /// [movement#replanning-leader-at-corner]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_regiment_whose_leader_clips_a_corner_gets_past_it() {
+        let mut o = organization(1, "squad", 7, truck_at(2, [71.0, 26.0]));
+        o.members.push(truck_at(3, [73.0, 26.0]));
+        o.formations = vec![tgmap::Formation {
+            id: "line".into(),
+            offsets: vec![[-1.0, 0.0], [1.0, 0.0]],
+            aggressive: false,
+            organized: true,
+            herding: false,
+        }];
+        let lake = with_lakes(&[(17, 17, 11, 14)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &[o]);
+        for unit in &mut w.units {
+            unit.turn_radius = 1.0;
+        }
+        let to = [12.0, 56.0];
+        move_to(&mut w, 7, 0, to);
+        assert!(clips(&mut w, 0));
+        for (u, place) in w.formation_places(0) {
+            let at = w.units[u].position;
+            assert!(within(at, place, 2.0 * ARRIVAL_REACH), "{at:?} {place:?}");
+        }
+        assert!(within(w.organizations[0].banner.at, to, ARRIVAL_REACH));
+    }
+
+    /// [movement#short-range-route]: the way found starts from where the
+    /// truck stands, not from the middle of its cell, so its first step
+    /// along it is clear.
+    ///
+    /// [movement#short-range-route]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_short_range_route_starts_clear_of_the_corner_it_is_for() {
+        let truck = organization(1, "truck", 7, truck_at(10, [35.0, 72.0]));
+        let lakes = with_lakes(&[(7, 2, 12, 13), (20, 13, 11, 6)]);
+        let mut w = World::from_organizations(Sides::default(), lakes, &[truck]);
+        w.units[0].turn_radius = 1.0;
+        let to = [55.0, 15.0];
+        move_to(&mut w, 7, 0, to);
+        let mut found = false;
+        for _ in 0..crate::testing::steps_in(60.0) {
+            w.tick();
+            found |= w.units[0].short_route_at.is_some();
+        }
+        assert!(found);
         let at = w.units[0].position;
         assert!(within(at, to, ARRIVAL_REACH), "{at:?}");
     }

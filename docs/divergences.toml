@@ -314,6 +314,18 @@ text = '''The Camera Scroll Speed slider's setting is kept with the other option
 see = ["crates/tgclient/src/saved.rs"]
 
 [[group]]
+title = "Movement"
+
+[[group.divergence]]
+id = "lone-unit-at-corner"
+title = "Lone units at corners"
+kind = "fix"
+plays-out = "differs"
+rules = ["movement#stage-before-blocked-step", "movement#lone-unit-held-at-corner"]
+text = '''A unit on its own, such as a truck, that clips the corner of a lake or a mountain on a long way goes round it. In the original it can stand there until it's given another order, planning the same stage of its way at every step.'''
+see = ["crates/tgsim/src/movement.rs#end_area_stage"]
+
+[[group]]
 title = "Campaigns"
 
 [[group.divergence]]

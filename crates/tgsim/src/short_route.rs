@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BinaryHeap};
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Obstacle, Tile};
 
-use crate::World;
 use crate::bumping::{Others, Surroundings};
 use crate::geometry::{distance, within};
+use crate::{World, displacement};
 
 /// A cell's side: four to a tile's.
 const CELL: f32 = CELL_SIZE / 4.0;
@@ -147,16 +147,23 @@ impl World {
             let [x, y] = [0, 1].map(|i| ((p[i] - origin[i]) / CELL).floor() as i32);
             (x.clamp(0, CELLS - 1), y.clamp(0, CELLS - 1))
         };
-        let centre = |(x, y): (i32, i32)| {
+        let centre = |(x, y): Cell| {
             [
                 origin[0] + (x as f32 + 0.5) * CELL,
                 origin[1] + (y as f32 + 0.5) * CELL,
             ]
         };
         let (start, end) = (cell_of(at), cell_of(goal));
-        let spot = |c: (i32, i32)| match c == start {
-            true => at,
-            false => centre(c),
+        // Each cell is stood on as far off its centre as the unit is off
+        // its own, so that its first leg is the line that was tested.
+        let shift = displacement(centre(start), at);
+        let spot = |c: Cell| match c {
+            c if c == start => at,
+            c if c == end => goal,
+            c => {
+                let [x, y] = centre(c);
+                [x + shift[0], y + shift[1]]
+            }
         };
         let mut came: BTreeMap<Cell, (Cell, u32, f32)> = BTreeMap::new();
         came.insert(start, (start, 0, 0.0));
@@ -196,10 +203,10 @@ impl World {
                 if came.get(&to).is_some_and(|&(_, _, c)| c <= cost) {
                     continue;
                 }
-                let p = centre(to);
-                if !self.pathing.crossable(Tile::at(p), unit.domain) {
+                if !self.pathing.crossable(Tile::at(centre(to)), unit.domain) {
                     continue;
                 }
+                let p = spot(to);
                 let facing = crate::geometry::heading(from, p).unwrap_or(unit.facing);
                 let others = match depth < limits.moving_depth {
                     true => Others::All,
@@ -235,16 +242,19 @@ impl World {
             cells.push(cell);
         }
         cells.reverse();
-        // Where its direction changes, and its end.
+        // Where its direction changes, and its end. The goal is seldom
+        // where its cell is stood on, so the way turns to it from the
+        // cell before.
         let mut points: Vec<[f32; 2]> = cells
             .windows(3)
-            .filter(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1) != (w[2].0 - w[1].0, w[2].1 - w[1].1))
-            .map(|w| centre(w[1]))
+            .filter(|w| {
+                let turns =
+                    (w[1].0 - w[0].0, w[1].1 - w[0].1) != (w[2].0 - w[1].0, w[2].1 - w[1].1);
+                turns || w[2] == end
+            })
+            .map(|w| spot(w[1]))
             .collect();
-        points.push(match best == end {
-            true => goal,
-            false => centre(best),
-        });
+        points.push(spot(best));
         Some(points)
     }
 }
