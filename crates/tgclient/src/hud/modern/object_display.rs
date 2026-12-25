@@ -1038,6 +1038,23 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     }
 }
 
+/// The space a property's icon takes.
+fn square() -> Node {
+    Node {
+        width: px(PROPERTY * SCALE),
+        height: px(PROPERTY * SCALE),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// The marker for properties there are no places for, which `tip` lists.
+fn more_properties(tip: String) -> impl Bundle {
+    let plus = label("+", Font::HudTitle, Ink::Body);
+    (square(), Hint(tip), children![plus])
+}
+
 impl Ui<'_, '_, '_> {
     /// An icon for each property that shows, and a marker listing any
     /// more than there are places for.
@@ -1050,13 +1067,6 @@ impl Ui<'_, '_, '_> {
             .collect();
         let (tips, more) = self.shows.looks.property_tips(&properties);
         let seen = self.shows.detail.seen_as.map(WhileSeen);
-        let square = || Node {
-            width: px(PROPERTY * SCALE),
-            height: px(PROPERTY * SCALE),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        };
         for (property, icon, tip, tint) in tips {
             let icon = self
                 .shows
@@ -1072,12 +1082,7 @@ impl Ui<'_, '_, '_> {
             }
         }
         if let Some(tip) = more {
-            let mut marker = self.commands.spawn((
-                square(),
-                Hint(tip),
-                ChildOf(row),
-                children![(label("+", Font::HudTitle, Ink::Body), Pickable::IGNORE)],
-            ));
+            let mut marker = self.commands.spawn((more_properties(tip), ChildOf(row)));
             if let Some(seen) = seen {
                 marker.insert(seen);
             }
@@ -1220,6 +1225,15 @@ pub fn economy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_properties_than_there_are_places_for_are_marked() {
+        let mut world = World::new();
+        let marker = world.spawn(more_properties("Veteran".into())).id();
+        let plus = world.get::<Children>(marker).unwrap()[0];
+        assert_eq!(world.get::<Text>(plus).unwrap().0, "+");
+        assert_eq!(world.get::<Pickable>(plus), Some(&Pickable::IGNORE));
+    }
 
     #[test]
     fn an_hqs_places_spread_over_their_area() {

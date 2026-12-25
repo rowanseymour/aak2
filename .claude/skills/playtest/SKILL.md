@@ -24,8 +24,13 @@ Pick the playtester's model: the one named, else `sonnet`.
 
    It answers with the run's folder and the notes to give the playtester.
 2. Start the `playtester` agent with the Agent tool, giving `model` the model picked, and
-   telling it the notes' files to read. Wait for it to finish. It answers with JSON: its
-   findings, shots and notes, and why it gave up if it did.
+   telling it the notes' files to read. It answers with JSON: its findings, shots and notes,
+   and why it gave up if it did.
+
+   While it plays, run `python3 -u tools/playtest/playtest.py watch RUN` under the Monitor
+   tool, with its longest timeout, starting it again if it expires before the run ends. For
+   each update it gives, tell the user in a few lines how the match stands and what's changed
+   since the last, in plain words rather than the data's names.
 3. Write that JSON to `answer.json` in the run's folder, and finish the run, which ends the
    match, writes the report and adds the notes to the map's:
 
