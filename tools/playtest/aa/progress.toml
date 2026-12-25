@@ -23,6 +23,7 @@ name = "Allies campaign"
 [[campaign.mission]]
 map = "allies01_el_alamein"
 name = "El Alamein"
+human = true
 modern = { result = "won", played = "2026-12-23" }
 
 [[campaign.mission]]
