@@ -448,6 +448,37 @@ fn a_paratrooper_under_his_parachute_fires_and_carries_on_falling() {
 }
 
 #[test]
+fn a_shot_told_while_routing_or_coming_down_still_waits_for_its_key_point() {
+    let aiming = || {
+        let mut w = performing_skirmish();
+        let mut sets = plays(Vec::new());
+        sets[0].lengths.insert("attack1".into(), 1.0);
+        sets[0].keys.insert("attack1".into(), 0.5);
+        let template = w.units[0].template.clone();
+        w.rules.animation_sets.insert(template, sets);
+        w.units[0].fighter_mut().weapons[0].animation = Some("attack1".into());
+        w
+    };
+    let mut routing = aiming();
+    let later = routing.time + 100.0;
+    routing.organizations[0].mind = crate::Mind::Routing {
+        to: None,
+        until: later,
+        retry: later,
+    };
+    let mut falling = aiming();
+    let at = falling.units[0].position;
+    falling.units[0].descent = Some(crate::Descent::new(1000.0, at, at));
+    for mut w in [routing, falling] {
+        tell(&mut w, 2, "Rifle", 4);
+        run(&mut w, 0.4);
+        assert_eq!(w.units[1].health, 100.0);
+        run(&mut w, 0.6);
+        assert_eq!(w.units[1].health, 50.0);
+    }
+}
+
+#[test]
 fn a_told_use_and_a_defending_weapon_on_its_turret_both_turn_it() {
     // `combat#told-use-shared-defender-turret`: its gun, reaching the
     // soldier too, turns the turret alongside the shell, so it gets round

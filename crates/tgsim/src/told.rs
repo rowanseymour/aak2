@@ -6,7 +6,7 @@ use tgdata::Id;
 use crate::combat::Fired;
 use crate::combat::recharged;
 use crate::targets::Thing;
-use crate::{Target, World};
+use crate::{ShotAt, Target, Use, World};
 
 /// A use a thing has been told to make, waiting for its turret to point
 /// at the target.
@@ -182,9 +182,9 @@ impl World {
     }
 
     /// Carries on with each use things have been told to make: turning a
-    /// turret, or a unit without one, to the target, then the one shot,
-    /// as [`World::shot_at`] finds it can go off. A turret stops turning
-    /// once the target's gone.
+    /// turret, or a unit without one, to the target, then the one attack,
+    /// whose shot goes off as [`World::shot_at`] finds it can. A turret
+    /// stops turning once the target's gone.
     pub(crate) fn told_uses(&mut self, fired: &mut Fired) {
         for told in std::mem::take(&mut self.told) {
             let (s, w, t) = (told.by, told.weapon, told.target);
@@ -209,29 +209,25 @@ impl World {
                 self.told.push(told);
                 continue;
             }
-            let range = self.told_range(s, w);
-            let weapon = &self.weapons(s)[w];
-            let Some(aimed) = self.shot_at(s, weapon, range, t, told.at) else {
-                if let Target::Unit(u) = s {
-                    let weapon = weapon.clone();
-                    self.play_out(u, &weapon);
-                }
-                continue;
-            };
-            let (bombard, cost) = (weapon.bombard, weapon.mana_cost);
-            match self.sortie_of(s) {
-                Some(x) if self.sorties[x].mana < cost => continue,
-                Some(x) => self.sorties[x].mana -= cost,
-                None => {}
-            }
+            let on = ShotAt::Thing(t);
+            let bombard = self.weapons(s)[w].bombard;
             match s {
                 Target::Unit(u) => {
-                    self.units[u].shot_at = Some(crate::ShotAt::Thing(t));
-                    self.fire_as(u, w, aimed, bombard, fired)
+                    let using = Use {
+                        weapon: w,
+                        on,
+                        at: told.at,
+                        bombard,
+                        due: None,
+                    };
+                    self.start_attack(u, using, fired);
                 }
                 Target::Building(b) => {
-                    self.buildings[b].shot_at = Some(crate::ShotAt::Thing(t));
-                    self.building_fire(b, w, aimed, bombard, fired)
+                    let (weapon, range) = (&self.weapons(s)[w], self.told_range(s, w));
+                    if let Some(aimed) = self.shot_at(s, weapon, range, on, told.at) {
+                        self.buildings[b].shot_at = Some(on);
+                        self.building_fire(b, w, aimed, bombard, fired);
+                    }
                 }
             }
         }

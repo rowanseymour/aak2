@@ -2265,7 +2265,7 @@ impl World {
                     self.units[u].id,
                     self.sorties[s].mana
                 );
-                self.fire(u, w, aimed, aimed, fired);
+                self.fire(u, w, aimed, fired);
             }
             if !self.pointed_at(s, u, aimed) {
                 continue;

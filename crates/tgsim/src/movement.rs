@@ -301,6 +301,7 @@ impl Unit {
     pub(crate) fn die(&mut self, time: f32) {
         self.health = 0.0;
         self.died = Some(time);
+        self.cut_attack();
         self.besieged = None;
         self.halt();
         self.speed = 0.0;
@@ -387,11 +388,20 @@ impl Unit {
     /// goes, leaving the ability charged and any turret where it's got
     /// to, and it no longer stands still or waits for the rest of it.
     pub(crate) fn drop_use(&mut self) {
-        self.using = None;
+        self.cut_attack();
         if self.busy == self.used_till {
             self.busy = 0.0;
         }
         self.used_till = 0.0;
+    }
+
+    /// Forgets the shot it has yet to fire, and has its attack never
+    /// reach its end.
+    pub(crate) fn cut_attack(&mut self) {
+        self.using = None;
+        if let Some(attack) = &mut self.attack {
+            attack.ends = f32::INFINITY;
+        }
     }
 
     /// Stops it where it is, with nowhere left to go.
@@ -420,7 +430,7 @@ impl Unit {
         self.told = false;
         self.turrets.clear();
         self.target = None;
-        (self.shot, self.shot_at) = (None, None);
+        (self.shot, self.shot_at, self.attack) = (None, None, None);
         self.fired_ago.fill(f32::INFINITY);
         if let Some(t) = &mut self.trailer {
             t.behind(at, facing);

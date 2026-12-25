@@ -16,6 +16,9 @@ const IDLE_LOOPS: [u32; 2] = [1, 3];
 /// The seconds a death animation that sets no length takes.
 const DEATH_LENGTH: f32 = 1.0;
 
+/// The share of its length an animation that sets none has its key point at.
+const KEY_RATIO: f32 = 0.5;
+
 /// A death animation, as what picks one sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Death {
@@ -50,6 +53,10 @@ pub struct AnimationSet {
     /// takes, such as an attack's, by ids. A look's set has those of the
     /// character's own set it doesn't list itself.
     pub lengths: HashMap<Id, f32>,
+    /// Seconds into each of those its key point comes, when what it's
+    /// played for happens, such as an attack's shot
+    /// ([combat](../../../docs/spec/combat.toml#shot-at-key-point)).
+    pub keys: HashMap<Id, f32>,
     /// Seconds its `SUMMON` animation, the landing one coming down by
     /// parachute, takes, if it has one.
     pub summon: Option<f32>,
@@ -96,9 +103,14 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
         let once = animations
             .iter()
             .filter(|a| !["die", "idle", "move"].iter().any(|k| kind(a, k)));
-        let lengths = once
-            .filter_map(|a| Some((Id::from(a.ids.as_deref()?), a.length.unwrap_or(1.0))))
-            .collect();
+        let (lengths, keys) = once
+            .filter_map(|a| {
+                let ids = Id::from(a.ids.as_deref()?);
+                let length = a.length.unwrap_or(1.0);
+                let ratio = a.key_ratio.unwrap_or(KEY_RATIO).clamp(0.0, 1.0);
+                Some(((ids.clone(), length), (ids, length * ratio)))
+            })
+            .unzip();
         let idle = (animations.iter().find(|a| kind(a, "idle"))).map(|a| a.length.unwrap_or(1.0));
         let summon =
             (animations.iter().find(|a| kind(a, "summon"))).map(|a| a.length.unwrap_or(1.0));
@@ -109,6 +121,7 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
             look,
             deaths,
             lengths,
+            keys,
             summon,
             idle: idle.unwrap_or(0.0),
             idle_loops: [least, most],
@@ -121,6 +134,9 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
         let mut set = set(look, &s.animation);
         for (ids, length) in &own.lengths {
             set.lengths.entry(ids.clone()).or_insert(*length);
+        }
+        for (ids, key) in &own.keys {
+            set.keys.entry(ids.clone()).or_insert(*key);
         }
         set.summon = set.summon.or(own.summon);
         let theirs: Vec<(Id, f32)> = (own.fidgets.iter())
@@ -176,7 +192,7 @@ mod tests {
             "[Thing]\n{\n\t[CharacterComponent]\n\t{\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = DIE\n\t\t\tIDS = die1\n\t\t\tlength = 2\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = attack1\n\t\t\tlength = 0.5\n\t\t}\n\
-             \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = throw\n\t\t\tlength = 1.5\n\t\t}\n\
+             \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = throw\n\t\t\tlength = 1.5\n\t\t\tkey_ratio = 0.2\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = IDLE\n\t\t\tIDS = idle\n\t\t\tlength = 3\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = FIDGET\n\t\t\tIDS = fidget1\n\t\t\tweight = 5\n\t\t}\n\
              \t\t[AspectAnimationSet]\n\t\t{\n\t\t\taspect_ids = kneel\n\
@@ -194,6 +210,9 @@ mod tests {
         assert!(kneel.deaths.is_empty());
         assert_eq!(kneel.lengths[&Id::from("attack1")], 0.8);
         assert_eq!(kneel.lengths[&Id::from("throw")], 1.5);
+        // Half-way through where the data doesn't say.
+        assert_eq!(kneel.keys[&Id::from("attack1")], 0.4);
+        assert_eq!(kneel.keys[&Id::from("throw")], 1.5 * 0.2);
         // It idles and fidgets as the character does.
         assert_eq!(kneel.idle, 3.0);
         assert_eq!(kneel.fidgets, [(Id::from("fidget1"), 5.0)]);

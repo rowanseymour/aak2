@@ -48,6 +48,8 @@ pub(crate) struct UnitView {
     pub(crate) unit: usize,
     /// The last of its shots shown.
     shot: Option<(f32, usize)>,
+    /// The game time the last of its attacks shown started.
+    attacked: Option<f32>,
     /// The last of its defender weapons' shots shown.
     defended: Option<(f32, usize)>,
     /// The last of its repairs shown.
@@ -123,6 +125,7 @@ fn spawn_unit_view(
     commands.entity(e).insert(UnitView {
         unit,
         shot: None,
+        attacked: None,
         defended: None,
         mended: None,
         fidget: None,
@@ -636,6 +639,7 @@ pub(crate) fn show_units(
         let heard_at = || sound::Spot::of(&sim.0, &loaded.map.ground, me);
         if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
             visibility.set_if_neq(Visibility::Hidden);
+            view.attacked = unit.attack.map(|a| a.started);
             // What flies sounds its shots all the same, a bomber's drop
             // among them.
             if unit.in_air() && unit.shot != view.shot {
@@ -701,13 +705,16 @@ pub(crate) fn show_units(
         }
         if unit.shot != view.shot {
             view.shot = unit.shot;
-            let weapon = unit
-                .shot
-                .and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
             if seen {
                 let ground = &loaded.map.ground;
                 sound_shot(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
             }
+        }
+        // Its animation starts ahead of the shot, which may never come.
+        let attacked = unit.attack.map(|a| a.started);
+        if attacked != view.attacked {
+            view.attacked = attacked;
+            let weapon = (unit.attack).and_then(|a| unit.fighter.as_ref()?.weapons.get(a.weapon));
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
                 weapon.and_then(|w| w.animation.as_deref()),
