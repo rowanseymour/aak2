@@ -97,7 +97,7 @@ text = '''
 For the entries that take a thing (Attack, Defend, Build, Give Building, Request Building):
 - The thing is what a selecting click would pick there ([selection](selection.toml#what-click-selects)), so a regiment's member (a soldier, a vehicle, a Division HQ's building) stands for its regiment: the regiment is what's judged, what the messages name and what the command is about.
 - A thing that isn't `targetable` doesn't catch the click, which goes through to whatever is beneath it. That includes anything seen dying, since a thing stops being targetable the moment it dies. A picture remembered under the fog ([fog](fog.toml#remembered-things)) goes by what the player remembers, so it still catches the click, but what's judged is the thing as it really is now: one destroyed since is refused, and one that has changed hands counts as its new owner's. A click that catches no thing is a click on the place.
-- Whoever owns them, two sorts of thing are always refused, as a thing of the wrong side is: a transport on a delivery, and a mover in no regiment that can't unpack, recruit or house denizens.
+- Whoever owns them, the things no player commands ([selection](selection.toml#uncommanded-things)), such as a transport on a delivery or an operation's crate, are always refused, as a thing of the wrong side is.
 - The thing clicked flashes, accepted or refused ([selection](selection.toml#target-flash)).
 '''
 

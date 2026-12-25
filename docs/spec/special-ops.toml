@@ -660,7 +660,18 @@ text = '''Everything else appears at once.'''
 [[topic.rule]]
 id = "controllable"
 tags = ["code", "data"]
-text = '''`controllable`: a summon placed directly with `controllable = false` (the default) can't be selected by anyone: Code Breaker's tower, Lend Lease's money, the pallets. Maskirovka, Panzer Hohle and Reorganization set it true, so theirs are ordinary selectable things. A flown-in summon is commanded like any regiment either way: the flag goes on its aircraft.'''
+text = '''
+`controllable` says whether a summon placed directly can be commanded. It doesn't decide whether it can be selected:
+- With `controllable = false` (the default) the summon is marked as uncommanded ([selection](selection.toml#uncommanded-things)). Rapid Deployment's and Assembly Line's pallets are `targetable`, so anyone who sees one can select it, but it has no commands. Code Breaker's tower, Lend Lease's money and the smoke grenade aren't `targetable`, so they can't stay selected ([selection](selection.toml#targetable-only)).
+- With it true (Maskirovka, Panzer Hohle, Reorganization) the mark isn't given, and the summon is commanded as any thing of its template is.
+- On a flown-in summon the mark goes on the aircraft, never on what it drops, so the regiment is commanded like any other. A dropped crate has no mark but is uncommanded all the same, as a lone thing with a `[MoverComponent]`. So are the pallets, tower, money and grenade: in AA's data the mark changes nothing for them.
+- Kohan II's summoning spells never set it, so a summoned company is marked: its owner can select it but not command it, unlike AA's decoy regiments. It fights by itself ([summon-first-target](#summon-first-target)).
+'''
+
+[[topic.rule]]
+id = "summon-first-target"
+tags = ["code", "data"]
+text = '''A summon placed directly by an ability used on a thing is ordered to attack as it appears: that thing, if it's an enemy of the summoner's side, else whatever last damaged it, if that's still there. Kohan II's spells are cast on an enemy, so the company sets off at the caster's target. AA's decoy regiments get such an order only when their operation is clicked on a building ([null-targets-accept-all](#null-targets-accept-all)): an enemy's is attacked, and for any other, whatever last damaged it. Aimed at the ground, they get none.'''
 
 [[topic.rule]]
 id = "summon-lifetime"

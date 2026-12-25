@@ -39,7 +39,7 @@ The game's order of commands is fixed by the game, not by the data files: the or
 [[topic.rule]]
 id = "whose-commands-show"
 tags = ["code", "data"]
-text = '''Only the player's own things count, and with several selected a command shows when any of them can carry it out. A `non_group_command` (Disband, Sell, an airfield's air commands) shows only when exactly one thing is selected, of any kind; with more it has no button and its key does nothing.'''
+text = '''Only the player's own things count, and of those not the ones no player commands ([selection](selection.toml#uncommanded-things)). With several selected a command shows when any of them can carry it out. A `non_group_command` (Disband, Sell, an airfield's air commands) shows only when exactly one thing is selected, of any kind; with more it has no button and its key does nothing.'''
 
 [[topic.rule]]
 id = "unavailable-commands"
@@ -170,7 +170,7 @@ intro = '''A unit that isn't in a regiment is selected as itself, and its grid c
 id = "lone-unit-commands"
 tags = ["code", "data"]
 text = '''
-A lone unit offers:
+A lone unit that players command ([selection](selection.toml#uncommanded-things) says which don't: a lone soldier or tank, for one) offers:
 - Move (`move`), unless it can't move at all;
 - Stop (`stop`), when it has a `[MoverComponent]` or any ability in its `[PerformerComponent]`;
 - Bombard (`bombard`), when some ability in its `[PerformerComponent]` is flagged `bombard`;
@@ -219,7 +219,7 @@ It has no Deploy to Location button either, though its list names the paratroope
 [[topic.rule]]
 id = "water-transport-commands"
 tags = ["code", "data"]
-text = '''A water transport, when it's selected (from its HQ place in the panel, or on the map: [deliveries](deliveries.toml#selecting-a-boat)), offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded. It has no `[PerformerComponent]`, no list to recruit from, and no `[DenizenGroup]` under its `[DenizenComponent]` (which is where air and militia commands come from), so nothing else. What those orders do to a delivery: [deliveries](deliveries.toml#ordering-a-boat).'''
+text = '''A water transport, when it's selected (from its HQ place in the panel, or on the map: [deliveries](deliveries.toml#selecting-a-boat)), offers nothing: no player commands a delivery's boat ([selection](selection.toml#uncommanded-things)), so it has no Move, Stop or Disband button and the Delete key does nothing to it. One not made for a delivery (placed by a map, say) isn't marked so, and offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded.'''
 
 [[topic.rule]]
 id = "ships-in-a-selection"
