@@ -57,6 +57,12 @@ const COMPUTER_NAME_LONGEST: usize = 64;
 /// the match.
 const UNHEARD: Duration = Duration::from_secs(2);
 
+/// How long what a client's sent may go without it saying it has it,
+/// before that holds the match: as long as the original's limit of 32
+/// steps takes to give at any speed
+/// ([multiplayer](../../../docs/spec/multiplayer.toml#player-status)).
+const UNACKNOWLEDGED: Duration = Duration::from_secs(2);
+
 /// The longest a client goes without hearing anything, so that it knows
 /// the host is there.
 const QUIET: Duration = Duration::from_millis(100);
@@ -140,6 +146,10 @@ pub struct Host<L> {
     /// how many it's given, those of a host it took over from included.
     kept: VecDeque<Bundle>,
     bundles: u64,
+    /// How long the match has gone on for, leaving out time it was held,
+    /// and how long it had as each of the bundles kept was given.
+    going: Duration,
+    given_at: VecDeque<Duration>,
     /// Whether every client is to be told where every other is.
     machines_changed: bool,
     /// Whether it took over from the host that made the game, which lets
@@ -216,6 +226,10 @@ struct Seat<L> {
     sent: Instant,
     /// How many ticks it's said its copy has played.
     played: u64,
+    /// Whether it's said its machine is short of time.
+    short: bool,
+    /// Whether it's behind on saying it has what it's been sent.
+    lagging: bool,
     /// How much longer it may hold the match before it can be dropped.
     allowance: Duration,
     /// Whether it's for dropping those holding the match.
@@ -388,6 +402,8 @@ impl<L: Link> Host<L> {
             pacing: Pacing::default(),
             kept: VecDeque::new(),
             bundles: 0,
+            going: Duration::ZERO,
+            given_at: VecDeque::new(),
             machines_changed: false,
             successor: false,
             succeeding: false,
@@ -465,6 +481,8 @@ impl<L: Link> Host<L> {
                 heard: None,
                 sent: now,
                 played: 0,
+                short: false,
+                lagging: false,
                 allowance: ALLOWANCE,
                 vote: false,
                 put_off_from: None,
@@ -802,6 +820,8 @@ impl<L: Link> Host<L> {
             heard: None,
             sent: self.now,
             played: 0,
+            short: false,
+            lagging: false,
             allowance: ALLOWANCE,
             vote: false,
             put_off_from: None,
@@ -1327,8 +1347,10 @@ impl<L: Link> Host<L> {
     fn keep(&mut self, bundle: Bundle) {
         if self.kept.len() == KEPT {
             self.kept.pop_front();
+            self.given_at.pop_front();
         }
         self.kept.push_back(bundle);
+        self.given_at.push_back(self.going);
         self.bundles += 1;
     }
 
@@ -1443,6 +1465,7 @@ impl<L: Link> Host<L> {
         let checks = &self.schedule.record().checks;
         let steps = self.schedule.record().steps;
         let mut next = self.bundles;
+        let first = self.bundles - self.given_at.len() as u64;
         for seat in &mut self.clients {
             // Taken while it's heard from, and put back after.
             let Some(mut link) = seat.link.take() else {
@@ -1455,9 +1478,15 @@ impl<L: Link> Host<L> {
             } else {
                 HEARD_A_TURN
             };
+            // How many bundles it last said it's had, once all it's said
+            // has been taken: what it said before then is out of date.
+            let (mut had, mut all) = (None, false);
             for _ in 0..most {
                 let message = match link.receive() {
-                    Ok(None) => break,
+                    Ok(None) => {
+                        all = true;
+                        break;
+                    }
                     Ok(Some(m)) => {
                         seat.heard = Some(self.now);
                         let longest = match seat.handing {
@@ -1478,7 +1507,11 @@ impl<L: Link> Host<L> {
                     }
                     Some(ToHost::Ready) => seat.ready = true,
                     Some(ToHost::Failed) => (seat.ready, seat.failed) = (true, true),
-                    Some(ToHost::Played(played)) => seat.played = seat.played.max(played),
+                    Some(ToHost::Played(progress)) => {
+                        seat.played = seat.played.max(progress.ticks);
+                        seat.short = progress.short;
+                        had = Some(progress.bundles);
+                    }
                     Some(ToHost::Vote(vote)) => {
                         heard.votes_changed |= seat.vote != vote;
                         seat.vote = vote;
@@ -1526,6 +1559,13 @@ impl<L: Link> Host<L> {
                         break;
                     }
                 }
+            }
+            // Judged only as it says so, since one that's busy says nothing
+            // however soon it gets what it's sent.
+            if let Some(had) = had.filter(|_| all) {
+                let next = self.given_at.get(had.saturating_sub(first) as usize);
+                let waited = next.map(|&given| self.going - given);
+                seat.lagging = waited.is_some_and(|w| w > UNACKNOWLEDGED);
             }
             seat.link = Some(link);
         }
@@ -1645,15 +1685,21 @@ impl<L: Link> Host<L> {
             Some(Standing::Disconnected)
         } else if seat.diverged {
             Some(Standing::OutOfSync)
+        } else if seat.short {
+            Some(Standing::LowCpu)
+        } else if !seat.trusted && seat.lagging {
+            Some(Standing::LowBandwidth)
         } else {
             None
         }
     }
 
     /// Whether `seat` holds the match. Whoever runs the host is never
-    /// dropped, so nor does its client hold the match for good.
+    /// dropped, so its client holds the match only for what gets better by
+    /// itself.
     fn holds(&self, seat: &Seat<L>) -> bool {
-        !seat.trusted && self.stalled(seat).is_some_and(Standing::holds)
+        self.stalled(seat)
+            .is_some_and(|s| s.holds() && (!seat.trusted || s == Standing::LowCpu))
     }
 
     /// Whether any client holds the match, rather than it waiting only on
@@ -1687,6 +1733,9 @@ impl<L: Link> Host<L> {
     fn judge(&mut self) {
         let passed = self.counted.map_or(Duration::ZERO, |c| self.now - c);
         self.counted = Some(self.now);
+        if !self.held {
+            self.going += passed;
+        }
         let holding: Vec<bool> = self.clients.iter().map(|c| self.holds(c)).collect();
         for (seat, &holds) in self.clients.iter_mut().zip(&holding) {
             seat.allowance = match holds {
@@ -1698,9 +1747,11 @@ impl<L: Link> Host<L> {
             self.held = true;
             let (votes, needed) = self.votes();
             let run_out = self.countdown().is_some_and(|left| left <= RUN_OUT);
-            if votes >= needed && run_out {
+            let dropped = |seat: &Seat<L>, holds: bool| holds && !seat.trusted;
+            let any = (self.clients.iter().zip(&holding)).any(|(c, &holds)| dropped(c, holds));
+            if votes >= needed && run_out && any {
                 for (seat, &holds) in self.clients.iter_mut().zip(&holding) {
-                    seat.lost |= holds;
+                    seat.lost |= dropped(seat, holds);
                     seat.vote = false;
                 }
             }
@@ -1815,6 +1866,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::door::GREETED;
+    use crate::protocol::Progress;
     use crate::protocol::{Join, PROTOCOL};
     use crate::testing::player;
     use crate::{Client, Link, Local, NotJoined, pair, welcome};
@@ -2376,6 +2428,101 @@ pub(crate) mod tests {
         assert_eq!(host.world().steps, ticks + 1);
     }
 
+    /// Each client's standing, as the host has it.
+    fn standings(host: &Host<Local>) -> Vec<Standing> {
+        host.status().seats.iter().map(|s| s.standing).collect()
+    }
+
+    #[test]
+    fn a_client_short_of_time_holds_the_match_until_it_no_longer_is() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2]]);
+        play(&mut host, &mut clients, 5);
+        clients[1].short_of_time(true);
+        clients[1].advance(usize::MAX).unwrap();
+        assert_eq!(host.turn(), [Event::Held(true)]);
+        assert_eq!(standings(&host), [Standing::Ok, Standing::LowCpu]);
+        let ticks = host.world().steps;
+        play(&mut host, &mut clients, 3);
+        assert_eq!(host.world().steps, ticks);
+        clients[1].short_of_time(false);
+        clients[1].advance(usize::MAX).unwrap();
+        assert_eq!(host.turn(), [Event::Held(false)]);
+        assert_eq!(host.world().steps, ticks + 1);
+    }
+
+    #[test]
+    fn the_hosts_own_client_short_of_time_holds_the_match_but_is_never_dropped() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2]]);
+        host.trust(1);
+        play(&mut host, &mut clients, 5);
+        clients[0].short_of_time(true);
+        for c in &mut clients {
+            c.vote(true).unwrap();
+            c.advance(usize::MAX).unwrap();
+        }
+        assert_eq!(host.turn(), [Event::Held(true)]);
+        for _ in 0..20 {
+            clock.pass(Duration::from_secs(1));
+            play(&mut host, &mut clients, 1);
+        }
+        let status = host.status();
+        assert_eq!((host.clients(), status.held, status.votes), (2, true, 2));
+        assert_eq!(standings(&host), [Standing::LowCpu, Standing::Ok]);
+    }
+
+    #[test]
+    fn a_client_long_in_getting_what_it_is_sent_holds_the_match_until_it_has() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2]]);
+        play(&mut host, &mut clients, 5);
+        host.turn();
+        clients[0].advance(usize::MAX).unwrap();
+        // The second goes on saying it's there, but that it's had no more.
+        let had = clients[1].received();
+        let progress = Progress {
+            ticks: 5,
+            bundles: had,
+            short: false,
+        };
+        let mut events = Vec::new();
+        for _ in 0..25 {
+            clock.pass(Duration::from_millis(100));
+            let told = encode(&ToHost::Played(progress));
+            clients[1].link().send(told).unwrap();
+            events.extend(host.turn());
+            clients[0].advance(usize::MAX).unwrap();
+        }
+        assert_eq!(events, [Event::Held(true)]);
+        assert_eq!(standings(&host), [Standing::Ok, Standing::LowBandwidth]);
+        // It has it all at last.
+        clients[1].advance(usize::MAX).unwrap();
+        assert_eq!(host.turn(), [Event::Held(false)]);
+        assert_eq!(standings(&host), [Standing::Ok, Standing::Ok]);
+    }
+
+    #[test]
+    fn a_client_or_host_busy_for_a_while_is_not_taken_for_a_slow_link() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2]]);
+        play(&mut host, &mut clients, 5);
+        // Neither machine does anything for longer than a link may take.
+        clock.pass(UNACKNOWLEDGED + Duration::from_secs(1));
+        play(&mut host, &mut clients, 1);
+        assert!(!host.held());
+        // Then a client doesn't, while its link says it's there.
+        for _ in 0..19 {
+            clock.pass(Duration::from_millis(100));
+            host.turn();
+            clients[0].advance(usize::MAX).unwrap();
+        }
+        clients[1].advance(usize::MAX).unwrap();
+        clock.pass(Duration::from_millis(100));
+        assert_eq!(host.turn(), []);
+        assert_eq!(standings(&host), [Standing::Ok, Standing::Ok]);
+    }
+
     #[test]
     fn those_holding_the_match_stay_without_enough_votes() {
         let clock = Clock::stopped();
@@ -2509,7 +2656,12 @@ pub(crate) mod tests {
         }
         assert!(host.held());
         for link in [&mut quiet, &mut flooding] {
-            send(link, &ToHost::Played(u64::MAX));
+            let progress = Progress {
+                ticks: u64::MAX,
+                bundles: u64::MAX,
+                short: false,
+            };
+            send(link, &ToHost::Played(progress));
         }
         host.turn();
         assert!(!host.held());

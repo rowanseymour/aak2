@@ -5,6 +5,7 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
@@ -15,6 +16,14 @@ use tgsim::{Action, Command, ComputerPlayer, Pacing, Record, Refused, SPEEDS, Wo
 /// only to catch its host up, a part at a time so the window keeps
 /// drawing.
 const CAUGHT_UP: usize = 5;
+
+/// How long the game may be without the time to play the ticks it has due
+/// before that holds the match, for one with the match's host here and for
+/// one joined to it: as long as the original takes to rest 5 and 30 times,
+/// a tenth of a second at a time
+/// ([multiplayer](../../../docs/spec/multiplayer.toml#player-status)).
+const HOST_SHORT: Duration = Duration::from_millis(500);
+const JOINED_SHORT: Duration = Duration::from_secs(3);
 
 /// The game's end of the link to the match's host, wherever that is.
 pub(crate) type Line = Box<dyn Link + Send + Sync>;
@@ -724,6 +733,18 @@ impl Orders {
 
     pub(crate) fn record(&self) -> &Record {
         self.client.schedule().record()
+    }
+
+    /// Notes how long the game has been without the time to play the ticks
+    /// it has due, which a match shared between machines is held for.
+    pub(crate) fn short_for(&mut self, short: Duration) {
+        let most = match &self.host {
+            // Alone, it just goes on slowly.
+            Hosted::Here(_) => return,
+            Hosted::Shared { host: Some(_), .. } => HOST_SHORT,
+            Hosted::Shared { host: None, .. } => JOINED_SHORT,
+        };
+        self.client.short_of_time(short > most);
     }
 
     /// How long the host's own copy of the match has taken, where it runs

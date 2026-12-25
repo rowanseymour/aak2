@@ -115,8 +115,7 @@ impl Plugin for LateTicks {
             RunFixedMainLoop,
             (
                 catch_up.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-                (|mut late: ResMut<Late>| late.rested = Some(Instant::now()))
-                    .in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
+                rest.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
             )
                 .run_if(resource_exists::<Shown>),
         );
@@ -137,6 +136,8 @@ pub(crate) struct Late {
     until: Option<Instant>,
     /// When the last frame's ticks were done, and the rest of it began.
     rested: Option<Instant>,
+    /// Since when every frame has had to leave ticks for the next.
+    short: Option<Instant>,
     /// Whether the time the last frame took isn't the match's to make up.
     excused: bool,
 }
@@ -148,6 +149,7 @@ impl Default for Late {
             speed: 1.0,
             until: None,
             rested: None,
+            short: None,
             excused: false,
         }
     }
@@ -190,6 +192,22 @@ impl Late {
 /// second at most.
 fn allowed(rest: Duration) -> Duration {
     (rest * 4).min(Duration::from_millis(80))
+}
+
+/// Leaves the rest of the frame to all else, noting whether the ticks due
+/// were all played.
+fn rest(mut late: ResMut<Late>, time: Res<Time<Virtual>>, orders: Option<ResMut<Orders>>) {
+    let now = Instant::now();
+    late.rested = Some(now);
+    let caught_up = late.owed.is_zero() || time.is_paused();
+    late.short = match caught_up {
+        true => None,
+        false => late.short.or(Some(now)),
+    };
+    if let Some(mut orders) = orders {
+        let short = late.short.map_or(Duration::ZERO, |since| now - since);
+        orders.bypass_change_detection().short_for(short);
+    }
 }
 
 /// Gives the fixed clock the time the match is behind by, with what
@@ -480,6 +498,29 @@ mod tests {
         late.speed = 16.0;
         late.put_off(&mut fixed);
         assert!(late.owed <= tick * 10 / 16, "{:?}", late.owed);
+    }
+
+    #[test]
+    fn a_game_is_short_of_time_while_every_frame_leaves_ticks_for_the_next() {
+        let mut app = App::new();
+        app.init_resource::<Late>()
+            .init_resource::<Time<Virtual>>()
+            .add_systems(Update, rest);
+        let mut short = |owed| {
+            app.world_mut().resource_mut::<Late>().owed = owed;
+            app.update();
+            app.world().resource::<Late>().short
+        };
+        assert_eq!(short(Duration::ZERO), None);
+        let since = short(Duration::from_secs(1));
+        assert!(since.is_some());
+        // From the first of them, however much is left.
+        assert_eq!(short(Duration::from_secs(2)), since);
+        assert_eq!(short(Duration::ZERO), None);
+        app.world_mut().resource_mut::<Late>().owed = Duration::from_secs(1);
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        app.update();
+        assert_eq!(app.world().resource::<Late>().short, None, "paused");
     }
 
     #[test]

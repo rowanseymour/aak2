@@ -10,8 +10,8 @@ use tgsim::{Action, Refused, Schedule, World};
 use crate::host::Charge;
 
 use crate::protocol::{
-    Bundle, Gone, Join, KickVote, Machine, PROTOCOL, Said, Status, ToClient, ToHost, Welcome,
-    decode, encode,
+    Bundle, Gone, Join, KickVote, Machine, PROTOCOL, Progress, Said, Status, ToClient, ToHost,
+    Welcome, decode, encode,
 };
 use crate::{Clock, Link, Lost, Refusal, Setup, unheard};
 
@@ -199,11 +199,13 @@ pub struct Client<L> {
     asked: u64,
     answered: u64,
     clock: Clock,
-    /// When the host was last heard from, and last told how many ticks
-    /// its copy has played, which was this many.
+    /// When the host was last heard from, and last told how it's keeping
+    /// up, which was this.
     heard_at: Instant,
     sent: Instant,
-    played: u64,
+    told: Progress,
+    /// Whether its machine is short of time.
+    short: bool,
     /// When its copy last finished playing a step. A host in the same
     /// program can't say anything while its copy plays, however long a
     /// step takes, so the host goes unheard only from then.
@@ -221,7 +223,8 @@ impl<L: Link> Client<L> {
             clock,
             heard_at: now,
             sent: now,
-            played: 0,
+            told: Progress::default(),
+            short: false,
             played_at: now,
             status: None,
             link,
@@ -271,6 +274,12 @@ impl<L: Link> Client<L> {
     /// Tells the host whether it's for dropping those holding the match.
     pub fn vote(&mut self, drop: bool) -> Result<(), Lost> {
         self.send(ToHost::Vote(drop))
+    }
+
+    /// Notes whether its machine is too short of time to play the ticks it
+    /// has due, which the host is told.
+    pub fn short_of_time(&mut self, short: bool) {
+        self.short = short;
     }
 
     /// What its copy of the match has been given, and the pause and speed
@@ -652,14 +661,21 @@ impl<L: Link> Client<L> {
         Ok(())
     }
 
-    /// Tells the host how many ticks its copy has played, when that's
-    /// changed or it's said nothing for a while.
+    /// Tells the host how it's keeping up, when it's played more or its
+    /// machine has become short of time or no longer is, or it's said
+    /// nothing for a while.
     fn keep_up(&mut self) {
-        let (now, played) = (self.clock.now(), self.schedule.record().steps);
-        if played != self.played || now >= self.sent + QUIET {
-            (self.sent, self.played) = (now, played);
+        let now = self.clock.now();
+        let progress = Progress {
+            ticks: self.schedule.record().steps,
+            bundles: self.received,
+            short: self.short,
+        };
+        let news = |p: Progress| (p.ticks, p.short);
+        if news(progress) != news(self.told) || now >= self.sent + QUIET {
+            (self.sent, self.told) = (now, progress);
             // A host that's gone is found so as what it said is done.
-            let _ = self.send(ToHost::Played(played));
+            let _ = self.send(ToHost::Played(progress));
         }
     }
 }

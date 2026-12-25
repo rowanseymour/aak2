@@ -17,7 +17,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 49;
+pub const PROTOCOL: u32 = 50;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -90,9 +90,9 @@ pub enum ToHost {
     Check { step: u64, hash: u64 },
     /// The client is leaving the match, and nothing more follows.
     Leave,
-    /// How many ticks the client's copy of the match has played, which
-    /// also tells the host the client is still there.
-    Played(u64),
+    /// How the client's keeping up, which also tells the host the client
+    /// is still there.
+    Played(Progress),
     /// Whether the client is for dropping those holding the match.
     Vote(bool),
     /// Whether the client is for kicking `client` out of the match.
@@ -227,6 +227,18 @@ pub struct Seated {
     pub loss: Option<f32>,
 }
 
+/// How a client is keeping up with the match.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    /// How many ticks its copy has played.
+    pub ticks: u64,
+    /// How many bundles it's had, whether or not they've been played.
+    pub bundles: u64,
+    /// Whether its machine is too short of time to play the ticks it has
+    /// due.
+    pub short: bool,
+}
+
 /// What's become of a client's part in the match.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Standing {
@@ -237,6 +249,11 @@ pub enum Standing {
     /// Its copy of the match stopped standing as the host's does, which
     /// holds the match too.
     OutOfSync,
+    /// Too short of time to keep up, which holds the match too.
+    LowCpu,
+    /// Too long in getting what the host sends it, or in saying so, which
+    /// holds the match too.
+    LowBandwidth,
     /// Behind on a match let go after being held, which waits for it.
     CatchingUp,
 }
@@ -244,7 +261,7 @@ pub enum Standing {
 impl Standing {
     /// Whether it holds the match.
     pub fn holds(self) -> bool {
-        matches!(self, Standing::Disconnected | Standing::OutOfSync)
+        !matches!(self, Standing::Ok | Standing::CatchingUp)
     }
 }
 
@@ -359,7 +376,11 @@ mod tests {
             ToHost::Ready,
             ToHost::Failed,
             ToHost::Leave,
-            ToHost::Played(12),
+            ToHost::Played(Progress {
+                ticks: 12,
+                bundles: 14,
+                short: true,
+            }),
             ToHost::Vote(true),
             ToHost::Kick {
                 client: 3,
