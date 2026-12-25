@@ -585,6 +585,7 @@ pub struct DefendPriority {
     pub enemy_forces_threat_distance: f32,
     #[default(3.0)]
     pub enemy_forces_bonus: f32,
+    /// Unused: any enemy influence earns `capture_risk_bonus`.
     #[default(1.0)]
     pub capture_risk_ratio: f32,
     #[default(2.0)]

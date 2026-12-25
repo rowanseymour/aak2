@@ -804,6 +804,7 @@ impl ComputerPlayer for Planner {
             let analysis = self.profile.moods[self.mood].map_analysis;
             let strength = Strength::weigh(world, player, analysis, &enemy);
             self.strength = Some((refreshes, strength));
+            self.fighting.note_fixed(world);
         }
         if off {
             // What happens meanwhile isn't news once it's back.
