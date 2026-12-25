@@ -497,6 +497,9 @@ impl Saving<'_> {
             let midway = world.unit_midway(u);
             let was = deploying(&thing);
             mark_walking(&mut thing, was, midway.deploy.is_some());
+            if o.uncommanded {
+                thing.head.flags |= Head::UNCOMMANDED;
+            }
             // A plane's mind holds no orders of a unit's.
             let mind = thing.actor_mut().and_then(Actor::mind_mut);
             if let Some(mind) = mind.filter(|m| !matches!(m, Mind::Aircraft(_))) {

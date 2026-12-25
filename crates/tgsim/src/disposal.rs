@@ -13,18 +13,33 @@ impl World {
     }
 
     /// Whether the organization at `r` ranks with regiments in a
-    /// selection: any regiment a player commands, and a lone unit whose template says so but
-    /// for a delivery's boat or plane ([selection#kinds]).
+    /// selection: any regiment a player commands, and any lone unit one
+    /// does whose template says so ([selection#kinds]).
     ///
     /// [selection#kinds]: ../../../docs/spec/selection.toml
     pub fn ranks_with_regiments(&self, r: usize) -> bool {
-        let organization = &self.organizations[r];
-        let boat = || (organization.units.iter()).any(|&u| self.boat_of(u).is_some());
         let ranked = &self.rules.ranked_with_regiments;
+        !self.uncommanded_organization(r)
+            && (!self.lone(r) || ranked.contains(&self.organizations[r].template))
+    }
+
+    /// Whether no player commands the organization at `r`, even its owner:
+    /// one marked so, or a lone unit whose template says so, that's on a
+    /// delivery or a sortie, or that's still walking out of what made or
+    /// brought it ([selection#uncommanded-things]).
+    ///
+    /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
+    pub fn uncommanded_organization(&self, r: usize) -> bool {
+        let organization = &self.organizations[r];
         if organization.uncommanded {
-            return false;
+            return true;
         }
-        !self.lone(r) || (ranked.contains(&organization.template) && !boat() && !self.flown(r))
+        let walking = |u: usize| self.units[u].moving() && self.units[u].walked_out_of.is_some();
+        self.lone(r)
+            && (self.rules.uncommanded.contains(&organization.template)
+                || walking(organization.units[0])
+                || self.ferrying(r)
+                || self.flown(r))
     }
 
     /// Whether no player commands the building at `b`, even its owner
@@ -46,6 +61,15 @@ impl World {
             return self.may_disband_unpacked(player, organization, b);
         }
         self.may_command(player, organization)?;
+        match self.disposable(organization) {
+            true => Ok(()),
+            false => Err(Refused::Unable),
+        }
+    }
+
+    /// Whether nothing about `organization`, one on the map, rules out
+    /// disbanding it, whoever may order it.
+    pub(crate) fn disposable(&self, organization: usize) -> bool {
         let r = &self.organizations[organization];
         let lone = self.lone(organization);
         let fighting = !r.engaged.is_empty() || r.hq.is_some();
@@ -53,10 +77,7 @@ impl World {
             true => self.not_disposable(Thing::Unit(r.units[0])),
             false => self.not_disposable(Thing::Organization(organization)),
         };
-        if (!lone && fighting) || kept || !self.disbands(organization) {
-            return Err(Refused::Unable);
-        }
-        Ok(())
+        (lone || !fighting) && !kept && self.disbands(organization)
     }
 
     /// Whether `organization` is ever offered Disband: anything but a lone
@@ -173,6 +194,18 @@ impl World {
             self.units[u].disband(now);
         }
         let r = &mut self.organizations[organization];
+        // Those still aboard what's bringing it are never made
+        // ([deliveries#delivered-after-resigning]).
+        //
+        // [deliveries#delivered-after-resigning]: ../../../docs/spec/deliveries.toml
+        if std::mem::take(&mut r.arriving) {
+            for &u in &r.units {
+                let unit = &mut self.units[u];
+                if std::mem::take(&mut unit.awaited) {
+                    unit.left = Some(crate::Left::Disbanded(now));
+                }
+            }
+        }
         r.engaged.clear();
         r.task.guard = None;
         r.task.resume = None;
@@ -241,6 +274,47 @@ mod tests {
         w.rules.sellable.insert(Id::from("house"));
         w.rules.economy.sell_factor = 0.5;
         w
+    }
+
+    #[test]
+    fn a_lone_unit_whose_template_players_dont_command_takes_only_a_triggers_orders() {
+        // `selection#uncommanded-things`
+        let mut w = economy();
+        let r = numbered_truck(&mut w, 20, 1, [30.0, 10.0]);
+        assert!(w.lone(r) && w.commands(1, r));
+        w.rules
+            .uncommanded
+            .insert(w.organizations[r].template.clone());
+        assert!(w.uncommanded_organization(r) && !w.commands(1, r));
+        let to = |to| Command::Move {
+            organization: r,
+            to,
+            facing: None,
+        };
+        assert_eq!(w.check(1, &to([30.0, 14.0])), Err(Refused::NotYours));
+        let disband = Command::Disband { organization: r };
+        assert_eq!(w.check(1, &disband), Err(Refused::NotYours));
+        // A trigger's reach it, one queued behind another included.
+        by_trigger(&mut w, 1, to([30.0, 14.0]));
+        let queued = Command::Queued {
+            command: to([34.0, 14.0]).into(),
+        };
+        by_trigger(&mut w, 1, queued);
+        run(&mut w, 20.0);
+        let u = w.organizations[r].units[0];
+        assert!(near(w.units[u].position, [34.0, 14.0]));
+    }
+
+    #[test]
+    fn a_lone_unit_walking_out_takes_no_orders_till_its_there() {
+        // `selection#uncommanded-things`
+        let mut w = headquarters();
+        w.rules.ranked_with_regiments.insert(Id::from("truck"));
+        w.apply(1, commission(0, "truck")).unwrap();
+        run_until(&mut w, 5.0, |w| !w.units.is_empty());
+        assert!(!w.commands(1, 0) && !w.ranks_with_regiments(0));
+        run_until(&mut w, 10.0, |w| !w.units[0].walking_out);
+        assert!(w.commands(1, 0) && w.ranks_with_regiments(0));
     }
 
     #[test]

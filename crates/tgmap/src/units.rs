@@ -582,6 +582,7 @@ pub(crate) fn organizations(
         Some(member)
     };
     let ranges = |template: &str| ranges_of(ranges, template);
+    let marked = |t: &Thing| t.head.flags & tgck::map::Head::UNCOMMANDED != 0;
     // A map's attachments are the ones its HQs list in their places.
     let attached: HashMap<u32, u32> = things
         .iter()
@@ -598,12 +599,14 @@ pub(crate) fn organizations(
                 if towed.contains(&t.head.id) {
                     return None;
                 }
-                return Some(lone(
-                    placed(t)?,
-                    owner,
-                    unit_facing(t),
-                    ranges(&t.head.template),
-                ));
+                let mut unit = lone(placed(t)?, owner, unit_facing(t), ranges(&t.head.template));
+                // One walking out has the flag only until its walk ends
+                // ([saved-games#load-walking-out]).
+                //
+                // [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
+                let walking = crate::Underway::of(t).is_some_and(|u| u.deploy.is_some());
+                unit.uncommanded = !walking && marked(t);
+                return Some(unit);
             };
             let standing = stored
                 .members
@@ -649,7 +652,7 @@ pub(crate) fn organizations(
             organization.leader = stored_leader(stored, &held);
             organization.morale = stored.morale;
             organization.experience = experience(t);
-            organization.uncommanded = t.head.flags & tgck::map::Head::UNCOMMANDED != 0;
+            organization.uncommanded = marked(t);
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
@@ -1443,6 +1446,30 @@ mod tests {
             squad.head.flags = flags;
             let loaded = organizations(
                 &[squad],
+                &bodies,
+                &HashMap::new(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &mut (1000..),
+            );
+            assert_eq!(loaded[0].uncommanded, flags != 0);
+        }
+    }
+
+    #[test]
+    fn a_saved_lone_unit_nobody_commands_loads_as_one() {
+        // `saved-games#load-uncommanded`
+        use crate::fixtures::placed;
+        let body = Body {
+            speed: Some(3.0),
+            ..Body::default()
+        };
+        let bodies = HashMap::from([(Id::from("rifle"), body)]);
+        for flags in [0, tgck::map::Head::UNCOMMANDED] {
+            let mut unit = placed(1, "rifle", 2, None, None);
+            unit.head.flags = flags;
+            let loaded = organizations(
+                &[unit],
                 &bodies,
                 &HashMap::new(),
                 &HashMap::new(),

@@ -218,7 +218,8 @@ impl World {
         // A unit standing alone fights with no order, so its fight, like
         // a regiment's engagement, holds the queue till it's over.
         let fighting = self.lone(r) && self.units[organization.units[0]].target.is_some();
-        self.commands(organization.owner, r)
+        // What's queued for one no player commands came from a trigger.
+        self.orderable(r)
             && organization.mind == Mind::Steady
             && organization.task.explore.is_none()
             && !self.locked(organization.id)

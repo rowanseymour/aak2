@@ -33,6 +33,8 @@ impl World {
         ids.sort();
         let told = self.notices.len();
         let named = self.named_ids();
+        // As a trigger's, which reach even those no player commands.
+        self.triggers.ordering = true;
         for id in ids {
             let Some(&Named::Piece(Piece::Organization(r))) = named.get(id) else {
                 continue;
@@ -69,6 +71,7 @@ impl World {
             let beside = matches!(o.current, Some(Carried::GuardThing(_)));
             self.face_as_saved(r, facing, beside);
         }
+        self.triggers.ordering = false;
         // Orders given back aren't news to anyone.
         self.notices.truncate(told);
     }
@@ -1251,6 +1254,30 @@ mod tests {
             loaded.organizations[0].task.guard.map(|g| g.post),
             Some(next)
         );
+    }
+
+    #[test]
+    fn a_saved_order_to_one_no_player_commands_carries_on() {
+        // `selection#uncommanded-things`
+        let fresh = || {
+            let mut w = world(Pathing::uniform(40, Domain::Land));
+            w.organizations[0].uncommanded = true;
+            w
+        };
+        let mut w = fresh();
+        let to = [30.0, 30.0];
+        let sent = Command::Move {
+            organization: 0,
+            to,
+            facing: None,
+        };
+        crate::testing::by_trigger(&mut w, 7, sent.clone());
+        run(&mut w, 1.0);
+        let loaded = reload(&w, 0, fresh());
+        assert!(loaded.underway(0));
+        assert_eq!(loaded.destination(0), to);
+        // Its owner's still don't reach it.
+        assert!(loaded.check(7, &sent).is_err());
     }
 
     #[test]
