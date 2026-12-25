@@ -374,6 +374,9 @@ pub struct BodyComponent {
     /// Seconds its remains lie after it dies, then sink for `sink_time`.
     pub rot_time: Option<f32>,
     pub sink_time: Option<f32>,
+    /// The share of its health it loses a second, outside any regiment and
+    /// out of supply, while its side can't pay its upkeep.
+    pub unit_shortfall_damage_rate: Option<f32>,
     pub on_death_ability: Option<Ability>,
 }
 
@@ -1890,6 +1893,9 @@ pub struct SVars {
     pub sell_factor: Option<f32>,
     /// Whether a building under siege can be sold.
     pub allow_sell_under_siege: Option<bool>,
+    /// Whether things outside regiments wear away out of supply: see
+    /// [`BodyComponent::unit_shortfall_damage_rate`].
+    pub unit_supply_enabled: Option<bool>,
     /// Whether a provider under siege goes on giving supply.
     pub supply_provide_under_siege: Option<bool>,
     /// What attaching a regiment to an HQ costs, as a share of its
