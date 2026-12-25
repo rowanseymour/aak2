@@ -821,6 +821,7 @@ mod tests {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         };
         rules.buildable.insert("usa_bunker".into(), bunker);
         let mut sim = crate::orders::testing::fresh_by(rules);

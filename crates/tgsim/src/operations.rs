@@ -3,7 +3,6 @@
 
 use tgdata::{Id, Operation, Theft};
 
-use crate::delivery::Cargo;
 use crate::targets::{Thing, User};
 use crate::{Piece, Refused, Target, World};
 
@@ -56,33 +55,6 @@ impl World {
     ) -> Result<(), Refused> {
         match self.rules.operations.get(operation).cloned() {
             Some(Operation::Enchant(e)) => self.enchant(player, operation, &e, at, on)?,
-            Some(Operation::Drop(template)) => {
-                let mut dropped = self
-                    .rules
-                    .drops
-                    .get(&template)
-                    .cloned()
-                    .ok_or(Refused::Unable)?;
-                // With no room, all it took is spent and nothing comes.
-                let Some(to) = self.drop_spot(&template, at) else {
-                    self.notices
-                        .push(crate::Notice::SummonFailed { player, template });
-                    return Ok(());
-                };
-                dropped.id = self.take_ids(1);
-                dropped.owner = player;
-                dropped.facing = crate::summons::FACING;
-                if self.rules.airlifts.contains_key(&template) {
-                    self.fly_in(player, Cargo::Building(Box::new(dropped)), to);
-                } else {
-                    // Put down at once, for one nothing flies.
-                    self.set_down(&mut dropped, to, crate::summons::FACING);
-                    let b = self.buildings.len();
-                    self.add_buildings(&[dropped]);
-                    // Its zone waits for its own beat.
-                    self.buildings[b].supply.judged = true;
-                }
-            }
             Some(Operation::Reveal { seconds }) => {
                 let until = self.time + seconds;
                 self.reveals.insert(player, until);
@@ -132,16 +104,6 @@ impl World {
         (there && self.strikes(player, &theft.targets, Target::Building(b))).then_some(b)
     }
 
-    /// Where a crate of `template` dropped at `at` is sent: the clear
-    /// spot nearest it with room for the crate, if there's one.
-    pub(crate) fn drop_spot(&self, template: &Id, at: [f32; 2]) -> Option<[f32; 2]> {
-        let dropped = self.rules.drops.get(template)?;
-        let shape = dropped.obstacle.as_ref().map(|o| o.shape);
-        let (facing, blocking) = (crate::summons::FACING, self.blocking());
-        let spots = crate::summons::rings(at, facing, 1.0, crate::summons::RINGS);
-        self.first_clear(spots, facing, shape, &blocking)
-    }
-
     /// What of `on`, what's under the cursor, a click gives `player`'s
     /// faction's `i`th operation on: it, if the operation works on it, else
     /// nothing, as the click goes through to the ground
@@ -151,7 +113,7 @@ impl World {
     pub fn operation_catches(&self, player: u32, i: usize, on: Option<Piece>) -> Option<Piece> {
         let op = self.special_op(player, i)?;
         let operation = self.rules.operations.get(&op.id)?;
-        if let Operation::Drop(_) | Operation::Summon(_) = operation {
+        if let Operation::Summon(_) = operation {
             return self.summon_catches(player, &op.id, on?);
         }
         if let Operation::Steal(theft) = operation {
@@ -163,10 +125,7 @@ impl World {
                 Piece::Building(_) => self.enchantable(player, e, on),
             },
             Operation::Strike(s) => self.strikes_piece(player, &s.targets, on),
-            Operation::Reveal { .. }
-            | Operation::Drop(_)
-            | Operation::Summon(_)
-            | Operation::Steal(_) => false,
+            Operation::Reveal { .. } | Operation::Summon(_) | Operation::Steal(_) => false,
         })
     }
 
@@ -213,7 +172,7 @@ impl World {
             Some(Piece::Building(b)) => Some(self.buildings[b].position),
             None => match operation {
                 Operation::Enchant(e) => (e.area > 0.0).then_some(at),
-                Operation::Strike(_) | Operation::Drop(_) | Operation::Summon(_) => Some(at),
+                Operation::Strike(_) | Operation::Summon(_) => Some(at),
                 Operation::Reveal { .. } | Operation::Steal(_) => None,
             },
         }

@@ -1102,6 +1102,7 @@ pub(crate) mod testing {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            uncommanded: false,
             unpacks: None,
         };
         let sides = Sides {
@@ -1158,6 +1159,7 @@ pub(crate) mod testing {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            uncommanded: false,
             unpacks: None,
         };
         w.add_buildings(&[tgmap::Building {
@@ -1176,6 +1178,7 @@ pub(crate) mod testing {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         }]);
         w
     }
@@ -1198,6 +1201,7 @@ pub(crate) mod testing {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         }
     }
 

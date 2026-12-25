@@ -1916,6 +1916,7 @@ pub(crate) mod tests {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            uncommanded: false,
             unpacks: None,
         };
         let sides = Sides {

@@ -29,7 +29,7 @@ text = '''The game's own counts and favourites, in its fixed order: `TRIBUTE_GIV
 
 [[topic]]
 title = "What a thing counts as"
-intro = '''The counts sort things by the parts (components) their definitions give them. "Selectable" means a player could select it.'''
+intro = '''The counts sort things by the parts (components) their definitions give them. "Selectable" means it isn't one of the things no player commands ([selection](selection.toml#uncommanded-things)).'''
 
 [[topic.rule]]
 id = "regiment-unit-hero"

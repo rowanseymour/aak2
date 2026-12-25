@@ -329,6 +329,18 @@ impl EconomyRules {
     }
 }
 
+/// Whether no player commands a template's things standing alone.
+fn uncommanded(t: &defs::Thing) -> bool {
+    t.mover_component.is_some() && !ranks_with_regiments(t)
+}
+
+/// Whether a template unpacks, recruits or houses others.
+fn ranks_with_regiments(t: &defs::Thing) -> bool {
+    t.mobile_deployment_component.is_some()
+        || t.recruit_component.is_some()
+        || t.denizen_component.is_some()
+}
+
 impl GameData {
     /// Each template's own [`Economy`], for those that have one, by
     /// template id. A resource the data doesn't define is an error in the
@@ -388,11 +400,16 @@ impl GameData {
     ///
     /// [selection#kinds]: ../../../docs/spec/selection.toml
     pub fn ranked_with_regiments(&self) -> HashSet<Id> {
-        self.templates_where(|t| {
-            t.mobile_deployment_component.is_some()
-                || t.recruit_component.is_some()
-                || t.denizen_component.is_some()
-        })
+        self.templates_where(ranks_with_regiments)
+    }
+
+    /// The templates of which no player commands a thing standing alone:
+    /// those with a mover part, even one that never moves, that don't rank
+    /// with regiments ([selection#uncommanded-things]).
+    ///
+    /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
+    pub fn uncommanded(&self) -> HashSet<Id> {
+        self.templates_where(uncommanded)
     }
 
     /// The templates whose things count among the buildings a side owns:
@@ -660,6 +677,23 @@ fn counts_as_building(t: &defs::Thing) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crates_have_a_mover_part_and_nothing_to_command() {
+        // `selection#uncommanded-things`
+        let is = |components: &str| {
+            let text = format!("[Thing]\n{{\n\tIDS = thing\n{components}}}\n");
+            uncommanded(&crate::tests::read(&text, "Thing"))
+        };
+        assert!(is("[MoverComponent]\nspeed_max = 0\n"));
+        assert!(!is(""));
+        for part in ["Recruit", "Denizen", "MobileDeployment"] {
+            assert!(
+                !is(&format!("[MoverComponent]\n[{part}Component]\n")),
+                "{part}"
+            );
+        }
+    }
 
     #[test]
     fn amounts_add_and_take_by_resource() {

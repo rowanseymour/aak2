@@ -976,7 +976,7 @@ id = "cycle-detached"
 tags = ["code", "data"]
 text = '''
 Cycle Detached Regiments (F5, or the floating button on the left, which does the same thing):
-- it steps through all of your own regiments that have no HQ, whether or not any HQ could take them, skipping ones that can't be selected. Only regiments count: a lone truck (a depot's or the Corps HQ's), a building and a unit inside a regiment are never in it, and a Division HQ regiment, packed or unpacked, isn't either, being an HQ itself. So besides fighting regiments it takes in regiments no HQ recruits, such as the special operations' secret agents and saboteurs;
+- it steps through all of your own regiments that have no HQ, whether or not any HQ could take them, skipping ones no player commands ([selection](selection.toml#uncommanded-things)). Only regiments count: a lone truck (a depot's or the Corps HQ's), a building and a unit inside a regiment are never in it, and a Division HQ regiment, packed or unpacked, isn't either, being an HQ itself. So besides fighting regiments it takes in regiments no HQ recruits, such as the special operations' secret agents and saboteurs;
 - the order is fixed, the order of your side's list of things, starting after the regiment that's selected now and wrapping round. Only Tab's cycle has a reverse key in the shipped hotkeys;
 - each step replaces the selection with that one regiment and moves the camera to it. If the only candidate is already selected, nothing happens.
 - The floating button shows only while you have at least one regiment with no HQ whose type some HQ of yours recruits (free slots and distance don't matter). It's re-checked about once a second, so it can lag a change by up to a second.

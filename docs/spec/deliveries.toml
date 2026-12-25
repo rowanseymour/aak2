@@ -244,7 +244,7 @@ text = '''The plane sees for its side all the way, as any unit does ([fog](fog.t
 [[topic.rule]]
 id = "plane-picked-in-the-air"
 tags = ["code"]
-text = '''A delivery's plane can be picked on the map while it flies, as a boat can ([selecting-a-boat](#selecting-a-boat)), and ranks with boats in the lowest kind. A click is tested against the plane where it's drawn, up at its height, not at the ground under it: the pointer has to be over the plane itself. A box is tested the same way, against the plane as drawn: it takes the plane in when the plane's picture reaches into the box on screen, wholly or in part. The plane must be one the player can see now, as for any pick ([selection](selection.toml#click-visible-or-remembered)).'''
+text = '''A delivery's plane can be picked on the map while it flies, as a boat can ([selecting-a-boat](#selecting-a-boat)), and like one it ranks in the lowest kind and takes no orders. A click is tested against the plane where it's drawn, up at its height, not at the ground under it: the pointer has to be over the plane itself. A box is tested the same way, against the plane as drawn: it takes the plane in when the plane's picture reaches into the box on screen, wholly or in part. The plane must be one the player can see now, as for any pick ([selection](selection.toml#click-visible-or-remembered)).'''
 
 [[topic]]
 title = "Losing it"
@@ -473,15 +473,15 @@ text = '''The boat sails to the landing point as an ordinary unit of its side (w
 [[topic.rule]]
 id = "boat-arrives"
 tags = ["code"]
-text = '''A boat has arrived when its move ends as any lone unit's does ([movement](movement.toml#arrival-check)): its route has run out and it is near enough the place it was sent, its landing point or wherever the player moved it: within 0.5, or within 0.1 when it was already within 0.5 of the place as the move was given. Only that starts unloading. Passing near the place while it still has route left doesn't, and neither does its move ending any other way: a move given up short of the place ([movement](movement.toml#plan-limit), [movement](movement.toml#when-a-move-fails)) is not an arrival, however near it stopped.'''
+text = '''A boat has arrived when its move ends as any lone unit's does ([movement](movement.toml#arrival-check)): its route has run out and it is near enough the place it was sent, its landing point or wherever a trigger moved it: within 0.5, or within 0.1 when it was already within 0.5 of the place as the move was given. Only that starts unloading. Passing near the place while it still has route left doesn't, and neither does its move ending any other way: a move given up short of the place ([movement](movement.toml#plan-limit), [movement](movement.toml#when-a-move-fails)) is not an arrival, however near it stopped.'''
 
 [[topic.rule]]
 id = "boat-stops-short"
 tags = ["code"]
 text = '''
-A boat whose move is given up short of where it was sent doesn't unload where it stopped and doesn't try the move again. This holds for its first move to the landing point and for a Move from the player alike.
+A boat whose move is given up short of where it was sent doesn't unload where it stopped and doesn't try the move again. This holds for its first move to the landing point and for a trigger's Move alike.
 - A ship's boat turns for home at once, as it does after unloading ([boat-returns](#boat-returns)), with whatever is still aboard. Reaching the ship it is taken off the map, freeing any HQ place it held; if it had put nothing out, "Could not unload <template name> - funds returned" is posted and the cost refunded there, and until then its side goes on paying the cargo's upkeep.
-- If its ship is gone (the wreck has left the map), it stays where it stopped, idle, cargo aboard, exactly as a boat the player stopped ([ordering-a-boat](#ordering-a-boat)): nothing ever starts it again by itself, and the upkeep goes on until the player moves it somewhere it can arrive, or disbands it.
+- If its ship is gone (the wreck has left the map), it stays where it stopped, idle, cargo aboard, exactly as a boat a trigger stopped ([ordering-a-boat](#ordering-a-boat)): nothing ever starts it again by itself, and the upkeep goes on until a trigger moves it somewhere it can arrive, or disbands it.
 - A boat already on its way home whose move home is given up is taken off the map where it stopped, as if it had reached the ship, with the same line and refund if it had put nothing out.
 '''
 
@@ -539,15 +539,14 @@ tags = ["code"]
 text = '''
 Every boat, a building's, a battleship's or a trigger's, can be picked on the map like anything else the player can see: clicking it, or taking it in a box ([selection](selection.toml#what-a-click-picks)). So a battleship's boat, which holds no HQ place, is selected by clicking it.
 - Every boat is made so that it ranks in the lowest kind ([selection](selection.toml#kinds)), unlike battleships, carriers and lone trucks, which rank with regiments: clicked alone it's selected, several boats can be selected together, and a box that also takes in a regiment takes the regiment and not the boat. The keys that step through the player's things skip it.
-- Selected, it has a boat's commands and takes the orders below ([commands](commands.toml#water-transport-commands)).
-- A Move given to it with a dragged facing is carried out without the facing, as for any lone unit ([commands](commands.toml#order-facing)), so it still unloads facing the way it arrived ([boat-unload-facing](#boat-unload-facing)).
+- Selected, it shows no commands and takes no orders from its owner ([selection](selection.toml#uncommanded-things)): the player can't redirect, stop or disband a delivery on its way.
 '''
 
 [[topic.rule]]
 id = "ordering-a-boat"
 tags = ["code"]
 text = '''
-The player can give a boat Move, Stop and Disband ([commands](commands.toml#water-transport-commands)). What they do to its delivery:
+No player can order a boat ([selecting-a-boat](#selecting-a-boat)), but a trigger's order reaches it. What Move, Stop and Disband do to its delivery:
 - Move while it's still sailing to its landing point: it sails to the new place instead, and on arriving unloads there exactly as it would have at its landing point ([deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); the regiment then still moves to T. If it can't put anything out there it goes home and the cost is refunded ([boat-returns](#boat-returns)). Arriving anywhere is what starts unloading, so a boat moved short of the shore unloads where it stops.
 - Stop while it's still sailing: it stops where it is, cargo still aboard, and stays so: only arriving somewhere starts unloading, so nothing is delivered until it's moved again. Meanwhile it keeps its HQ place and its side keeps paying the cargo's upkeep ([saved-state](saved-state.toml#deliveries)).
 - Disband: the boat leaves the map at once, and whatever is still aboard goes with it, never created. The HQ place is freed, and the cost isn't refunded: the refund comes only with a boat that gets home without unloading. No message is posted.
@@ -641,7 +640,7 @@ quirk = '''A ship's empty boat goes home to its ship and is removed there; a tri
 [[topic.rule]]
 id = "trigger-boat-counts"
 tags = ["code"]
-text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). It can be selected and ordered as any boat can ([selecting-a-boat](#selecting-a-boat)).'''
+text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). It can be selected, but not ordered, as any boat can ([selecting-a-boat](#selecting-a-boat)).'''
 
 [[topic.rule]]
 id = "trigger-boat-maps"

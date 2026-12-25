@@ -206,7 +206,9 @@ impl World {
     /// [team-commands#thing-clicked]: ../../../docs/spec/team-commands.toml
     pub(crate) fn team_command_takes(&self, piece: Piece) -> bool {
         let r = match piece {
-            Piece::Building(b) => return self.buildings[b].fighter.targetable,
+            Piece::Building(b) => {
+                return self.buildings[b].fighter.targetable && !self.uncommanded(b);
+            }
             Piece::Organization(r) => r,
         };
         let organization = &self.organizations[r];
@@ -218,7 +220,7 @@ impl World {
                 || self.recruiting_unit(r).is_some()
                 || (organization.units.iter()).any(|&u| !self.units[u].airbase.hangar.is_empty())
         };
-        !carrier && (!self.lone(r) || works())
+        !carrier && !organization.uncommanded && (!self.lone(r) || works())
     }
 
     /// Notes that `player` asked `to` for `asked` and tells them both.
@@ -586,6 +588,11 @@ mod tests {
         let u = w.organizations[r].units[0];
         w.organizations[r].template = w.units[u].template.clone();
         assert!(w.lone(r) && !w.team_command_takes(piece));
+        // Nor a company nobody commands.
+        let mut summoned = houses();
+        let r = company(&mut summoned, 3);
+        summoned.organizations[r].uncommanded = true;
+        assert!(!summoned.team_command_takes(Piece::Organization(r)));
         // A battleship recruits, though it's yet to be asked to.
         let ship = w.units[u].template.clone();
         w.rules.recruit_lists.insert(ship.clone(), Vec::new());
@@ -597,6 +604,10 @@ mod tests {
             out: None,
         });
         assert!(w.team_command_takes(piece));
+        // Nor a crate, which no player commands.
+        assert!(w.team_command_takes(Piece::Building(1)));
+        w.buildings[1].uncommanded = true;
+        assert!(!w.team_command_takes(Piece::Building(1)));
         w.buildings[2].fighter.targetable = false;
         assert!(!w.team_command_takes(Piece::Building(2)));
     }

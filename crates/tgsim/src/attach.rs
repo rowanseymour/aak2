@@ -130,7 +130,10 @@ impl World {
         self.remaining_organizations()
             .filter(|&r| {
                 let organization = &self.organizations[r];
-                organization.owner == player && organization.hq.is_none() && organizational(r)
+                organization.owner == player
+                    && !organization.uncommanded
+                    && organization.hq.is_none()
+                    && organizational(r)
             })
             .collect()
     }

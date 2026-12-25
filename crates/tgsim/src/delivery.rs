@@ -1278,6 +1278,7 @@ impl World {
             if let Some(mut o) = footprint {
                 (o.position, o.facing) = (at, building.facing);
                 self.pathing.block(&o);
+                self.clear_under(&o);
                 self.buildings[b].obstacle = Some(o);
             }
         }

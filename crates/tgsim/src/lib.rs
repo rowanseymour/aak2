@@ -421,6 +421,11 @@ pub struct Organization {
     pub number: Option<u32>,
     /// The owning [`Player::id`], the only one it takes orders from.
     pub owner: u32,
+    /// Whether it was marked, as it was made, as one no player commands,
+    /// even its owner ([selection#uncommanded-things]).
+    ///
+    /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
+    pub uncommanded: bool,
     /// Indices into [`World::units`].
     pub units: Vec<usize>,
     /// Its slowest member's, which they all keep to so as to stay together.
@@ -1424,6 +1429,12 @@ pub struct Building {
     /// The pictures sides keep of it as they last saw it standing, by
     /// player id, each kept until that side sees the spot again.
     pub pictured: BTreeMap<u32, Picture>,
+    /// Whether it was marked, as it was made, as one no player commands
+    /// ([selection#uncommanded-things]); [`World::uncommanded`] says
+    /// whether any do.
+    ///
+    /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
+    pub uncommanded: bool,
 }
 
 /// A building as a side last saw it standing ([fog#remembered-things]).
@@ -2275,7 +2286,7 @@ digest!(Sides { names, computers, people } skip {
 
 digest!(Organization {
     group, group_speed, taking_part,
-    id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
+    id, template, task, number, owner, uncommanded, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
     arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, rested_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
@@ -2405,7 +2416,7 @@ digest!(Building {
     noticed, awake,
     inside, besieged, bombarded, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing, stored, walkers,
-    airbase, descent, landed, pictured,
+    airbase, descent, landed, pictured, uncommanded,
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,

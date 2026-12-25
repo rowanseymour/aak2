@@ -308,9 +308,10 @@ impl GameData {
         })
     }
 
-    /// The templates whose things the minimap can mark at all.
+    /// The templates whose things the minimap can mark at all: none that
+    /// are invisible, being hidden from every side.
     pub fn on_radar(&self) -> HashSet<Id> {
-        self.templates_where(|t| t.has(|f| f.radar))
+        self.templates_where(|t| t.has(|f| f.radar) && !t.flags.iter().any(|f| f.invisible))
     }
 
     /// What each template's marks on the minimap start their rank from,

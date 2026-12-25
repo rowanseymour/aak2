@@ -42,11 +42,11 @@ const AIRCRAFT_VERSION: u32 = 3;
 const AIRCRAFT_MIND_VERSION: u32 = 3;
 const MIND_BASE_VERSION: u32 = 3;
 const TRANSPORT_VERSION: u32 = 6;
-/// The thing flag every plane out of its stock has, which selection
-/// cycling passes over ([saved-games#save-plane]).
+/// The thing flag every plane out of its stock has, as no player
+/// commands it ([saved-games#save-plane]).
 ///
 /// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
-const PLANE_OUT: u32 = 4;
+const PLANE_OUT: u32 = Head::UNCOMMANDED;
 /// The same flag on a boat on its trip, as every transport has
 /// ([saved-games#save-boat]).
 ///
@@ -515,6 +515,9 @@ impl Saving<'_> {
             None => self.fresh(o.id, &o.template, o.owner, at, facing, Vec::new()),
         };
         place(&mut thing, at, facing, o.owner);
+        if o.uncommanded {
+            thing.head.flags |= Head::UNCOMMANDED;
+        }
         let actor = thing.actor_mut()?;
         actor.set_experience(o.experience);
         if let State::Decoded { trailer, .. } = &mut actor.state
@@ -1015,6 +1018,9 @@ impl Saving<'_> {
             mark(actor, Actor::UNLOADING, building.walkers.holding());
             let disabled = building.state == tgsim::State::Disabled;
             mark(actor, Actor::DISABLED, disabled);
+        }
+        if building.uncommanded {
+            thing.head.flags |= Head::UNCOMMANDED;
         }
         let most = building.max_health();
         let share = if most > 0.0 {

@@ -75,12 +75,12 @@ A thing's standing is how the player's side stands towards the thing's owner, fr
 id = "kinds"
 tags = ["code", "data"]
 text = '''
-Kinds within one standing, highest first:
+Kinds within one standing, highest first, the first two holding only things players command:
 1. Regiments that can move, and lone things that can move and pass the test below. Many can be selected together, regiments and lone things mixed.
 2. Things that can't move: a building, a city, an unpacked HQ, an emplacement. Only one at a time.
-3. Lone things that can move and fail the test. Many together.
+3. Things no player commands ([uncommanded-things](#uncommanded-things)), whether they can move or not. Many together.
 
-A lone thing is one in no regiment. It passes the test when its template, what it inherits included, has at least one of `[MobileDeploymentComponent]`, `[RecruitComponent]` and `[DenizenComponent]`, and it isn't a delivery's boat or plane ([deliveries](deliveries.toml#selecting-a-boat)). A regiment, a one-unit one included, needs no such component, and its members' don't matter.
+A lone thing is one in no regiment. It passes the test when its template, what it inherits included, has at least one of `[MobileDeploymentComponent]`, `[RecruitComponent]` and `[DenizenComponent]`, and it isn't marked as uncommanded. A regiment, a one-unit one included, needs no such component, and its members' don't matter.
 '''
 
 [[topic.rule]]
@@ -98,8 +98,27 @@ AA's movers by kind:
 | A delivery's boat or plane | 3 |
 | Any other lone plane | 3 |
 | A lone soldier, tank or other fighting unit in no regiment | 3 |
+| An operation's crate or pallet ([special operations](special-ops.toml#controllable)) | 3 |
 
 So a lone supply truck and a regiment of the same side are selected together, by Shift-click or by a box, while a box over a regiment and a lone tank takes only the regiment.
+'''
+
+[[topic.rule]]
+id = "uncommanded-things"
+tags = ["code", "data"]
+text = '''
+Some things can be selected but not commanded, by their owner or anyone else:
+- a lone thing with a `[MoverComponent]`, even one whose `speed_max` is 0, that fails the test in [kinds](#kinds);
+- a thing marked as uncommanded when it's made, whatever its parts: a delivery's boat or plane ([deliveries](deliveries.toml#selecting-a-boat)), a plane an airfield or carrier sends out, a militia company its building sends out ([settlements](settlements.toml)), and a summon placed without `controllable` ([special operations](special-ops.toml#controllable)). A marked regiment is uncommanded as a whole, its members with it;
+- a lone unit walking out of a building or off a boat ([recruiting](recruiting.toml#walk-out)), such as a new supply truck, until its walk ends. A regiment whose members are walking out is commanded as usual.
+
+What differs for them:
+- they rank in the lowest kind, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them;
+- selected, they show no command buttons, and an order from their owner isn't taken: with others selected too, the others take it. A computer player never puts one to a goal;
+- a team command aimed at one is refused ([team commands](team-commands.toml#thing-clicked));
+- some of the score's counts leave them out ([scoring](scoring.toml#what-a-thing-counts-as)).
+
+Nothing else about them differs. Anyone who sees one can click or box it, and it stays selected while it's `targetable`, as any thing does; it shows its focus mark, health bar, name and panel as usual; enemies can target and attack it as its other properties allow; and a trigger's orders still reach it.
 '''
 
 [[topic.rule]]
@@ -402,7 +421,7 @@ text = '''Idle means the regiment, or the lone thing, is doing nothing at all: n
 [[topic.rule]]
 id = "idle-cycle-skipped"
 tags = ["code"]
-text = '''Skipped by the cycle: things that can't be selected, as for the detached cycle. Cargo isn't a thing until it's unloaded, so nothing aboard a transport is ever in it.'''
+text = '''Skipped by the cycle: things no player commands ([uncommanded-things](#uncommanded-things)), as for the detached cycle. Cargo isn't a thing until it's unloaded, so nothing aboard a transport is ever in it.'''
 
 [[topic.rule]]
 id = "idle-cycle-step"

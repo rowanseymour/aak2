@@ -1963,12 +1963,11 @@ mod tests {
             .insert(Id::from("provisions"), supply(10.0, false, 0.0));
         w.rules.decays.insert(Id::from("provisions"), 10.0);
         let drop = Id::from("drop");
-        let dropped = tgdata::Operation::Drop(Id::from("provisions"));
+        let dropped = crate::testing::summoning("provisions");
         w.rules.operations.insert(drop.clone(), dropped);
-        w.rules.operations.insert(
-            Id::from("airlift"),
-            tgdata::Operation::Drop(Id::from("tank")),
-        );
+        w.rules
+            .operations
+            .insert(Id::from("airlift"), crate::testing::summoning("tank"));
         assert_eq!(
             w.operate(1, &Id::from("airlift"), [64.0, 64.0], None),
             Err(Refused::Unable)
@@ -2041,7 +2040,7 @@ mod tests {
             .supplies
             .insert(Id::from("provisions"), supply(10.0, false, 0.0));
         let drop = Id::from("drop");
-        let dropped = tgdata::Operation::Drop(Id::from("provisions"));
+        let dropped = crate::testing::summoning("provisions");
         w.rules.operations.insert(drop.clone(), dropped);
         w.rules.airlifts.insert(Id::from("provisions"), airlift());
         // Its drag cancels any lead, so it comes straight down.

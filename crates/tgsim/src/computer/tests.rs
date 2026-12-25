@@ -1784,7 +1784,7 @@ fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
     w.rules
         .drops
         .insert(crate_.clone(), testing::building(9, 1, [0.0, 0.0]));
-    let drop = tgdata::Operation::Drop(crate_.clone());
+    let drop = testing::summoning("house");
     w.rules.operations.insert(Id::from("spy0"), drop);
     let mut ego = mood();
     let mut location = PowerLocation {

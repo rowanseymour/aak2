@@ -453,6 +453,7 @@ mod tests {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            uncommanded: false,
         };
         let packs = tgmap::Packs {
             truck,

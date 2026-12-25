@@ -788,6 +788,7 @@ mod tests {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         }]);
         if researching {
             let research = tgdata::Research {

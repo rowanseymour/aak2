@@ -178,13 +178,16 @@ impl World {
     }
 
     /// Where a summon aimed at `at` would come down: the clear spot nearest
-    /// it for a lone unit, or for a regiment its leader's, or `at` itself
-    /// for one flown in; none where it can't be aimed or there's no room.
+    /// it for a lone unit or something that can't move, or for a regiment
+    /// its leader's, or `at` itself for one flown in; none where it can't
+    /// be aimed or there's no room.
     pub(crate) fn summon_spot(&self, summon: &Summon, at: [f32; 2]) -> Option<[f32; 2]> {
         if !self.summons_to(summon, at) {
             return None;
         }
-        let organization = self.rules.raisable.get(&summon.template)?;
+        let Some(organization) = self.rules.raisable.get(&summon.template) else {
+            return self.drop_spot(&summon.template, at);
+        };
         match (
             organization.lone(),
             self.rules.airlifts.contains_key(&summon.template),
@@ -193,6 +196,24 @@ impl World {
             (false, true) => Some(at),
             (false, false) => self.leader_spot(organization, at, FACING, &self.blocking()),
         }
+    }
+
+    /// Where something of `template` that can't move goes, summoned at
+    /// `at`: right there for one that needs no room
+    /// ([objects#non-blocking-room]), else the clear spot nearest it
+    /// ([special-ops#nearest-clear-spot]).
+    ///
+    /// [objects#non-blocking-room]: ../../../docs/spec/objects.toml
+    /// [special-ops#nearest-clear-spot]: ../../../docs/spec/special-ops.toml
+    pub(crate) fn drop_spot(&self, template: &Id, at: [f32; 2]) -> Option<[f32; 2]> {
+        let dropped = self.rules.drops.get(template)?;
+        let ethereal = (self.rules.bodies.get(template)).is_some_and(|b| b.ethereal);
+        let Some(footprint) = dropped.obstacle.as_ref().filter(|_| !ethereal) else {
+            return self.on_map(at).then_some(at);
+        };
+        let shape = Some(footprint.shape);
+        let spots = rings(at, FACING, 1.0, RINGS);
+        self.first_clear(spots, FACING, shape, &self.blocking())
     }
 
     /// The clear spot nearest `at` for the lone unit of `organization`.
@@ -238,9 +259,9 @@ impl World {
             return Err(Refused::Misplaced);
         }
         let template = &summon.template;
-        let mut organization = (self.rules.raisable.get(template))
-            .ok_or(Refused::Unable)?
-            .clone();
+        let Some(mut organization) = self.rules.raisable.get(template).cloned() else {
+            return self.summon_building(player, operation, summon, at);
+        };
         organization.owner = player;
         organization.place(at, FACING);
         let (lone, flown) = (
@@ -269,16 +290,63 @@ impl World {
             (Some(_), false) => self.summon_regiment(organization, at, FACING),
         };
         match r {
-            Some(r) => self.summoned.push(Summoned {
-                player,
-                operation: operation.clone(),
-                piece: Piece::Organization(r),
-            }),
+            Some(r) => {
+                // A lone unit is told by its template instead.
+                self.organizations[r].uncommanded = !lone && !summon.controllable;
+                self.summoned.push(Summoned {
+                    player,
+                    operation: operation.clone(),
+                    piece: Piece::Organization(r),
+                });
+            }
             None => self.notices.push(Notice::SummonFailed {
                 player,
                 template: template.clone(),
             }),
         }
+        Ok(())
+    }
+
+    /// As [`World::summon`], for something that can't move, such as a crate.
+    fn summon_building(
+        &mut self,
+        player: u32,
+        operation: &Id,
+        summon: &Summon,
+        at: [f32; 2],
+    ) -> Result<(), Refused> {
+        let template = &summon.template;
+        let made = self.rules.drops.get(template).cloned();
+        let mut building = made.ok_or(Refused::Unable)?;
+        // With no room, all it took is spent and nothing comes.
+        let Some(to) = self.drop_spot(template, at) else {
+            self.notices.push(Notice::SummonFailed {
+                player,
+                template: template.clone(),
+            });
+            return Ok(());
+        };
+        building.id = self.take_ids(1);
+        building.owner = player;
+        if self.rules.airlifts.contains_key(template) {
+            self.fly_in(player, Cargo::Building(Box::new(building)), to);
+            return Ok(());
+        }
+        self.set_down(&mut building, to, FACING);
+        if let Some(o) = &building.obstacle {
+            self.clear_under(o);
+        }
+        let b = self.buildings.len();
+        self.add_buildings(&[building]);
+        let building = &mut self.buildings[b];
+        building.uncommanded = !summon.controllable;
+        // Its zone waits for its own beat.
+        building.supply.judged = true;
+        self.summoned.push(Summoned {
+            player,
+            operation: operation.clone(),
+            piece: Piece::Building(b),
+        });
         Ok(())
     }
 
@@ -409,6 +477,7 @@ mod tests {
             main_land: false,
             one_at_a_time,
             unique: unique.map(Id::from),
+            controllable: true,
         };
         (w.rules.operations).insert(Id::from("reorganization"), Operation::Summon(summon));
         let ops = vec![SpecialOp::new(Id::from("reorganization"), 100.0, 0.0)];
@@ -509,6 +578,27 @@ mod tests {
             for &v in &units[i + 1..] {
                 assert!(crate::distance(w.units[u].position, w.units[v].position) >= 2.0);
             }
+        }
+    }
+
+    #[test]
+    fn a_summoned_regiment_is_commanded_only_if_its_controllable() {
+        // `special-ops#controllable`
+        for controllable in [false, true] {
+            let mut w = with_buildings(summoning(false, None), &[]);
+            summons_tanks(&mut w);
+            let Some(Operation::Summon(s)) =
+                w.rules.operations.get_mut(&Id::from("reorganization"))
+            else {
+                unreachable!()
+            };
+            s.controllable = controllable;
+            w.apply(1, summon(AT)).unwrap();
+            let r = w.organizations.len() - 1;
+            assert_eq!(w.commands(1, r), controllable);
+            // A trigger's orders reach it either way.
+            w.triggers.ordering = true;
+            assert!(w.commands(1, r));
         }
     }
 
@@ -647,5 +737,106 @@ mod tests {
             template: Id::from("truck"),
         };
         assert_eq!(w.take_notices(), [failed]);
+    }
+
+    /// A world whose player 1 has an operation summoning a crate, which
+    /// blocks and can't move.
+    fn crating(controllable: bool) -> World {
+        let mut w = with_buildings(summoning(true, None), &[building(9, 2, AT)]);
+        if let Some(Operation::Summon(s)) = w.rules.operations.get_mut(&Id::from("reorganization"))
+        {
+            s.template = Id::from("crate");
+            s.controllable = controllable;
+        }
+        let mut made = building_of("crate", 0, 0, [0.0, 0.0]);
+        made.fighter.destructible = true;
+        made.fighter.targetable = true;
+        w.rules.drops.insert(Id::from("crate"), made);
+        w
+    }
+
+    #[test]
+    fn a_crate_is_put_down_at_the_nearest_clear_spot_for_nobody_to_command() {
+        // `special-ops#controllable`, `special-ops#nearest-clear-spot`
+        for controllable in [false, true] {
+            let mut w = crating(controllable);
+            let Some(Operation::Summon(s)) = w.rules.operations.get(&Id::from("reorganization"))
+            else {
+                unreachable!()
+            };
+            let expected = w.summon_spot(s, AT);
+            w.apply(1, summon(AT)).unwrap();
+            let crated = &w.buildings[1];
+            assert_eq!((crated.template.as_str(), crated.owner), ("crate", 1));
+            assert_ne!(crated.position, AT);
+            assert_eq!(expected, Some(crated.position));
+            assert_eq!(crated.facing, FACING);
+            assert_eq!(w.uncommanded(1), !controllable);
+            // Held to one at a time, the operation waits for it to go.
+            assert_eq!(w.check(1, &summon(AT)), Err(Refused::Summoned));
+            w.remove(1, crate::State::Destroyed(w.time));
+            assert_eq!(w.check(1, &summon(AT)), Ok(()));
+        }
+    }
+
+    #[test]
+    fn an_ethereal_thing_goes_exactly_where_its_aimed() {
+        // `special-ops#ethereal-placement`
+        let mut w = crating(false);
+        let body = crate::Body {
+            shape: Shape::Circle { radius: 0.5 },
+            water: false,
+            ethereal: true,
+        };
+        w.rules.bodies.insert(Id::from("crate"), body);
+        w.apply(1, summon(AT)).unwrap();
+        assert_eq!(w.buildings[1].position, AT);
+        // But not off the map.
+        w.summoned.clear();
+        w.apply(1, summon([-5.0, 30.0])).unwrap();
+        assert_eq!(w.buildings.len(), 2);
+        let failed = |n: &Notice| matches!(n, Notice::SummonFailed { .. });
+        assert!(w.take_notices().iter().any(failed));
+    }
+
+    #[test]
+    fn a_thing_that_blocks_nothing_needs_no_room() {
+        // `objects#non-blocking-room`
+        let mut w = crating(false);
+        let crate_ = w.rules.drops.get_mut(&Id::from("crate")).unwrap();
+        crate_.obstacle = None;
+        w.apply(1, summon(AT)).unwrap();
+        assert_eq!(w.buildings[1].position, AT);
+    }
+
+    #[test]
+    fn a_crate_clears_the_scenery_it_stands_on() {
+        // `objects#scenery-cleared`
+        let mut w = crating(false);
+        let tree = |at| spot(at, FACING, Some(Shape::Circle { radius: 0.5 }));
+        let at = [40.0, 40.0];
+        w.clearable = vec![(70, tree(at)), (71, tree([50.0, 50.0]))];
+        w.apply(1, summon(at)).unwrap();
+        assert_eq!(w.buildings[1].position, at);
+        assert_eq!(w.cleared, [70]);
+    }
+
+    #[test]
+    fn a_crate_flown_in_isnt_marked_and_holds_nothing_back() {
+        // `special-ops#controllable`, `special-ops#waiting-on-summon`
+        let mut w = crating(false);
+        flown(&mut w, "crate");
+        let at = [40.0, 40.0];
+        w.clearable = vec![(70, spot(at, FACING, Some(Shape::Circle { radius: 0.5 })))];
+        w.apply(1, summon(at)).unwrap();
+        assert_eq!((w.buildings.len(), w.deliveries.len()), (1, 1));
+        assert_eq!(w.check(1, &summon(AT)), Ok(()));
+        crate::testing::run_until(&mut w, 60.0, |w| w.buildings.len() > 1);
+        assert!(!w.buildings[1].uncommanded);
+        // It clears the scenery it lands on, once it's down
+        // (`objects#scenery-cleared`).
+        assert!(w.cleared.is_empty());
+        crate::testing::run_until(&mut w, 60.0, |w| w.buildings[1].descent.is_none());
+        assert_eq!(w.cleared, [70]);
     }
 }

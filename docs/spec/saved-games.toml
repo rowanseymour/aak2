@@ -149,6 +149,11 @@ tags = ["code"]
 text = '''Some things aren't saved and start afresh on loading: the camera, which opens on the player's start location rather than where it was; the computer players' learning and exploring times ([computer players](computer-players.toml#learning-not-saved)); decals ([effects](effects.toml#decals-not-saved)); what buildings had noticed in their zones ([combat](combat.toml#idle-until-woken)); models' clocks ([models](models.toml#saved-game-model-clock)). The match music doesn't start ([music](music.toml#match-music-start)). The sun is kept ([lighting](lighting.toml#saved-sun)), as are outcomes ([outcome](outcome.toml#saved-outcomes)), objectives ([objectives](objectives.toml#saved-lists)) and queued orders ([commands](commands.toml#queue-saved)).'''
 
 [[topic.rule]]
+id = "load-uncommanded"
+tags = ["code", "data"]
+text = '''The mark that leaves a thing uncommanded ([selection](selection.toml#uncommanded-things)) is bit 2 (value 4) of the `flags` in its `thing_head`. It's in the low byte, which loading reads back, so a marked thing is still marked after loading, and nothing gives the mark again to one saved without it. A save must set it on every marked thing: a summon placed without `controllable`, Assembly Line's and Rapid Deployment's pallets included, and for a marked regiment on the regiment's own record. A pallet saved without it plays the same, being uncommanded by its parts; a Kohan II summoned company saved without it could be commanded after loading.'''
+
+[[topic.rule]]
 id = "load-who-plays"
 tags = ["code", "game", "data"]
 text = '''

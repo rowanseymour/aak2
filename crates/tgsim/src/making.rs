@@ -201,6 +201,7 @@ mod tests {
         let body = crate::Body {
             shape: Shape::Circle { radius: 1.0 },
             water: floats,
+            ethereal: false,
         };
         w.rules.bodies.insert(template.into(), body);
     }

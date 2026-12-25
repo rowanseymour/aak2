@@ -75,9 +75,6 @@ pub struct Kind {
 pub enum Operation {
     /// Gives what's around where it's aimed a property for a time.
     Enchant(Enchantment),
-    /// Drops something of this template that gives supply where it's
-    /// aimed.
-    Drop(Id),
     /// Lifts the fog from its user's minimap for a time.
     Reveal { seconds: f32 },
     /// Does damage round where it's aimed, once it lands.
@@ -132,6 +129,11 @@ pub struct Summon {
     pub one_at_a_time: bool,
     /// It isn't ready while its user owns anything with this flag.
     pub unique: Option<Id>,
+    /// Whether players command what it puts down itself
+    /// ([special-ops#controllable]).
+    ///
+    /// [special-ops#controllable]: ../../../docs/spec/special-ops.toml
+    pub controllable: bool,
 }
 
 /// How long an operation lifts the fog from its user's minimap, for one
@@ -219,6 +221,7 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
         main_land: a.has(|f| f.primary_island_only),
         one_at_a_time: !a.has(|f| f.summon_multiple),
         unique: unique.flatten(),
+        controllable: e.controllable,
     })
 }
 
@@ -444,7 +447,6 @@ impl GameData {
     /// The special operations the match carries out, by id.
     pub fn operations(&self) -> HashMap<Id, Operation> {
         let definitions = self.definitions();
-        let supplies = self.supplies();
         let flights = self.flights();
         let lookouts = self.lookouts();
         let mut out = HashMap::new();
@@ -453,14 +455,10 @@ impl GameData {
                 out.insert(id.clone(), Operation::Strike(Box::new(s)));
                 continue;
             }
-            let objects = a.effect.iter().filter_map(|e| e.object_ids.as_ref());
-            let drops = objects.clone().find(|&o| supplies.contains_key(o)).cloned();
             // What it puts on the map is what it's for, whatever property it
             // gives besides.
             let operation = if let Some(seconds) = reveals(a, &definitions.properties) {
                 Operation::Reveal { seconds }
-            } else if let Some(template) = drops {
-                Operation::Drop(template)
             } else if let Some(summon) = summon(a) {
                 Operation::Summon(summon)
             } else if let Some(e) = enchantment(a, &flights, &definitions.properties) {
@@ -542,6 +540,7 @@ mod tests {
             main_land,
             one_at_a_time,
             unique: unique.map(Id::from),
+            controllable: false,
         };
         assert_eq!(
             super::summon(&reorganization),
@@ -562,11 +561,12 @@ mod tests {
             "[AbilityDefinition]\n{\n\tIDS = maskirovka\n\
              \t[Flags]\n\tsummon_multiple = true\n\
              \t[Effect]\n\t{\n\t\ttype = SUMMON\n\t\tobject_ids = decoys\n\
-             \t\tunique_target_flags = provides_corps\n\t}\n}\n",
+             \t\tunique_target_flags = provides_corps\n\t\tcontrollable = true\n\t}\n}\n",
         );
-        assert_eq!(
-            super::summon(&maskirovka),
-            Some(summon("decoys", false, false, None))
-        );
+        let decoys = Summon {
+            controllable: true,
+            ..summon("decoys", false, false, None)
+        };
+        assert_eq!(super::summon(&maskirovka), Some(decoys));
     }
 }

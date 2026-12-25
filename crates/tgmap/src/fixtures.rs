@@ -61,6 +61,7 @@ pub(crate) fn building(
         awake: false,
         stockpile: 0.0,
         states: Vec::new(),
+        uncommanded: false,
     }
 }
 

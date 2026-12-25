@@ -24,8 +24,9 @@ pub enum Standing {
 /// [selection#kinds]: ../../../docs/spec/selection.toml
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
-    /// A lone unit that ranks below regiments, such as a tank in none.
-    Mover,
+    /// What no player commands, such as a tank in no regiment or a supply
+    /// drop's crate.
+    Uncommanded,
     /// A building, or a truck becoming one.
     Building,
     /// A regiment, or a lone unit that ranks with them, such as a supply
@@ -83,7 +84,13 @@ pub fn rank(sim: &World, local: Option<u32>, thing: Thing) -> Rank {
             standing(sim, local, sim.organizations[r].owner),
             organization_kind(sim, r),
         ),
-        Thing::Building(b) => (standing(sim, local, sim.buildings[b].owner), Kind::Building),
+        Thing::Building(b) => (
+            standing(sim, local, sim.buildings[b].owner),
+            match sim.uncommanded(b) {
+                true => Kind::Uncommanded,
+                false => Kind::Building,
+            },
+        ),
         // Ranked with buildings, one at a time.
         Thing::Flare(id) => (
             sim.flare(id)
@@ -99,7 +106,7 @@ fn organization_kind(sim: &World, r: usize) -> Kind {
     } else if sim.ranks_with_regiments(r) {
         Kind::Organization
     } else {
-        Kind::Mover
+        Kind::Uncommanded
     }
 }
 
@@ -119,8 +126,9 @@ pub fn commanded(sim: &World, local: Option<u32>, selection: &Selection) -> bool
     match *selection {
         Selection::Organizations(ref rs) => rs
             .first()
-            .is_some_and(|&r| sim.organizations[r].owner == player),
-        Selection::Building(b) => sim.buildings[b].owner == player,
+            .map(|&r| &sim.organizations[r])
+            .is_some_and(|r| r.owner == player && !r.uncommanded),
+        Selection::Building(b) => sim.buildings[b].owner == player && !sim.uncommanded(b),
         Selection::Nothing | Selection::Flare(_) => false,
     }
 }
@@ -304,6 +312,26 @@ mod tests {
     }
 
     #[test]
+    fn a_crate_ranks_below_everything_and_takes_no_orders() {
+        // `selection#uncommanded-things`
+        let mut w = crate::orders::testing::with_hq(1);
+        let crate_ = Thing::Building(0);
+        let selected = Selection::Building(0);
+        assert_eq!(rank(&w, Some(1), crate_).1, Kind::Building);
+        assert!(commanded(&w, Some(1), &selected));
+        w.buildings[0].uncommanded = true;
+        assert_eq!(rank(&w, Some(1), crate_).1, Kind::Uncommanded);
+        assert!(!commanded(&w, Some(1), &selected));
+        // So does a company marked the same.
+        let (company, selected) = (Thing::Organization(0), Selection::Organizations(vec![0]));
+        let owner = Some(w.organizations[0].owner);
+        assert!(commanded(&w, owner, &selected));
+        w.organizations[0].uncommanded = true;
+        assert_eq!(rank(&w, owner, company).1, Kind::Uncommanded);
+        assert!(!commanded(&w, owner, &selected));
+    }
+
+    #[test]
     fn a_lone_truck_ranks_with_regiments_and_other_lone_units_below() {
         let kind = |w: &World, r| rank(w, None, Thing::Organization(r)).1;
         let with = |ranked: &[&str]| {
@@ -323,7 +351,7 @@ mod tests {
             assert!(w.lone(1));
             w
         };
-        assert_eq!(kind(&with(&[]), 1), Kind::Mover);
+        assert_eq!(kind(&with(&[]), 1), Kind::Uncommanded);
         let mut w = with(&["truck"]);
         assert_eq!(kind(&w, 1), Kind::Organization);
         // So it joins a regiment, and a regiment it.
@@ -349,7 +377,7 @@ mod tests {
     fn ranked(thing: Thing) -> Rank {
         match thing {
             Thing::Organization(0) => (Standing::Own, Kind::Organization),
-            Thing::Organization(10..) => (Standing::Own, Kind::Mover),
+            Thing::Organization(10..) => (Standing::Own, Kind::Uncommanded),
             Thing::Organization(_) => (Standing::Enemy, Kind::Organization),
             Thing::Building(0) => (Standing::Enemy, Kind::Building),
             Thing::Building(_) => (Standing::Ally, Kind::Building),
