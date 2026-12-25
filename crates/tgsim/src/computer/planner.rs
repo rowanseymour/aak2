@@ -685,12 +685,14 @@ impl Planner {
         self.fighting.explored(chosen.explored);
         self.fighting.told(chosen.told);
         self.giving.hold(chosen.unpaid);
+        // computer-players#recover-orders-held
+        let mut orders = self.fighting.take_held();
+        orders.retain(|c| picture.world.check(picture.player, c).is_ok());
         // Where each unit recovers is chosen as its orders come up, those of
         // the goals above having gone first.
-        let mut orders = Vec::new();
         let mut recover = chosen.recover.into_iter().peekable();
         // How many orders go out up to each of those chosen.
-        let mut up_to = vec![0];
+        let mut up_to = vec![orders.len()];
         for (i, order) in chosen.orders.into_iter().enumerate() {
             while let Some(recovery) = recover.next_if(|r| r.after <= i) {
                 orders.extend(self.recovery_order(picture, &recovery));

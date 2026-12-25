@@ -4304,10 +4304,18 @@ fn an_attack_sends_a_unit_it_has_ordered_to_recover_only_for_more_than_it_loses(
 fn a_hurt_unit_locked_onto_an_attack_isnt_sent_to_recover() {
     let ours = 1;
     let w = hurt(0.2);
-    let mut p = planner(vec![locks_on_there()]);
-    let orders = chooses(&mut p, &w, vec![fight(1, true, 1000.0, &w)]);
-    assert_eq!(p.serving_of(ours), Some(&Key::Attack(1)));
-    assert!(!runs(&orders, ours) && sent(&orders, ours), "{orders:?}");
+    // Its recover priority is above its loss, so only the lock keeps it.
+    for ordered in [false, true] {
+        let mut p = planner(vec![locks_on_there()]);
+        p.serve(Member::Organization(ours), Key::Attack(1));
+        if ordered {
+            p.fighting.told([(ours, Told::Orders)].into());
+        }
+        let orders = chooses(&mut p, &w, vec![fight(1, true, 200.0, &w)]);
+        assert_eq!(p.serving_of(ours), Some(&Key::Attack(1)));
+        assert_eq!(runs(&orders, ours), !ordered, "{orders:?}");
+        assert_eq!(sent(&orders, ours), ordered, "{orders:?}");
+    }
 }
 
 // computer-players#recover-orders-counted
@@ -4435,10 +4443,39 @@ fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
         heal(&mut w, ours, 0.2);
         for _ in 0..2 {
             let orders = super::fighting::react(&mut p, &w, 1);
-            assert_eq!(runs(&orders, ours), recovers, "{worth}: {orders:?}");
+            assert!(!runs(&orders, ours), "{worth}: {orders:?}");
+            assert_eq!(p.fighting.holds(ours), recovers, "{worth}");
             assert!(!p.fighting.retreating(ours));
             assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
         }
+    }
+}
+
+// computer-players#recover-orders-held
+#[test]
+fn recover_orders_given_between_plans_go_out_ahead_of_the_next_plans() {
+    let ours = 1;
+    for (worth, attacks) in [(200.0, false), (1000.0, true)] {
+        let mut w = hurt(1.0);
+        let mut p = planner(vec![locks_on_there()]);
+        let goal = fight(0, true, 200.0, &w);
+        attacks_made_up(&mut p, &mut w, goal, &[ours], true);
+        // It's on its way already, which the held orders would end.
+        let to = w.regions.regions[0].centre;
+        let attack = Command::Attack {
+            organization: ours,
+            to,
+        };
+        w.apply(1, attack.clone()).unwrap();
+        heal(&mut w, ours, 0.2);
+        for _ in 0..2 {
+            super::fighting::react(&mut p, &w, 1);
+        }
+        let orders = chooses(&mut p, &w, vec![fight(0, true, worth, &w)]);
+        assert!(runs(&orders[..1], ours) && runs(&orders[1..2], ours));
+        assert_eq!(orders.last() == Some(&attack), attacks, "{orders:?}");
+        // They go out once.
+        assert!(!p.fighting.holds(ours));
     }
 }
 
@@ -4480,8 +4517,9 @@ fn an_attack_called_back_whole_between_plans_shares_out_no_targets() {
         attacks_made_up(&mut p, &mut w, goal, &[ours, fresh], true);
         heal(&mut w, ours, 0.2);
         let orders = super::fighting::react(&mut p, &w, 1);
-        assert!(runs(&orders, ours), "{orders:?}");
-        assert_eq!(runs(&orders, fresh), whole, "{orders:?}");
+        assert!(!runs(&orders, ours), "{orders:?}");
+        assert!(p.fighting.holds(ours));
+        assert_eq!(p.fighting.holds(fresh), whole);
         // Sent on its priority alone, the hurt one is given a target too.
         for r in [ours, fresh] {
             assert_eq!(pursues(&orders, r), !whole, "{orders:?}");

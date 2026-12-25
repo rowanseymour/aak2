@@ -844,7 +844,12 @@ impl<'a> Board<'a> {
         let mut held = false;
         let mut units = Vec::new();
         for &(m, r) in &on {
-            if placed == Some(r) || self.locked(g, m) {
+            // Only one it has given orders is locked on
+            // ([computer-players#attack-commit-distance]).
+            //
+            // [computer-players#attack-commit-distance]: ../../../../docs/spec/computer-players.toml
+            let ordered = matches!(self.had(r), Some(Told::Orders | Told::Target));
+            if placed == Some(r) || (ordered && self.locked(g, m)) {
                 held = true;
                 continue;
             }
@@ -1202,7 +1207,10 @@ pub(super) fn unit_orders(
     explore: Option<[f32; 2]>,
 ) -> Vec<Command> {
     let organization = &world.organizations[r];
-    let served = planner.served(Member::Organization(r)) == Some(key);
+    // What it's already doing needn't be ordered again, unless a recover
+    // order held for it goes out first.
+    let goes_on = !planner.fighting.holds(r);
+    let served = goes_on && planner.served(Member::Organization(r)) == Some(key);
     let order = match work {
         Work::Sent {
             organization: o,
@@ -1251,17 +1259,18 @@ pub(super) fn unit_orders(
             //
             // [computer-players#building-bombard-refused]: ../../../../docs/spec/computer-players.toml
             let already = organization.task.bombard;
-            (!already.is_some_and(|b| b.target == target)).then_some(Command::Bombard {
-                organization: r,
-                target,
-            })
+            (!(goes_on && already.is_some_and(|b| b.target == target))).then_some(
+                Command::Bombard {
+                    organization: r,
+                    target,
+                },
+            )
         }
-        Work::Repair { piece, .. } => {
-            (organization.task.mending != Some(*piece)).then_some(Command::Repair {
+        Work::Repair { piece, .. } => (!goes_on || organization.task.mending != Some(*piece))
+            .then_some(Command::Repair {
                 organization: r,
                 piece: *piece,
-            })
-        }
+            }),
         _ => None,
     };
     order.into_iter().collect()

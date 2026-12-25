@@ -48,6 +48,11 @@ pub(super) struct Memory {
     ///
     /// [computer-players#recover-while-reacting]: ../../../../docs/spec/computer-players.toml
     looking: HashSet<Key>,
+    /// The recover orders those goals gave, which go out ahead of the next
+    /// plan's ([computer-players#recover-orders-held]).
+    ///
+    /// [computer-players#recover-orders-held]: ../../../../docs/spec/computer-players.toml
+    held: Vec<Command>,
     /// Each region's influence, its side's own and its enemies', as its
     /// strength picture last had it.
     strength: Vec<(f32, f32)>,
@@ -100,6 +105,17 @@ impl Memory {
             Key::AttackThing(_) => goals.iter().any(|g| g.key == *key),
             _ => true,
         });
+    }
+
+    /// Whether a recover order waits for the organization at `r`, so what
+    /// it's doing now won't last past the next plan unless ordered again.
+    pub fn holds(&self, r: usize) -> bool {
+        (self.held.iter()).any(|c| c.organization() == Some(r))
+    }
+
+    /// Takes the recover orders waiting for a plan.
+    pub fn take_held(&mut self) -> Vec<Command> {
+        std::mem::take(&mut self.held)
     }
 
     /// Keeps each region's influence, its side's own and its enemies',
@@ -1025,8 +1041,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let mut orders = retreats(planner, world, player, &fighting);
     orders.extend(returns(planner, world, player));
     orders.extend(made_up(planner, world, player));
-    let (back, called_back) = recalls(planner, world, player);
-    orders.extend(back);
+    let called_back = recalls(planner, world, player);
     fighting.retain(|&r| (planner.serving_of(r)).is_none_or(|key| !called_back.contains(key)));
     orders.extend(pursuits(planner, world, player, &fighting));
     let shelled = shelled_in_place(planner, world, player, &orders);
@@ -1304,18 +1319,20 @@ fn made_up(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     orders
 }
 
-/// The recover orders of the units that goals looking between plans call
-/// back, and which of those goals call back all they have
-/// ([computer-players#recover-while-reacting]).
+/// Has the goals looking between plans call units back to recover, their
+/// orders held for the next plan: which of those goals call back all they
+/// have ([computer-players#recover-while-reacting],
+/// [computer-players#recover-orders-held]).
 ///
 /// [computer-players#recover-while-reacting]: ../../../../docs/spec/computer-players.toml
-fn recalls(planner: &mut Planner, world: &World, player: u32) -> (Vec<Command>, HashSet<Key>) {
-    let (mut orders, mut whole) = (Vec::new(), HashSet::new());
+/// [computer-players#recover-orders-held]: ../../../../docs/spec/computer-players.toml
+fn recalls(planner: &mut Planner, world: &World, player: u32) -> HashSet<Key> {
+    let mut whole = HashSet::new();
     if planner.fighting.looking.is_empty() {
-        return (orders, whole);
+        return whole;
     }
     let Some(picture) = planner.picture_between(world, player) else {
-        return (orders, whole);
+        return whole;
     };
     for recall in choosing::recalls(planner, &picture, &planner.fighting.looking) {
         for r in recall.units {
@@ -1323,13 +1340,13 @@ fn recalls(planner: &mut Planner, world: &World, player: u32) -> (Vec<Command>, 
                 planner.fighting.mark(world, r);
             }
             let order = recover_order(planner, world, player, r, false, recall.from);
-            orders.extend(order.filter(|c| world.check(player, c).is_ok()));
+            planner.fighting.held.extend(order);
         }
         if recall.whole {
             whole.insert(recall.key);
         }
     }
-    (orders, whole)
+    whole
 }
 
 /// The organization at `r` marked as retreating with the members it has.
