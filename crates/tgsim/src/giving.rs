@@ -220,7 +220,7 @@ impl World {
                 || self.recruiting_unit(r).is_some()
                 || (organization.units.iter()).any(|&u| !self.units[u].airbase.hangar.is_empty())
         };
-        !carrier && !organization.uncommanded && (!self.lone(r) || works())
+        !carrier && !self.uncommanded_organization(r) && (!self.lone(r) || works())
     }
 
     /// Notes that `player` asked `to` for `asked` and tells them both.

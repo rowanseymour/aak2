@@ -1169,6 +1169,11 @@ impl World {
             return;
         };
         let u = self.organizations[r].units[delivery.released];
+        // Disbanded since, it has no more to come.
+        if self.units[u].left.is_some() {
+            delivery.released = self.organizations[r].units.len();
+            return;
+        }
         let (line, target) = (delivery.line, delivery.target);
         let at = delivery.drop_point(past);
         delivery.released += 1;
@@ -1321,6 +1326,10 @@ impl World {
             let Some(mut descent) = unit.descent else {
                 continue;
             };
+            if unit.left.is_some() {
+                unit.descent = None;
+                continue;
+            }
             if let Some(at) = descent.fall(fallen) {
                 (unit.position, unit.descent) = (at, Some(descent));
                 continue;
@@ -1481,6 +1490,33 @@ mod tests {
         (m.template, m.fighter) = ("plane".into(), Some(fighter));
         w.rules.raisable.insert(Id::from("plane"), plane);
         w
+    }
+
+    #[test]
+    fn a_resigned_sides_plane_flies_on_but_what_it_drops_goes() {
+        // `deliveries#delivery-side-resigns`, `deliveries#delivered-after-resigning`
+        let mut w = airfield_with_plane();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        run_until(&mut w, 60.0, |w| {
+            w.deliveries.first().is_some_and(|d| d.released == 1)
+        });
+        let u = w.deliveries[0].plane.expect("a plane");
+        let r = w.deliveries[0].organization().unwrap();
+        // It holds no place at an HQ, which would keep it.
+        w.organizations[r].hq = None;
+        w.fates.get_mut(&1).unwrap().resigned = true;
+        run_until(&mut w, 2.5, |w| w.destroyed(r));
+        assert!(w.gone_for_good(r));
+        run(&mut w, 1.0);
+        assert!(w.units[u].alive());
+        let units = w.organizations[r].units.clone();
+        assert!(
+            units
+                .iter()
+                .all(|&u| !w.units[u].alive() && w.units[u].descent.is_none())
+        );
+        run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+        assert!(!w.units[u].alive() && w.destroyed(r));
     }
 
     #[test]

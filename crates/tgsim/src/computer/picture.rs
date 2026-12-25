@@ -504,7 +504,7 @@ pub(super) fn counted(world: &World, r: usize) -> bool {
 pub(super) fn ours(world: &World, player: u32, r: usize) -> bool {
     let organization = &world.organizations[r];
     organization.owner == player
-        && !organization.uncommanded
+        && !world.uncommanded_organization(r)
         && counted(world, r)
         && world.computer_may_order(r)
 }

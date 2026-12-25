@@ -3226,8 +3226,7 @@ mod tests {
         w.apply(1, crate::testing::commission(0, "truck")).unwrap();
         run(&mut w, 2.0);
         assert!(w.in_trigger_state(hq, unloading));
-        w.apply(1, crate::Command::Stop { organization: 1 })
-            .unwrap();
+        crate::testing::by_trigger(&mut w, 1, crate::Command::Stop { organization: 1 });
         run(&mut w, 0.5);
         assert!(!w.in_trigger_state(hq, unloading));
     }

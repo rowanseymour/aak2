@@ -129,18 +129,18 @@ fn recruit_menu(out: &mut [Option<Entry>; SLOTS], recruits: &[(Menu, Offer)], me
 }
 
 /// Which of [`ORDERS`] the selection has: packed buildings move, stop and,
-/// one at a time, unpack; anything else has the rest, but only regiments
-/// run, and Move is for what moves, and Guard for regiments that do. What's
-/// unpacking has none, and with several selected an order shows while any
-/// of the rest has it, but those the data offers only to one thing
-/// selected alone don't. What isn't attached to an HQ can be disbanded,
-/// unless it's a lone unit with a construction part, as a battleship is;
-/// what is attached can detach from it instead, and while it fights
-/// Disband is greyed. What isn't engaged can attach to an
-/// HQ while some HQ of its side takes its kind, and where the game has
-/// heroes a company can take one on or let one go. Rout shows while any
-/// of them could rout now. Two or more have the Group Behavior switch of
-/// their current group, `behavior`, to flip.
+/// one at a time, unpack; anything else has the rest, but only regiments run,
+/// and Move is for what moves, and Guard for regiments that do. What's
+/// unpacking, or no player commands, has none, and with several selected an
+/// order shows while any of the rest has it, but those the data offers only
+/// to one thing selected alone don't. What isn't attached to an HQ can be
+/// disbanded, unless it's a lone unit with a construction part, as a
+/// battleship is; what is attached can detach from it instead, and while it
+/// fights Disband is greyed. What isn't engaged can attach to an HQ while
+/// some HQ of its side takes its kind, and where the game has heroes a
+/// company can take one on or let one go. Rout shows while any of them could
+/// rout now. Two or more have the Group Behavior switch of their current
+/// group, `behavior`, to flip.
 pub(crate) fn offered(
     sim: &tgsim::World,
     player: Option<u32>,
@@ -150,7 +150,7 @@ pub(crate) fn offered(
 ) -> [bool; ORDERS.len()] {
     let one = selected.len() == 1;
     let selected: Vec<usize> = (selected.iter().copied())
-        .filter(|&r| !sim.unpacking(r))
+        .filter(|&r| !sim.unpacking(r) && !sim.uncommanded_organization(r))
         .collect();
     let selected = &selected[..];
     let any = |f: &dyn Fn(&tgsim::Organization) -> bool| {
@@ -937,8 +937,11 @@ mod tests {
             w.check(1, &tgsim::Command::Disband { organization: 1 })
                 .is_ok()
         );
-        // With a regiment it runs.
+        // With a regiment it runs, but not for one no player commands.
         assert!(has(&w, &[0, 1], "retreat"));
+        w.organizations[0].uncommanded = true;
+        assert!(!has(&w, &[0, 1], "retreat") && has(&w, &[0, 1], "move"));
+        w.organizations[0].uncommanded = false;
         // Lone with a construction part, as a battleship is: no Disband.
         let mut w = crate::orders::testing::fresh_by(tgsim::Rules {
             constructed: [Id::from("soldier")].into(),

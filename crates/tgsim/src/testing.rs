@@ -115,6 +115,14 @@ pub(crate) fn move_to(w: &mut World, player: u32, organization: usize, to: [f32;
     .unwrap();
 }
 
+/// Gives `command` to one of `player`'s as a trigger does.
+pub(crate) fn by_trigger(w: &mut World, player: u32, command: crate::Command) {
+    w.triggers.ordering = true;
+    let given = w.apply(player, command);
+    w.triggers.ordering = false;
+    given.unwrap();
+}
+
 /// Players 1 and 2 at war on open ground 40 across, with nothing on it.
 pub(crate) fn open_ground() -> World {
     World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[])

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Notice, Outcome, State, World};
+use crate::{Command, Notice, Outcome, State, World};
 
 /// Game seconds played before sides are first judged, which gives them
 /// time to be given what they start with.
@@ -133,19 +133,34 @@ impl World {
         self.decide_spreading(player, false);
     }
 
-    /// Has what resigned sides still have go, once a second: each
-    /// organization disbanded once it can be and each building sold once
-    /// it can be. What can be neither stays.
+    /// Has what resigned sides still have go: each organization disbanded
+    /// once it can be, as it looks every so often, and each building sold
+    /// once it can be, looked at once a second. What can be neither stays
+    /// ([outcome#resigned-things-disband]).
+    ///
+    /// [outcome#resigned-things-disband]: ../../../docs/spec/outcome.toml
     pub(crate) fn clear_out_resigned(&mut self) {
-        let second = crate::staggered(self.time, self.step(), 0, crate::BEAT);
-        if !second || !self.fates.values().any(|f| f.resigned) {
+        if !self.fates.values().any(|f| f.resigned) {
             return;
         }
         for r in 0..self.organizations.len() {
-            let owner = self.organizations[r].owner;
-            if self.resigned(owner) && self.may_disband(owner, r).is_ok() {
-                self.disband(r);
+            if !self.resigned(self.organizations[r].owner) {
+                continue;
             }
+            let every = match self.doing_nothing(r) {
+                true => 2.0 * crate::BEAT,
+                false => crate::BEAT,
+            };
+            if !crate::staggered(self.time, self.step(), r, every) || !self.goes_resigned(r) {
+                continue;
+            }
+            match self.ferrying(r) {
+                true => self.order_boat(r, &Command::Disband { organization: r }),
+                false => self.disband(r),
+            }
+        }
+        if !crate::staggered(self.time, self.step(), 0, crate::BEAT) {
+            return;
         }
         for b in 0..self.buildings.len() {
             let owner = self.buildings[b].owner;
@@ -153,6 +168,22 @@ impl World {
                 self.sell(b);
             }
         }
+    }
+
+    /// Whether nothing about the organization at `r`, its side having
+    /// resigned, keeps it from disbanding, whether or not a player could
+    /// order it to. A ship's boat stays while its ship does
+    /// ([deliveries#delivery-side-resigns]).
+    ///
+    /// [deliveries#delivery-side-resigns]: ../../../docs/spec/deliveries.toml
+    fn goes_resigned(&self, r: usize) -> bool {
+        if self.unpacked_hq(r).is_some() {
+            return self.may_disband(self.organizations[r].owner, r).is_ok();
+        }
+        let boat = self.ferrying(r) && !self.destroyed(r);
+        (boat && !self.has_ship(r) || self.orderable(r))
+            && !self.organizations[r].routing()
+            && self.disposable(r)
     }
 
     /// Sets whether having nothing left defeats a side.
@@ -607,13 +638,39 @@ mod tests {
         let stop = Command::Stop { organization: 0 };
         assert_eq!(w.check(1, &stop), Err(crate::Refused::NotYours));
         assert_eq!(w.apply(1, stop), Err(crate::Refused::NotYours));
-        // It goes on the next whole second.
+        // The building goes on the next whole second, and the company,
+        // idle, at its next look.
         run(&mut w, 0.5);
         assert!(!w.destroyed(0));
+        assert_eq!(w.buildings[0].state, State::Standing);
+        run(&mut w, 1.0);
+        assert!(matches!(w.buildings[0].state, State::Sold(_)));
         run(&mut w, 1.0);
         assert!(w.destroyed(0));
-        assert!(matches!(w.buildings[0].state, State::Sold(_)));
         assert_eq!(w.buildings[1].state, State::Standing);
+    }
+
+    #[test]
+    fn a_resigned_sides_uncommanded_things_go_too_but_not_one_routing() {
+        // `outcome#resigned-things-disband`
+        let mut w = free_for_all();
+        company(&mut w, 1);
+        w.organizations[0].uncommanded = true;
+        let routing = w.organizations.len() - 1;
+        w.organizations[routing].mind = crate::Mind::Routing {
+            to: None,
+            until: f32::INFINITY,
+            retry: f32::INFINITY,
+        };
+        played(&mut w, &[1]);
+        run(&mut w, 2.0);
+        w.resign(1);
+        run(&mut w, 2.5);
+        assert!(w.destroyed(0));
+        assert!(!w.destroyed(routing));
+        w.organizations[routing].mind = crate::Mind::Steady;
+        run(&mut w, 2.5);
+        assert!(w.destroyed(routing));
     }
 
     #[test]
