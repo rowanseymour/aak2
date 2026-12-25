@@ -10,7 +10,8 @@ impl World {
     /// they're kept.
     pub fn idle_builders(&self, player: u32) -> Vec<usize> {
         (0..self.organizations.len())
-            .filter(|&r| self.organizations[r].owner == player && self.idle_worker(r))
+            .filter(|&r| self.organizations[r].owner == player)
+            .filter(|&r| !self.organizations[r].uncommanded && self.idle_worker(r))
             .collect()
     }
 

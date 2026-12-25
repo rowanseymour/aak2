@@ -1093,6 +1093,7 @@ mod tests {
         let body = crate::Body {
             shape: Shape::Circle { radius: 1.0 },
             water: true,
+            ethereal: false,
         };
         w.rules.bodies.insert("boat".into(), body);
         let mut company = raised_company(&mut w, 1);
@@ -1736,6 +1737,7 @@ mod tests {
         let body = crate::Body {
             shape: Shape::Circle { radius: 2.0 },
             water: true,
+            ethereal: false,
         };
         w.rules.bodies.insert("ship".into(), body);
         w.rules

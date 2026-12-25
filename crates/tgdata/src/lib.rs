@@ -2145,6 +2145,7 @@ mod tests {
                     "Things/things.tgi",
                     "[Thing Template=Actor]\n{\n\tIDS = house\n}\n\
                      [Thing Template=Actor]\n{\n\tIDS = block\n\t[Flags]\n\t{\n\t\tradar = false\n\t}\n}\n\
+                     [Thing Template=Actor]\n{\n\tIDS = money\n\t[Flags]\n\t{\n\t\tinvisible = true\n\t}\n}\n\
                      [Thing]\n{\n\tIDS = tree\n}\n",
                 ),
             ],

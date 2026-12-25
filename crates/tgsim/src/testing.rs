@@ -97,6 +97,7 @@ pub(crate) fn organization(
         experience: 0.0,
         efficiency: None,
         locked_bombard: false,
+        uncommanded: false,
         unpacks: None,
     }
 }
@@ -360,6 +361,7 @@ pub(crate) fn building(id: u32, owner: u32, position: [f32; 2]) -> tgmap::Buildi
         awake: false,
         stockpile: 0.0,
         states: Vec::new(),
+        uncommanded: false,
     }
 }
 
@@ -899,4 +901,16 @@ pub(crate) fn shift(w: &mut World, u: usize, at: [f32; 2]) {
     (unit.position, unit.previous) = (at, at);
     let r = unit.organization;
     put_organization(w, r, at);
+}
+
+/// An operation that summons `template`, which nobody commands if it's
+/// put down where it's aimed.
+pub(crate) fn summoning(template: &str) -> tgdata::Operation {
+    tgdata::Operation::Summon(tgdata::Summon {
+        template: Id::from(template),
+        main_land: false,
+        one_at_a_time: false,
+        unique: None,
+        controllable: false,
+    })
 }

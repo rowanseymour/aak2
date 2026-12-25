@@ -731,6 +731,7 @@ mod tests {
             main_land: false,
             one_at_a_time: false,
             unique,
+            controllable: true,
         };
         let reorganization = summon(Some(Id::from("reorganized")));
         assert!(!aimed(

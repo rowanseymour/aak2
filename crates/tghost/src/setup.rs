@@ -254,26 +254,22 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
     let operation_targets = game.ability_targets();
     let raisable = raising.raisable();
     let airlifts = game.airlifts();
-    // Only summons of regiments and units can be carried out.
-    operations.retain(|id, o| match o {
-        tgdata::Operation::Summon(s) => {
-            let kept = raisable.contains_key(&s.template);
-            if !kept {
-                debug!("can't carry out {id}: can't summon {}", s.template);
-            }
-            kept
+    // What can move is raised; anything else stands like a building.
+    let mut drops = HashMap::new();
+    operations.retain(|id, o| {
+        let tgdata::Operation::Summon(s) = o else {
+            return true;
+        };
+        if raisable.contains_key(&s.template) {
+            return true;
         }
-        _ => true,
+        let Some(building) = raising.building(&s.template) else {
+            debug!("can't carry out {id}: can't summon {}", s.template);
+            return false;
+        };
+        drops.insert(s.template.clone(), building);
+        true
     });
-    let dropped = operations.values().filter_map(|o| match o {
-        tgdata::Operation::Drop(template) => Some(template),
-        tgdata::Operation::Enchant(_)
-        | tgdata::Operation::Reveal { .. }
-        | tgdata::Operation::Steal(_)
-        | tgdata::Operation::Strike(_)
-        | tgdata::Operation::Summon(_) => None,
-    });
-    let drops = (dropped.filter_map(|t| Some((t.clone(), raising.building(t)?)))).collect();
     let markers = (game.operation_markers().into_iter())
         .filter(|(id, _)| operations.contains_key(id))
         .map(|(id, templates)| {
@@ -326,6 +322,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         counted_buildings: game.counted_buildings(),
         constructed: game.constructed(),
         ranked_with_regiments: game.ranked_with_regiments(),
+        uncommanded: game.uncommanded(),
         untold: game.untold(),
         economy: game.economy_rules(),
         supplies: game.supplies(),
@@ -379,6 +376,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
                 let body = tgsim::Body {
                     shape: b.shape,
                     water: b.water_based,
+                    ethereal: b.ethereal,
                 };
                 (id, body)
             })

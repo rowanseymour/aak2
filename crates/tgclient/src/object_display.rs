@@ -973,6 +973,7 @@ mod tests {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         };
         sim.add_buildings(&[hq]);
         sim

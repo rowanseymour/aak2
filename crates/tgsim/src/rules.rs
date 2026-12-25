@@ -35,6 +35,9 @@ pub struct Rules {
     /// The templates whose lone movers are selected along with regiments,
     /// such as a depot's truck.
     pub ranked_with_regiments: HashSet<Id>,
+    /// The templates of which no player commands a thing standing alone,
+    /// such as a supply drop's crate.
+    pub uncommanded: HashSet<Id>,
     /// The templates whose things are destroyed without anyone being told,
     /// such as a helper that reveals the map.
     pub untold: HashSet<Id>,
@@ -233,8 +236,8 @@ pub struct Rules {
     /// What a click can give each of `operations` on, by id; one missing
     /// takes anything.
     pub operation_targets: HashMap<Id, tgdata::Targets>,
-    /// What those operations drop, by template, each standing anywhere and
-    /// owned by nobody.
+    /// What those operations summon that can't move, such as a crate, by
+    /// template, each standing anywhere and owned by nobody.
     pub drops: HashMap<Id, tgmap::Building>,
     /// What each of `operations` puts down first where it's used, by id,
     /// each standing anywhere and owned by nobody.
@@ -407,6 +410,7 @@ impl Default for Rules {
             counted_buildings: HashSet::new(),
             constructed: HashSet::new(),
             ranked_with_regiments: HashSet::new(),
+            uncommanded: HashSet::new(),
             untold: HashSet::new(),
             economy: Default::default(),
             supplies: HashMap::new(),
@@ -542,4 +546,6 @@ pub struct Body {
     pub shape: tgdata::Shape,
     /// It floats, so stands on water rather than land.
     pub water: bool,
+    /// Nothing gets in its way where it's put.
+    pub ethereal: bool,
 }

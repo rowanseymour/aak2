@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use tgck::map::{COMPONENTS, Thing};
+use tgck::map::{COMPONENTS, Head, Thing};
 use tgdata::{DeployPoints, Fighter, Id, Ranges};
 
 use crate::Bodies;
@@ -41,6 +41,11 @@ pub struct Building {
     pub stockpile: f32,
     /// The states the map stores it in.
     pub states: Vec<Id>,
+    /// Whether it's marked as one no player commands
+    /// ([saved-games#load-uncommanded]).
+    ///
+    /// [saved-games#load-uncommanded]: ../../../docs/spec/saved-games.toml
+    pub uncommanded: bool,
     /// The organization it stands in, as a Division HQ's building does,
     /// without its members: packing puts the truck in the building's
     /// place there.
@@ -80,6 +85,7 @@ pub(crate) fn buildings(
                 awake: awake(t),
                 stockpile: actor.supply_stockpile().unwrap_or(0.0),
                 states: actor.state_ids().map(Id::from).collect(),
+                uncommanded: t.head.flags & Head::UNCOMMANDED != 0,
                 zone: zones.get(&template).copied(),
                 members: actor
                     .city()

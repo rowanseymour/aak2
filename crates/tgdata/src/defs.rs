@@ -1108,6 +1108,9 @@ pub struct Effect {
     pub targets: Option<String>,
     #[serde(default)]
     pub hide_from_tooltip: bool,
+    /// Whether players command what a summon puts down.
+    #[serde(default)]
+    pub controllable: bool,
     /// For a summon held to one at a time, the flag whatever its side owns
     /// mustn't have.
     pub unique_target_flags: Option<Id>,

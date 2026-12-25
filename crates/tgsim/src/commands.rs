@@ -11,11 +11,12 @@ use crate::{
 };
 
 impl World {
-    /// Whether `player` may give `organization` orders.
+    /// Whether `player` may give `organization` orders. A trigger's reach
+    /// even one no player commands.
     pub fn commands(&self, player: u32, organization: usize) -> bool {
         self.organizations
             .get(organization)
-            .is_some_and(|r| r.owner == player)
+            .is_some_and(|r| r.owner == player && (!r.uncommanded || self.triggers.ordering))
             && !self.destroyed(organization)
             && !self.flown(organization)
             && !self.ferrying(organization)
@@ -505,11 +506,12 @@ impl World {
         }
     }
 
-    /// The building, if `player`'s and standing.
+    /// The building, if `player`'s to command and standing.
     pub(crate) fn standing_for(&self, player: u32, building: usize) -> Result<&Building, Refused> {
         self.buildings
             .get(building)
             .filter(|b| b.owner == player && b.standing())
+            .filter(|_| self.triggers.ordering || !self.uncommanded(building))
             .ok_or(Refused::NotYours)
     }
 

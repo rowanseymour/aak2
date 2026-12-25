@@ -502,7 +502,11 @@ pub(super) fn counted(world: &World, r: usize) -> bool {
 /// Whether `player`'s computer player has the organization at `r` to
 /// give goals and orders to.
 pub(super) fn ours(world: &World, player: u32, r: usize) -> bool {
-    world.organizations[r].owner == player && counted(world, r) && world.computer_may_order(r)
+    let organization = &world.organizations[r];
+    organization.owner == player
+        && !organization.uncommanded
+        && counted(world, r)
+        && world.computer_may_order(r)
 }
 
 /// Whether the organization at `r` stands as a building does: one of its

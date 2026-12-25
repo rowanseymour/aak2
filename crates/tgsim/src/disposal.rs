@@ -13,7 +13,7 @@ impl World {
     }
 
     /// Whether the organization at `r` ranks with regiments in a
-    /// selection: any regiment, and a lone unit whose template says so but
+    /// selection: any regiment a player commands, and a lone unit whose template says so but
     /// for a delivery's boat or plane ([selection#kinds]).
     ///
     /// [selection#kinds]: ../../../docs/spec/selection.toml
@@ -21,7 +21,20 @@ impl World {
         let organization = &self.organizations[r];
         let boat = || (organization.units.iter()).any(|&u| self.boat_of(u).is_some());
         let ranked = &self.rules.ranked_with_regiments;
+        if organization.uncommanded {
+            return false;
+        }
         !self.lone(r) || (ranked.contains(&organization.template) && !boat() && !self.flown(r))
+    }
+
+    /// Whether no player commands the building at `b`, even its owner
+    /// ([selection#uncommanded-things]).
+    ///
+    /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
+    pub fn uncommanded(&self, b: usize) -> bool {
+        let building = &self.buildings[b];
+        let alone = building.organization.is_none();
+        building.uncommanded || (alone && self.rules.uncommanded.contains(&building.template))
     }
 
     /// Whether `player` may disband `organization` now. A lone unit can be

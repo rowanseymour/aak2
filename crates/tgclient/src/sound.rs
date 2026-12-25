@@ -1343,6 +1343,7 @@ mod tests {
         let body = tgsim::Body {
             shape: tgdata::Shape::Circle { radius: 1.0 },
             water: true,
+            ethereal: false,
         };
         rules.bodies.insert(sim.units[0].template.clone(), body);
         let sim = crate::orders::testing::fresh_by(rules);

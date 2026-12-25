@@ -1848,7 +1848,9 @@ types:
         doc: |
           Bit 3 marks things placed automatically rather than by hand, such
           as scenery scattered with painted terrain, shoreline waves and
-          random maps' placements; moving one clears it. The other bits of
+          random maps' placements; moving one clears it. Bit 2 marks a thing
+          no player commands (`docs/spec/saved-games.toml`, rule
+          `load-uncommanded`), so only saved games set it. The other bits of
           the low byte are clear in shipped maps. Bits 8-25 copy its
           template's `[Flags]` when saved, a bit each: 8 radar,
           9 tributable, 10 blocking, 11 invulnerable, 12 flying,

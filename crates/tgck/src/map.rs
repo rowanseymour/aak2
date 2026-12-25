@@ -926,6 +926,11 @@ pub struct Head {
     pub flags: u32,
 }
 
+impl Head {
+    /// The one of `flags` that marks a thing no player commands.
+    pub const UNCOMMANDED: u32 = 1 << 2;
+}
+
 impl Placement {
     pub(super) fn parse(rec: &mut Cursor) -> Result<Self> {
         rec.expect("placement version", PLACEMENT_VERSION)?;

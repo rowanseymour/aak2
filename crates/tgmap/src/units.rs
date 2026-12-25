@@ -364,6 +364,11 @@ pub struct Organization {
     /// Whether its layout has a locked slot it names a unit type with a
     /// bombarding weapon for, which has it shell what it's told to attack.
     pub locked_bombard: bool,
+    /// Whether it's marked as one no player commands
+    /// ([saved-games#load-uncommanded]).
+    ///
+    /// [saved-games#load-uncommanded]: ../../../docs/spec/saved-games.toml
+    pub uncommanded: bool,
 }
 
 impl Organization {
@@ -644,6 +649,7 @@ pub(crate) fn organizations(
             organization.leader = stored_leader(stored, &held);
             organization.morale = stored.morale;
             organization.experience = experience(t);
+            organization.uncommanded = t.head.flags & tgck::map::Head::UNCOMMANDED != 0;
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
@@ -1045,6 +1051,7 @@ impl Recruits {
             awake: false,
             stockpile: 0.0,
             states: Vec::new(),
+            uncommanded: false,
         })
     }
 
@@ -1211,6 +1218,7 @@ fn one_place(ranges: Ranges) -> Organization {
         experience: 0.0,
         efficiency: None,
         locked_bombard: false,
+        uncommanded: false,
         unpacks: None,
     }
 }
@@ -1416,6 +1424,33 @@ mod tests {
     fn refuses_layouts_that_miss_members() {
         let slots = ["rifle".to_string(), String::new(), "captain".to_string()];
         assert!(arrange(&whole(&layout(), &slots), 4).is_none());
+    }
+
+    #[test]
+    fn a_saved_regiment_nobody_commands_loads_as_one() {
+        // `saved-games#load-uncommanded`
+        use crate::fixtures::{placed, stored_organization};
+        let bodies = HashMap::from([(
+            Id::from("rifle"),
+            Body {
+                speed: Some(3.0),
+                ..Body::default()
+            },
+        )]);
+        for flags in [0, tgck::map::Head::UNCOMMANDED] {
+            let stored = stored_organization("line", vec![placed(2, "rifle", 0, None, None)]);
+            let mut squad = placed(1, "squad", 2, None, Some(stored));
+            squad.head.flags = flags;
+            let loaded = organizations(
+                &[squad],
+                &bodies,
+                &HashMap::new(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &mut (1000..),
+            );
+            assert_eq!(loaded[0].uncommanded, flags != 0);
+        }
     }
 
     /// A squad of `layout()` placed on a map, with a rifle in the front

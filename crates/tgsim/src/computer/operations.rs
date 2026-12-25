@@ -315,7 +315,6 @@ impl Weighing<'_> {
                         let spot = crate::at_angle(here, angle, off);
                         let spot = match operation {
                             Some(Operation::Summon(summon)) => world.summon_spot(summon, spot),
-                            Some(Operation::Drop(template)) => world.drop_spot(template, spot),
                             _ => Some(spot),
                         };
                         if let Some(spot) = spot.filter(|&s| world.on_map(s)) {
