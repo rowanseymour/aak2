@@ -24,6 +24,8 @@ pub struct SupplyRules {
     /// What attaching a regiment to an HQ costs, as a share of what
     /// recruiting it does.
     pub attach_cost: f32,
+    /// Whether lone units with a rate to lose health at out of supply do.
+    pub lone_units_wear: bool,
 }
 
 impl Default for SupplyRules {
@@ -35,6 +37,7 @@ impl Default for SupplyRules {
             morale_bonus: 0.5,
             under_siege: true,
             attach_cost: 0.0,
+            lone_units_wear: false,
         }
     }
 }
@@ -298,6 +301,7 @@ impl GameData {
             morale_bonus: self.svar_or(|v| v.morale_supply_bonus, default.morale_bonus),
             under_siege: self.svar_or(|v| v.supply_provide_under_siege, default.under_siege),
             attach_cost: self.svar_or(|v| v.hq_attach_cost_percentage, default.attach_cost),
+            lone_units_wear: self.svar_or(|v| v.unit_supply_enabled, default.lone_units_wear),
         }
     }
 

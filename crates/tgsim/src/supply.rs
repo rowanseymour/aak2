@@ -310,6 +310,18 @@ impl World {
             && !organization.in_supply
     }
 
+    /// Whether the organization at `r` is a lone unit judged for supply
+    /// ([supply#what-is-judged]) and, as of its last look, out of it.
+    ///
+    /// [supply#what-is-judged]: ../../../docs/spec/supply.toml
+    pub(crate) fn lone_out_of_supply(&self, r: usize) -> bool {
+        let organization = &self.organizations[r];
+        self.lone_shortfall_damage(r).is_some()
+            && !self.destroyed(r)
+            && !organization.arriving
+            && !organization.in_supply
+    }
+
     /// Whether anything has the organization at `r` as a target of its
     /// engagement.
     pub(crate) fn engaged_by(&self, r: usize) -> bool {
@@ -497,10 +509,14 @@ impl World {
                 self.organizations[r].in_supply = false;
                 if let Some(rate) = self.lone_shortfall_damage(r).filter(|_| present) {
                     let owner = self.organizations[r].owner;
+                    let sided = self.contends(owner);
+                    let in_supply = sided && self.supplied(owner, self.leader_position(r));
+                    self.organizations[r].in_supply = in_supply;
                     let short = *shorts.entry(owner).or_insert_with(|| self.short(owner));
-                    if short.is_some()
-                        && self.contends(owner)
-                        && !self.supplied(owner, self.leader_position(r))
+                    if self.rules.supply_rules.lone_units_wear
+                        && sided
+                        && !in_supply
+                        && short.is_some()
                     {
                         self.wear(r, rate);
                     }
@@ -1446,6 +1462,7 @@ mod tests {
         assert!(w.lone(0));
         let template = w.organizations[0].template.clone();
         w.rules.unit_shortfall_damage.insert(template, 0.05);
+        w.rules.supply_rules.lone_units_wear = true;
         let u = w.organizations[0].units[0];
         (w, u)
     }
@@ -1477,6 +1494,35 @@ mod tests {
         run(&mut w, 3.0);
         assert!(w.short(1).is_none());
         assert_eq!(w.units[u].health, 100.0);
+
+        let (mut w, u) = short_with_a_lone_unit();
+        w.rules.supplies.clear();
+        w.rules.supply_rules.lone_units_wear = false;
+        run(&mut w, 3.0);
+        assert!(w.short(1).is_some() && w.lone_out_of_supply(0));
+        assert_eq!(w.units[u].health, 100.0);
+    }
+
+    #[test]
+    fn lone_units_with_a_rate_hold_out_of_supply_whether_or_not_their_side_is_short() {
+        let (mut w, u) = short_with_a_lone_unit();
+        w.set_stockpile(1, 1000.0);
+        let state = Id::from(crate::states::OUT_OF_SUPPLY);
+        let holds = |w: &World| {
+            let held = [w.unit_states(u), w.organization_states(0)];
+            held.map(|s| s.contains(&state))
+        };
+        run(&mut w, 1.0);
+        assert_eq!(holds(&w), [false, false]);
+        w.rules.supplies.clear();
+        w.buildings.iter_mut().for_each(|b| b.supply.zone = None);
+        run(&mut w, 1.0);
+        assert!(w.short(1).is_none());
+        assert_eq!(holds(&w), [true, true]);
+        // One with no rate isn't judged, and never holds it.
+        w.rules.unit_shortfall_damage.clear();
+        run(&mut w, 1.0);
+        assert_eq!(holds(&w), [false, false]);
     }
 
     #[test]

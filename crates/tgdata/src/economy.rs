@@ -463,9 +463,6 @@ impl GameData {
     /// outside any regiment and out of supply, while its side can't pay its
     /// upkeep, for those that lose any, by template id.
     pub fn unit_shortfall_damage(&self) -> HashMap<Id, f32> {
-        if !self.svar_or(|v| v.unit_supply_enabled, false) {
-            return HashMap::new();
-        }
         self.by_template(|t| {
             t.body_component
                 .as_ref()?
@@ -773,20 +770,24 @@ mod tests {
             );
             let mut game = crate::tests::empty();
             game.add_depot(&dir).unwrap();
-            let rates = game.unit_shortfall_damage();
+            let read = (
+                game.unit_shortfall_damage(),
+                game.supply_rules().lone_units_wear,
+            );
             std::fs::remove_dir_all(&dir).unwrap();
-            rates
+            read
         };
         let on = rates(
             "unit-supply-on",
             "[SVars]\n{\n\tflag UnitSupplyEnabled = true\n}\n",
         );
-        assert_eq!(on, HashMap::from([(Id::from("battleship"), 0.05)]));
+        let battleship = HashMap::from([(Id::from("battleship"), 0.05)]);
+        assert_eq!(on, (battleship.clone(), true));
         let off = rates(
             "unit-supply-off",
             "[SVars]\n{\n\tbool UnitSupplyEnabled = false\n}\n",
         );
-        assert!(off.is_empty());
+        assert_eq!(off, (battleship, false));
     }
 
     /// The templates resources are defined with, as AA and Kohan II have
