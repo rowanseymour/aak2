@@ -416,6 +416,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             .map(|(n, b)| (n, b.len()))
             .collect(),
         resupply_rates: game.resupply_rates(),
+        unit_shortfall_damage: game.unit_shortfall_damage(),
         resupplying: game.resupplying(),
         busy_states: game.busy_states(),
         state_priorities: game.state_priorities(),

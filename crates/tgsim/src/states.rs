@@ -95,8 +95,8 @@ impl World {
     /// falling ([`World::stance_states`]), and one off the map without
     /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or
     /// engaged in its place, and any of under siege and falling; a boat is
-    /// also unloading while what it put out walks to its place
-    /// ([triggers#state-holders]).
+    /// also unloading while what it put out walks to its place, and a lone
+    /// unit judged for supply may be out of it ([triggers#state-holders]).
     ///
     /// [triggers#state-holders]: ../../../docs/spec/triggers.toml
     pub fn unit_states(&self, u: usize) -> Vec<Id> {
@@ -110,9 +110,15 @@ impl World {
         let boat = self.boat_of(u).map(|b| &self.boats[b]);
         let unloading = unit.alive() && boat.is_some_and(|b| b.holding_unloading());
         let unloading = unloading.then_some(UNLOADING);
-        (activity.into_iter().chain(held).chain(unloading))
-            .map(Id::from)
-            .collect()
+        let lacking = unit.alive() && self.lone_out_of_supply(unit.organization);
+        let lacking = lacking.then_some(OUT_OF_SUPPLY);
+        (activity
+            .into_iter()
+            .chain(held)
+            .chain(unloading)
+            .chain(lacking))
+        .map(Id::from)
+        .collect()
     }
 
     /// Every state the organization at `r` is in. One destroyed is in none
@@ -129,7 +135,10 @@ impl World {
         let primary = organization.primary.and_then(|p| organization.units.get(p));
         let also = [
             (EXHAUSTED, organization.mind == crate::Mind::Exhausted),
-            (OUT_OF_SUPPLY, self.lacks_supply(r)),
+            (
+                OUT_OF_SUPPLY,
+                self.lacks_supply(r) || self.lone_out_of_supply(r),
+            ),
             (tgdata::ENTRENCHED, self.entrenched(r)),
             (UNPACKED, unpacked),
             (TARGETED, organization.targeted),

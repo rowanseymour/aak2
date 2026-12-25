@@ -459,6 +459,18 @@ impl GameData {
         })
     }
 
+    /// The share of its health a thing of each template loses a second,
+    /// outside any regiment and out of supply, while its side can't pay its
+    /// upkeep, for those that lose any, by template id.
+    pub fn unit_shortfall_damage(&self) -> HashMap<Id, f32> {
+        self.by_template(|t| {
+            t.body_component
+                .as_ref()?
+                .unit_shortfall_damage_rate
+                .filter(|&r| r > 0.0)
+        })
+    }
+
     /// The share of its health each template gets back a second in
     /// supply, for those that get any, by template id.
     pub fn resupply_rates(&self) -> HashMap<Id, f32> {
@@ -737,6 +749,45 @@ mod tests {
              \t[Modifier]\n\t{\n\t\ttype = FLAG\n\t\tmodifier_flag = NO_UPKEEP\n\t}\n}\n",
         );
         assert_eq!(not_disposable(&free), None);
+    }
+
+    #[test]
+    fn things_outside_regiments_wear_away_only_where_the_settings_say() {
+        let rates = |name: &str, svars: &str| {
+            let dir = crate::tests::folder(
+                name,
+                &[
+                    ("index.lst", "Game/SVars.tgi\nObjects/ships.tgi\n"),
+                    ("Game/SVars.tgi", svars),
+                    (
+                        "Objects/ships.tgi",
+                        "[Thing]\n{\n\tIDS = battleship\n\t[BodyComponent]\n\t{\n\
+                         \t\tunit_shortfall_damage_rate = 0.05\n\t}\n}\n\
+                         [Thing]\n{\n\tIDS = destroyer\n\t[BodyComponent]\n\t{\n\
+                         \t\tunit_shortfall_damage_rate = 0\n\t}\n}\n",
+                    ),
+                ],
+            );
+            let mut game = crate::tests::empty();
+            game.add_depot(&dir).unwrap();
+            let read = (
+                game.unit_shortfall_damage(),
+                game.supply_rules().lone_units_wear,
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+            read
+        };
+        let on = rates(
+            "unit-supply-on",
+            "[SVars]\n{\n\tflag UnitSupplyEnabled = true\n}\n",
+        );
+        let battleship = HashMap::from([(Id::from("battleship"), 0.05)]);
+        assert_eq!(on, (battleship.clone(), true));
+        let off = rates(
+            "unit-supply-off",
+            "[SVars]\n{\n\tbool UnitSupplyEnabled = false\n}\n",
+        );
+        assert_eq!(off, (battleship, false));
     }
 
     /// The templates resources are defined with, as AA and Kohan II have

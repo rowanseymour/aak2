@@ -266,6 +266,9 @@ pub struct Rules {
     /// The share of its health each template gets back a second in
     /// supply, by template.
     pub resupply_rates: HashMap<Id, f32>,
+    /// The share of its health a lone unit of each template loses a second
+    /// out of supply while its side can't pay its upkeep, by template.
+    pub unit_shortfall_damage: HashMap<Id, f32>,
     /// Whether a regiment may resupply doing each activity, by the
     /// [`World::activity`](crate::World::activity) naming it. One not
     /// listed allows it.
@@ -494,6 +497,7 @@ impl Default for Rules {
             nations: HashMap::new(),
             badges: HashMap::new(),
             resupply_rates: HashMap::new(),
+            unit_shortfall_damage: HashMap::new(),
             resupplying: HashMap::new(),
             busy_states: HashSet::new(),
             state_priorities: HashMap::new(),
