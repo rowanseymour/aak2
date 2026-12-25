@@ -26,7 +26,7 @@ won it. [Playtesting](playtesting.md) says how agents play, and
 | Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |
 |---|:-:|:-:|:-:|---|---|
 | El Alamein | 🟩 | 🟩 | ⬜ | 2026-12-23 |  |
-| Guadalcanal | 🟩 | ⬜ | ⬜ |  |  |
+| Guadalcanal | 🟩 | 🟩 | ⬜ | 2026-12-25 ([8eb4b16](https://github.com/rowanseymour/aak2/commit/8eb4b16)) |  |
 | Stalingrad | ⬜ | ⬜ | ⬜ |  |  |
 | Kursk | ⬜ | ⬜ | ⬜ |  |  |
 | Monte Cassino | ⬜ | ⬜ | ⬜ |  |  |
