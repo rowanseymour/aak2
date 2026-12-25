@@ -46,6 +46,9 @@ pub(super) struct Memory {
     /// Each region's influence, its side's own and its enemies', as its
     /// strength picture last had it.
     strength: Vec<(f32, f32)>,
+    /// How many of the map's sides, in its order, reach the last to have
+    /// had a thing that can't move in each region.
+    fixed_sides: HashMap<usize, usize>,
 }
 
 impl Memory {
@@ -93,6 +96,31 @@ impl Memory {
         self.strength = (0..picture.owned.len())
             .map(|g| (picture.owned[g], picture.enemy[g] + picture.enemy_static[g]))
             .collect();
+    }
+
+    /// Notes which sides have things that can't move in each region now.
+    pub fn note_fixed(&mut self, world: &World) {
+        let buildings = (0..world.buildings.len())
+            .filter(|&b| world.buildings[b].standing())
+            .map(Piece::Building);
+        let organizations = (0..world.organizations.len())
+            .filter(|&r| counted(world, r) && picture::fixed(world, r))
+            .map(Piece::Organization);
+        for piece in buildings.chain(organizations) {
+            let owner = world.piece_owner(piece);
+            let side = world.sides.players.iter().position(|p| p.id == owner);
+            let region = world.regions.at(world.middle(piece));
+            if let (Some(side), Some(region)) = (side, region) {
+                let sides = self.fixed_sides.entry(region).or_default();
+                *sides = (*sides).max(side + 1);
+            }
+        }
+    }
+
+    /// How many of the map's sides, in its order, weigh what's in `region`:
+    /// those up to the last to have had a thing that can't move there.
+    fn fixed_sides(&self, region: usize) -> usize {
+        self.fixed_sides.get(&region).copied().unwrap_or(0)
     }
 
     /// Keeps the region each explore goal carried out this think chose,
@@ -247,35 +275,37 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         .collect()
 }
 
-/// A goal for each region holding its or its allies' things, weighed by
-/// the threat to the one most worth defending there, an ally's for less
-/// ([computer-players#region-defend-priority]), and sending units to it
-/// ([computer-players#region-defend-flares]).
+/// A goal for each region holding its or its allies' things that can't
+/// move, weighed by the threat to them
+/// ([computer-players#region-defend-priority]), and sending units to the
+/// one it finds most worth defending, or where there's none, to the
+/// strongest flare ([computer-players#region-defend-flares]).
 ///
 /// [computer-players#region-defend-priority]: ../../../../docs/spec/computer-players.toml
 /// [computer-players#region-defend-flares]: ../../../../docs/spec/computer-players.toml
 fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
+    planner.fighting.note_fixed(picture.world);
     let ego = planner.ego();
-    let d = &ego.goal_engine.combat.defend_priority;
-    let ally = ego
-        .goal_engine
-        .combat
-        .teamwork
-        .defend_friendly_kingdom_actor_multiplier;
+    let combat = &ego.goal_engine.combat;
+    let d = &combat.defend_priority;
+    let ally = combat.teamwork.defend_friendly_kingdom_actor_multiplier;
     let world = picture.world;
-    // Each region's most valuable thing of its own and of its allies'.
-    // The rest of the priority is the region's, so the most valuable of
-    // each is the one most worth defending.
-    let mut things: BTreeMap<usize, [Option<(Piece, f32)>; 2]> = BTreeMap::new();
+    // Each side's most valuable thing in each region.
+    let mut things: BTreeMap<usize, HashMap<u32, (Piece, f32)>> = BTreeMap::new();
     for piece in defended(picture) {
         let Some(region) = picture.region(world.middle(piece)) else {
             continue;
         };
-        let theirs = usize::from(world.piece_owner(piece) != picture.player);
-        let worth = defend_worth(ego, picture, piece);
-        let best = &mut things.entry(region).or_default()[theirs];
-        if best.is_none_or(|(_, w)| worth > w) {
-            *best = Some((piece, worth));
+        let worth = libm::powf(
+            piece_worth(ego, picture, piece, Parts::MILITARY).max(0.0),
+            d.economic_value_exponent,
+        ) * d.economic_value_multiplier;
+        let best = things.entry(region).or_default();
+        let best = best
+            .entry(world.piece_owner(piece))
+            .or_insert((piece, worth));
+        if worth > best.1 {
+            *best = (piece, worth);
         }
     }
     // Defend flares on places and buildings feed their own region's goal,
@@ -296,32 +326,25 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut out = Vec::new();
     for region in regions {
         let flares = flared.get(&region).map_or(&[][..], Vec::as_slice);
-        let (priority, to) = match things.get(&region) {
-            Some(things) => {
-                let learnt =
-                    (planner.learning).defend_factor(picture, region, &enemy, &ego.learning);
-                // Its own thing first, which an ally's only beats by more.
-                let (priority, piece) = (things.iter().zip([1.0, ally]))
-                    .filter_map(|(best, share)| best.map(|(p, w)| (p, w, share)))
-                    .map(|(piece, worth, share)| {
-                        (
-                            defend_priority(picture, d, region, worth) * learnt * share,
-                            piece,
-                        )
-                    })
-                    .reduce(|a, b| if b.0 > a.0 { b } else { a })
-                    .expect("a region with things has one");
-                (priority, world.middle(piece))
-            }
-            None => {
-                let Some(f) = flares
-                    .iter()
-                    .max_by(|a, b| a.priority.total_cmp(&b.priority))
-                else {
-                    continue;
-                };
-                (0.0, f.at)
-            }
+        let (priority, piece) = things.get(&region).map_or((0.0, None), |things| {
+            let mut threat = threat(picture, d, region);
+            threat.factor *=
+                (planner.learning).defend_factor(picture, region, &enemy, &ego.learning);
+            let friends = (world.sides.players.iter())
+                .take(planner.fighting.fixed_sides(region))
+                .filter(|p| world.sides.friendly(picture.player, p.id))
+                .map(|p| {
+                    let share = if p.id == picture.player { 1.0 } else { ally };
+                    (things.get(&p.id).copied(), share)
+                });
+            most_worth_defending(friends, &threat)
+        });
+        let flare = (flares.iter()).max_by(|a, b| a.priority.total_cmp(&b.priority));
+        // What comes to nothing isn't something to defend.
+        let to = match (piece.filter(|_| priority > 0.0), flare) {
+            (Some(piece), _) => world.middle(piece),
+            (None, Some(f)) => f.at,
+            (None, None) => continue,
         };
         out.push(Goal {
             key: Key::Defend(region),
@@ -339,8 +362,38 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// The things a computer player defends: its own buildings and
-/// regiments, and its allies'.
+/// What a region's threat makes of the worth of what's there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Threat {
+    added: f32,
+    factor: f32,
+}
+
+/// The priority of defending a region, before flares, and the thing there
+/// to defend, from each of `friends` in the map's order of sides: its most
+/// valuable thing there, if any, with what that's worth, and its share of
+/// the priority. Each side weighs the threat again on what those before it
+/// came to ([computer-players#region-defend-side-by-side]).
+///
+/// [computer-players#region-defend-side-by-side]: ../../../../docs/spec/computer-players.toml
+fn most_worth_defending(
+    friends: impl Iterator<Item = (Option<(Piece, f32)>, f32)>,
+    threat: &Threat,
+) -> (f32, Option<Piece>) {
+    let (mut priority, mut chosen) = (0.0, None);
+    for (thing, share) in friends {
+        if let Some((piece, worth)) = thing.filter(|&(_, worth)| worth > priority) {
+            (priority, chosen) = (worth, Some(piece));
+        }
+        if priority > 0.0 {
+            priority = (priority + threat.added) * threat.factor * share;
+        }
+    }
+    (priority, chosen)
+}
+
+/// The things a computer player defends: its own and its allies' that
+/// can't move, buildings and regiments.
 fn defended<'p>(picture: &'p Picture) -> impl Iterator<Item = Piece> + 'p {
     let world = picture.world;
     let allied =
@@ -357,22 +410,17 @@ fn defended<'p>(picture: &'p Picture) -> impl Iterator<Item = Piece> + 'p {
     let organizations = (0..world.organizations.len())
         .filter(move |&r| counted(world, r) && allied(world.organizations[r].owner))
         .map(Piece::Organization);
-    own.chain(buildings).chain(organizations)
+    (own.chain(buildings).chain(organizations)).filter(move |&piece| match piece {
+        Piece::Organization(r) => picture::fixed(world, r),
+        Piece::Building(_) => true,
+    })
 }
 
-/// A region's defend priority, before flares, with `worth` the most its
-/// thing there is worth.
-fn defend_priority(
-    picture: &Picture,
-    d: &tgdata::sai::DefendPriority,
-    region: usize,
-    worth: f32,
-) -> f32 {
+/// The threat to `region`, but for what's been learnt.
+fn threat(picture: &Picture, d: &tgdata::sai::DefendPriority, region: usize) -> Threat {
     let world = picture.world;
     let enemy = picture.enemy[region] + picture.enemy_static[region];
-    let mut priority = libm::powf(worth.max(0.0), d.economic_value_exponent)
-        * d.economic_value_multiplier
-        + libm::powf(enemy, d.enemy_influence_exponent) * d.enemy_influence_multiplier
+    let added = libm::powf(enemy, d.enemy_influence_exponent) * d.enemy_influence_multiplier
         + libm::powf(
             picture.enemy_border[region],
             d.enemy_border_influence_exponent,
@@ -389,15 +437,15 @@ fn defend_priority(
             && picture.enemy_of(world.organizations[unit.organization].owner)
             && crate::within(unit.position, centre, d.enemy_forces_threat_distance)
     });
+    let mut factor = 1.0;
     if threatened {
-        priority *= d.enemy_forces_bonus;
+        factor *= d.enemy_forces_bonus;
     }
-    // With no friendly strength there, it's at risk even with no enemy.
-    let friendly = picture.friendly[region] + picture.friendly_static[region];
-    if friendly <= 0.0 || enemy >= d.capture_risk_ratio * friendly {
-        priority *= d.capture_risk_bonus;
+    // However strong its own side is there: computer-players#defend-capture-risk
+    if enemy > 0.0 {
+        factor *= d.capture_risk_bonus;
     }
-    priority
+    Threat { added, factor }
 }
 
 /// A goal for each enemy thing flared for attack, by its allies since it
@@ -1544,7 +1592,8 @@ fn share_out(
 mod tests {
     use tgdata::sai::{DefendPriority, DistanceFactor};
 
-    use super::{defend_priority, distance_factor, recover_spot, slid};
+    use super::{Threat, distance_factor, most_worth_defending, recover_spot, slid, threat};
+    use crate::Piece;
     use crate::computer::picture::Picture;
 
     #[test]
@@ -1593,8 +1642,8 @@ mod tests {
         assert_eq!(distance_factor(&uncapped, 500.0), Some(0.7));
     }
 
-    #[test]
-    fn a_region_with_no_strength_of_either_side_is_at_risk_of_capture() {
+    /// Player 1's headquarters, with the whole map one region.
+    fn one_region() -> crate::World {
         let mut w = crate::testing::headquarters();
         let side = w.pathing.size();
         let whole = tgmap::Region {
@@ -1603,29 +1652,105 @@ mod tests {
             island: None,
         };
         w.regions = std::sync::Arc::new(tgmap::Regions::laid_out(&w.pathing, vec![whole]));
+        w
+    }
+
+    #[test]
+    fn any_enemy_strength_in_a_region_puts_it_at_risk_of_capture() {
+        let w = one_region();
         let mut picture = Picture::new(&w, 1, &mut Vec::new());
-        let region = (picture.region(w.buildings[0].position)).expect("in a region");
-        for strength in [&mut picture.friendly, &mut picture.friendly_static] {
+        for strength in [
+            &mut picture.friendly,
+            &mut picture.friendly_static,
+            &mut picture.friendly_border,
+            &mut picture.enemy,
+            &mut picture.enemy_static,
+            &mut picture.enemy_border,
+        ] {
             strength.fill(0.0);
         }
-        for strength in [&mut picture.enemy, &mut picture.enemy_static] {
-            strength.fill(0.0);
-        }
-        picture.enemy_border.fill(0.0);
         let d = DefendPriority::default();
-        // 100^0.5 × 2, doubled.
-        assert_eq!(defend_priority(&picture, &d, region, 100.0), 40.0);
-        picture.friendly[region] = 1.0;
-        assert_eq!(defend_priority(&picture, &d, region, 100.0), 20.0);
+        let at = |picture: &Picture, d: &DefendPriority| {
+            let t = threat(picture, d, 0);
+            (t.added, t.factor)
+        };
+        assert_eq!(at(&picture, &d), (0.0, 1.0));
+        picture.enemy[0] = 2.0;
+        assert_eq!(at(&picture, &d), (1.0, 2.0));
+        picture.friendly[0] = 1000.0;
+        assert_eq!(at(&picture, &d), (1.0, 2.0));
         // Its own side's border takes 3^2 × 0.5 off where the mood says so.
-        picture.friendly_border[region] = 3.0;
-        assert_eq!(defend_priority(&picture, &d, region, 100.0), 20.0);
+        picture.friendly_border[0] = 3.0;
         let d = DefendPriority {
             friendly_border_influence_exponent: 2.0,
             friendly_border_influence_multiplier: -0.5,
             ..d
         };
-        assert_eq!(defend_priority(&picture, &d, region, 100.0), 15.5);
+        assert_eq!(at(&picture, &d), (-3.5, 2.0));
+    }
+
+    #[test]
+    fn each_ally_weighs_the_threat_again() {
+        let (own, theirs) = (Piece::Building(0), Piece::Building(1));
+        let threat = Threat {
+            added: 10.0,
+            factor: 2.0,
+        };
+        let most = |sides: &[(Option<(Piece, f32)>, f32)]| {
+            most_worth_defending(sides.iter().copied(), &threat)
+        };
+        let mine = (Some((own, 20.0)), 1.0);
+        assert_eq!(most(&[mine]), (60.0, Some(own)));
+        // An ally after it cuts it, with nothing there or something worth
+        // less than what it came to; one before it with nothing doesn't.
+        assert_eq!(most(&[mine, (None, 0.5)]), (70.0, Some(own)));
+        assert_eq!(
+            most(&[mine, (Some((theirs, 50.0)), 0.5)]),
+            (70.0, Some(own))
+        );
+        assert_eq!(most(&[(None, 0.5), mine]), (60.0, Some(own)));
+        // One worth more than it came to is defended instead.
+        assert_eq!(
+            most(&[mine, (Some((theirs, 90.0)), 0.5)]),
+            (100.0, Some(theirs))
+        );
+        // Below 0 it's weighed no more.
+        let relief = Threat {
+            added: -30.0,
+            factor: 2.0,
+        };
+        let sides = [mine, (None, 0.5)];
+        assert_eq!(most_worth_defending(sides.into_iter(), &relief).0, -20.0);
+    }
+
+    #[test]
+    fn a_region_remembers_the_last_side_to_have_had_something_fixed_there() {
+        let mut w = one_region();
+        let mut memory = super::Memory::default();
+        assert_eq!(memory.fixed_sides(0), 0);
+        memory.note_fixed(&w);
+        assert_eq!(memory.fixed_sides(0), 1);
+        w.add_buildings(&[crate::testing::building(90, 3, [40.0, 40.0])]);
+        memory.note_fixed(&w);
+        assert_eq!(memory.fixed_sides(0), 3);
+        w.buildings[1].owner = 1;
+        memory.note_fixed(&w);
+        assert_eq!(memory.fixed_sides(0), 3);
+    }
+
+    #[test]
+    fn only_what_cannot_move_is_defended() {
+        let mut w = one_region();
+        for owner in [1, 3] {
+            let mut truck = crate::testing::truck();
+            truck.owner = owner;
+            w.add_organization(&truck);
+        }
+        let picture = Picture::new(&w, 1, &mut Vec::new());
+        assert_eq!(
+            super::defended(&picture).collect::<Vec<_>>(),
+            [Piece::Building(0)]
+        );
     }
 
     #[test]

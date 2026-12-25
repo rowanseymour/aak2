@@ -1878,6 +1878,29 @@ fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
 }
 
 #[test]
+fn an_ally_who_has_held_something_fixed_cuts_a_regions_defence() {
+    let mut w = testing::headquarters();
+    halves(&mut w);
+    let mut ego = mood();
+    likes(&mut ego, "house", 100.0);
+    let mut p = planner(vec![ego]);
+    let defence = |w: &World, p: &mut Planner| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let goals = super::fighting::goals(p, &picture);
+        let key = super::planner::Key::Defend(0);
+        (goals.iter().find(|g| g.key == key)).map(|g| g.priority)
+    };
+    // 100^0.5 × 2.
+    assert_eq!(defence(&w, &mut p), Some(20.0));
+    // Its ally's, after it in the map's order, is worth no more.
+    w.add_buildings(&[testing::building(90, 3, [20.0, 40.0])]);
+    assert_eq!(defence(&w, &mut p), Some(4.0));
+    // Nor does it matter that the ally loses it.
+    w.buildings[1].owner = 1;
+    assert_eq!(defence(&w, &mut p), Some(4.0));
+}
+
+#[test]
 fn it_goes_to_a_unit_its_ally_flares_for_defence() {
     let mut w = allies();
     w.units[1].position = [60.0, 20.0];
