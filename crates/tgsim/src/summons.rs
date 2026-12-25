@@ -291,8 +291,7 @@ impl World {
         };
         match r {
             Some(r) => {
-                // A lone unit is told by its template instead.
-                self.organizations[r].uncommanded = !lone && !summon.controllable;
+                self.organizations[r].uncommanded = !summon.controllable;
                 self.summoned.push(Summoned {
                     player,
                     operation: operation.clone(),
@@ -599,6 +598,23 @@ mod tests {
             // A trigger's orders reach it either way.
             w.triggers.ordering = true;
             assert!(w.commands(1, r));
+        }
+    }
+
+    #[test]
+    fn a_summoned_lone_unit_is_commanded_only_if_its_controllable() {
+        // `special-ops#controllable`
+        for controllable in [false, true] {
+            let mut w = summoning(false, None);
+            let operation = Id::from("reorganization");
+            let Some(Operation::Summon(s)) = w.rules.operations.get_mut(&operation) else {
+                unreachable!()
+            };
+            s.controllable = controllable;
+            w.apply(1, summon(AT)).unwrap();
+            let r = w.organizations.len() - 1;
+            assert!(w.lone(r));
+            assert_eq!(w.commands(1, r), controllable);
         }
     }
 

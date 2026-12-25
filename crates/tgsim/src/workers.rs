@@ -11,7 +11,7 @@ impl World {
     pub fn idle_builders(&self, player: u32) -> Vec<usize> {
         (0..self.organizations.len())
             .filter(|&r| self.organizations[r].owner == player)
-            .filter(|&r| !self.organizations[r].uncommanded && self.idle_worker(r))
+            .filter(|&r| !self.uncommanded_organization(r) && self.idle_worker(r))
             .collect()
     }
 
@@ -112,6 +112,14 @@ mod tests {
             .engaged
             .push(crate::Piece::Organization(2));
         assert_eq!(w.idle_builders(1), [3]);
+    }
+
+    #[test]
+    fn one_no_player_commands_is_never_idle() {
+        // `selection#idle-cycle-skipped`
+        let mut w = workers();
+        w.organizations[3].uncommanded = true;
+        assert_eq!(w.idle_builders(1), [0]);
     }
 
     #[test]

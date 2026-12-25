@@ -16,11 +16,15 @@ impl World {
     pub fn commands(&self, player: u32, organization: usize) -> bool {
         self.organizations
             .get(organization)
-            .is_some_and(|r| r.owner == player && (!r.uncommanded || self.triggers.ordering))
-            && !self.destroyed(organization)
-            && !self.flown(organization)
-            && !self.ferrying(organization)
-            && !self.unpacking(organization)
+            .is_some_and(|r| r.owner == player)
+            && (self.triggers.ordering || !self.uncommanded_organization(organization))
+            && self.orderable(organization)
+    }
+
+    /// Whether the organization at `r` is in a state to carry out orders,
+    /// whoever may give it them.
+    pub(crate) fn orderable(&self, r: usize) -> bool {
+        !self.destroyed(r) && !self.flown(r) && !self.ferrying(r) && !self.unpacking(r)
     }
 
     /// Whether anyone may give `player`'s orders: nobody plays a side

@@ -562,6 +562,30 @@ Move after it has unloaded, whether it's on its way home or was stopped part way
 '''
 
 [[topic]]
+title = "When its side resigns"
+
+[[topic.rule]]
+id = "delivery-side-resigns"
+tags = ["code"]
+text = '''
+A delivery under way when its side resigns goes on, unless a trigger's boat was bringing it:
+- A plane carries on ([outcome](outcome.toml#resigned-planes)): it flies to its release point, drops what it carries and flies home, whether or not it had begun to drop.
+- A battleship's boat carries on too while its ship is on the map, and the ship stays when its side resigns: it lands what it carries and sails back. If the ship goes, the boat disbands itself.
+- A trigger's boat has no ship to go back to, so it disbands itself as any loose unit does. Whatever is still aboard goes with it, never made ([ordering-a-boat](#ordering-a-boat)).
+'''
+
+[[topic.rule]]
+id = "delivered-after-resigning"
+tags = ["code"]
+text = '''
+What it puts down goes by the same rules as the side's other things ([outcome](outcome.toml#resigned-things-disband)):
+- A crate comes down and stays.
+- A truck disbands itself.
+- A regiment is made with the first release as usual, then disbands itself as soon as it can, without waiting for the rest: the men out so far go with it, those still falling included. The men still aboard are then never made, and the transport heads home at its next release as if it had put everything out. A regiment already partly out when the side resigns goes the same way.
+- A regiment that takes a place in an HQ still standing (one under siege can't sell itself) can't disband while it's attached, so it's put down whole and stays until that HQ goes.
+'''
+
+[[topic]]
 title = "Special operations and triggers"
 
 [[topic.rule]]

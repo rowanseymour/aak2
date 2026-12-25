@@ -118,16 +118,15 @@ pub fn picked(sim: &World, thing: Thing) -> Thing {
     }
 }
 
-/// Whether the player may give the selection orders: it's their own.
+/// Whether the player may give the selection orders: some of it is their
+/// own to command, which takes them whatever's selected with it.
 pub fn commanded(sim: &World, local: Option<u32>, selection: &Selection) -> bool {
     let Some(player) = local else {
         return false;
     };
     match *selection {
-        Selection::Organizations(ref rs) => rs
-            .first()
-            .map(|&r| &sim.organizations[r])
-            .is_some_and(|r| r.owner == player && !r.uncommanded),
+        Selection::Organizations(ref rs) => (rs.iter())
+            .any(|&r| sim.organizations[r].owner == player && !sim.uncommanded_organization(r)),
         Selection::Building(b) => sim.buildings[b].owner == player && !sim.uncommanded(b),
         Selection::Nothing | Selection::Flare(_) => false,
     }
@@ -329,6 +328,12 @@ mod tests {
         w.organizations[0].uncommanded = true;
         assert_eq!(rank(&w, owner, company).1, Kind::Uncommanded);
         assert!(!commanded(&w, owner, &selected));
+        // Another selected with it takes the orders.
+        let r = w.organizations.len();
+        let mut other = w.organizations[0].clone();
+        other.uncommanded = false;
+        w.organizations.push(other);
+        assert!(commanded(&w, owner, &Selection::Organizations(vec![0, r])));
     }
 
     #[test]

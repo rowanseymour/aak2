@@ -250,8 +250,8 @@ impl World {
             if self.destroyed(r) {
                 self.organizations[r].task.rally = None;
             } else if !self.underway(r) {
-                let owner = self.organizations[r].owner;
-                if self.commands(owner, r) {
+                // The building sends it, so one no player commands goes too.
+                if self.orderable(r) {
                     self.order_move(r, at, None);
                 }
             }
@@ -538,6 +538,20 @@ mod tests {
     }
 
     #[test]
+    fn one_no_player_commands_moves_on_to_the_rally_point_too() {
+        // `recruiting#recruit-to-rally-point`
+        let mut w = headquarters();
+        w.rules.uncommanded.insert(tgdata::Id::from("truck"));
+        let at = Some([26.0, 30.0]);
+        w.apply(1, Command::Rally { building: 0, at }).unwrap();
+        w.apply(1, commission(0, "truck")).unwrap();
+        run(&mut w, 10.0);
+        assert!(!w.commands(1, 0));
+        assert!(near(w.units[0].position, [26.0, 30.0]));
+        assert!(w.organizations[0].task.rally.is_none());
+    }
+
+    #[test]
     fn commissions_move_on_to_the_rally_point() {
         let mut w = headquarters();
         assert_eq!(
@@ -564,7 +578,12 @@ mod tests {
         // An order on the way calls it off.
         w.apply(1, commission(0, "truck")).unwrap();
         run(&mut w, 2.0);
-        w.apply(1, Command::Stop { organization: 1 }).unwrap();
+        // Not while it walks out, though (`selection#uncommanded-things`).
+        let stop = Command::Stop { organization: 1 };
+        assert!(w.units[1].walking_out);
+        assert_eq!(w.check(1, &stop), Err(Refused::NotYours));
+        run_until(&mut w, 5.0, |w| w.destination(1) == [26.0, 30.0]);
+        w.apply(1, stop).unwrap();
         run(&mut w, 8.0);
         assert!(w.units[1].position[1] < 25.0);
         // Without one, they stay where they come out.
