@@ -196,14 +196,29 @@ tags = ["code", "data"]
 text = '''An engineer has two such abilities, both healing 5 per use (`RepairEffect amount = 5`), with range 1: "Construct" (`AAConstructAction`) for a site, and "Repair" (`AARepairAction`) for a finished building. Each plays `hammer` and the `build1` animation.'''
 
 [[topic.rule]]
+id = "heals-at-key-point"
+tags = ["code", "data"]
+text = '''
+A use of either works as an attack's does ([combat](combat.toml#firing-and-moving)):
+- The engineer stops, faces the building at once and stands still until the use ends.
+- The health is added at the key point of `build1`, 0.1 seconds into its 1 second, not at the start or the end ([combat](combat.toml#shot-at-key-point)).
+- The building is tested again then ([combat](combat.toml#target-gone-while-turning)): it gets nothing if it's gone, at full health, or no longer something that ability works on ([work-targets](#work-targets)), such as a site finished by another engineer a moment before. Its distance isn't tested again.
+- If the engineer sets off before the key point, the heal is lost; if he sets off after it, the health already added stays ([combat](combat.toml#use-cut-short)).
+'''
+
+[[topic.rule.example]]
+given = { length = 1, key_ratio = 0.1, first_use_starts_at_seconds = 0 }
+then = { first_heal_at_seconds = 0.1, next_heal_at_seconds = 1.1 }
+
+[[topic.rule]]
 id = "heal-rate"
 tags = ["code", "game", "data"]
-text = '''How often each engineer heals: once a second. Both abilities' own definitions set `recharge_time = 0.0` (`AARepairLocal`, `AAConstructLocal`), and that's the recharge that applies, not the 1.5 of `AARepairAllAction` their templates inherit ([data](data.toml#templates)). With no recharge to wait for, each use lasts as long as its `build1` animation (`Build1.kf`, exactly 1.0 second), and the engineer starts the next as soon as one ends ([combat](combat.toml#range-and-recharge)).'''
+text = '''How often each engineer heals: once a second. Both abilities' own definitions set `recharge_time = 0.0` (`AARepairLocal`, `AAConstructLocal`), and that's what applies, not the 1.5 of `AARepairAllAction` their templates inherit ([data](data.toml#templates)). So the recharge is the length of the `build1` animation, exactly 1 second, counted from the animation's start ([combat](combat.toml#recharge-time)): it runs out as the animation ends, and the engineer starts the next use then.'''
 
 [[topic.rule]]
 id = "recharge-time-multipliers"
 tags = ["code", "data"]
-text = '''So `RECHARGE_TIME` multipliers make no difference to engineers' building or repairing: a zero recharge stays zero, and the animation's length is unaffected. Only a change to the amount (`ABILITY_HEAL`) speeds it up.'''
+text = '''A `RECHARGE_TIME` multiplier above 1 doesn't speed up building or repairing, since each use still lasts its 1-second animation; only a change to the amount (`ABILITY_HEAL`) does. One below 1 slows it, stretching the 1-second recharge: under a Smoke Barrage (0.5) it's 2 seconds. An engineer whose use has ended but who isn't recharged stands and tries again every 0.6 seconds, so he then heals about every 2.2 seconds.'''
 
 [[topic.rule]]
 id = "observed-build-times"

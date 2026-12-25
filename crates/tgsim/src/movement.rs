@@ -385,8 +385,8 @@ impl Unit {
     }
 
     /// Drops the use it has under way: a shot not yet gone off never
-    /// goes, leaving the ability charged and any turret where it's got
-    /// to, and it no longer stands still or waits for the rest of it.
+    /// goes, nor a heal, leaving the ability charged and any turret where
+    /// it's got to, and it no longer stands still or waits for the rest of it.
     pub(crate) fn drop_use(&mut self) {
         self.cut_attack();
         if self.busy == self.used_till {
@@ -395,10 +395,10 @@ impl Unit {
         self.used_till = 0.0;
     }
 
-    /// Forgets the shot it has yet to fire, and has its attack never
-    /// reach its end.
+    /// Forgets the shot it has yet to fire or heal yet to give, and has its
+    /// attack never reach its end.
     pub(crate) fn cut_attack(&mut self) {
-        self.using = None;
+        (self.using, self.mending) = (None, None);
         if let Some(attack) = &mut self.attack {
             attack.ends = f32::INFINITY;
         }
@@ -431,6 +431,7 @@ impl Unit {
         self.turrets.clear();
         self.target = None;
         (self.shot, self.shot_at, self.attack) = (None, None, None);
+        self.mending = None;
         self.fired_ago.fill(f32::INFINITY);
         if let Some(t) = &mut self.trailer {
             t.behind(at, facing);

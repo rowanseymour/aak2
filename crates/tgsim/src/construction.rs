@@ -5,14 +5,14 @@
 use tgdata::{Id, Shape, Targets};
 use tgmap::{Domain, Obstacle};
 
-use crate::combat::recharged;
+use crate::combat::{WAIT_SECONDS, recharged};
 use crate::economy::money;
 use crate::packing::unpack_facing;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
-    Build, CONTACT, Notice, Order, Piece, Refused, State, Target, World, drifted, squared_distance,
-    within,
+    Build, CONTACT, Mending, Notice, Order, Piece, Refused, State, Target, World, drifted,
+    squared_distance, within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -75,12 +75,19 @@ impl World {
     /// Whether the unit at `u` can use one of its repairs on `t` now, as
     /// its side sees it, and if so which.
     fn repair_for(&self, u: usize, t: Target) -> Option<usize> {
-        let fighter = self.units[u].fighter.as_ref()?;
+        let repairs = self.units[u].fighter.as_ref()?.repairs.len();
+        (0..repairs).find(|&i| self.repairs_with(u, i, t))
+    }
+
+    /// Whether the unit at `u`'s repair `i` works on `t` as its side sees
+    /// it now.
+    fn repairs_with(&self, u: usize, i: usize, t: Target) -> bool {
         let user = User {
             player: self.owner(Target::Unit(u)),
             thing: Some(Target::Unit(u)),
         };
-        (fighter.repairs.iter()).position(|rep| self.reaches(user, &rep.targets, t))
+        let repair = (self.units[u].fighter.as_ref()).and_then(|f| f.repairs.get(i));
+        repair.is_some_and(|r| self.reaches(user, &r.targets, t))
     }
 
     /// Whether `t` is below its most health.
@@ -519,21 +526,61 @@ impl World {
         }
         let rate = self.fire_rate(s);
         let unit = &mut self.units[u];
-        unit.target = Some(t);
-        if unit.closing.take().is_some() {
+        (unit.target, unit.closing) = (Some(t), None);
+        // He stands to it, even if his regiment's halting would have him
+        // back in his place.
+        if unit.moving() {
             unit.halt();
         }
         let ago = unit.mended_ago[i];
         if !ago.is_infinite() && !recharged(ago, rate, repair.recharge) {
+            unit.busy = self.time + WAIT_SECONDS;
             return true;
         }
-        unit.mended_ago[i] = 0.0;
-        unit.mended = Some((self.time, i));
-        unit.busy = self.time + repair.lasts;
-        self.play_once(u, repair.animation.as_deref());
-        let amount = (repair.amount + self.boost(u).heal).max(0.0);
-        self.heal(t, amount, Some(s));
+        let now = self.time;
+        unit.mend_started = Some((now, i));
+        let at = self.position(t);
+        let unit = &mut self.units[u];
+        if let Some(to) = crate::heading(unit.position, at) {
+            unit.facing = to;
+        }
+        let [key, _] = self.play_use(u, repair.animation.as_deref(), repair.lasts);
+        self.units[u].mending = Some(Mending {
+            repair: i,
+            on: t,
+            started: now,
+            due: now + key,
+        });
+        self.carry_on_mending(u);
         true
+    }
+
+    /// Has the repair the unit at `u` is using, if its heal's yet to come,
+    /// play on to its key point and heal there, if what it's on still
+    /// wants it, however far off that is by then
+    /// ([construction#heals-at-key-point]). Returns whether it's still
+    /// using it.
+    ///
+    /// [construction#heals-at-key-point]: ../../../docs/spec/construction.toml
+    pub(crate) fn carry_on_mending(&mut self, u: usize) -> bool {
+        let Some(mending) = self.units[u].mending else {
+            return false;
+        };
+        if self.time < mending.due {
+            return true;
+        }
+        self.units[u].mending = None;
+        let (i, t) = (mending.repair, mending.on);
+        if self.damaged(t) && self.repairs_with(u, i, t) {
+            let repairs = self.units[u].fighter.as_ref().map(|f| &f.repairs);
+            let amount = repairs.map_or(0.0, |r| r[i].amount);
+            let amount = (amount + self.boost(u).heal).max(0.0);
+            let unit = &mut self.units[u];
+            unit.mended_ago[i] = self.time - mending.started;
+            unit.mended = Some((self.time, i));
+            self.heal(t, amount, Some(Target::Unit(u)));
+        }
+        self.time < self.units[u].busy
     }
 
     /// Has `by`, or `t`'s own properties, add `amount` health to `t`, up to
@@ -820,8 +867,9 @@ pub(crate) mod tests {
         assert_eq!(w.stockpile(1), 400.0);
         assert_eq!(w.organizations[0].task.mending, Some(Piece::Building(0)));
         assert!(w.buildings[0].busy());
-        // 99 health at 5 every 1.5s, after walking up to it.
-        run(&mut w, 40.0);
+        // 99 health at 5 each time it looks again once recharged, after
+        // walking up to it.
+        run(&mut w, 45.0);
         let b = &w.buildings[0];
         assert!(!b.constructing && b.health == 100.0);
         assert!(w.notices.contains(&Notice::Constructed {
@@ -1045,7 +1093,7 @@ pub(crate) mod tests {
     }
 
     /// Seconds an engineer regiment, six engineers and a captain whose
-    /// repairs recharge at once and take a second, takes over a
+    /// repairs take a second and recharge in one, takes over a
     /// 1250-health site, its engineers' recharges multiplied by
     /// `1 + recharge` and their heals added to by `heal`.
     fn raising_time(recharge: f32, heal: f32) -> f32 {
@@ -1064,7 +1112,7 @@ pub(crate) mod tests {
         engineer.target = tgdata::Shape::Circle { radius: 1.0 };
         engineer.soft = engineer.target;
         engineer.repairs = vec![Repair {
-            recharge: 0.0,
+            recharge: 1.0,
             lasts: 1.0,
             ..ability(&["constructable", "under_construction"], &[])
         }];
@@ -1153,9 +1201,72 @@ pub(crate) mod tests {
         assert!((41.0..45.0).contains(&plain), "{plain}");
         let more = raising_time(0.0, 3.0);
         assert!((25.0..29.0).contains(&more), "{more}");
-        // A zero recharge stays zero, however it's multiplied.
+        // Its recharge is as long as its use, so quicker makes no
+        // difference and slower has it wait, looking again every so often.
         assert_eq!(raising_time(1.0, 0.0), plain);
-        assert_eq!(raising_time(-0.5, 0.0), plain);
+        let slowed = raising_time(-0.5, 0.0);
+        assert!((90.0..98.0).contains(&slowed), "{slowed}");
+    }
+
+    /// [`damaged_house`] with its engineer's repair a second long and its
+    /// key point half-way through, one just started after another.
+    fn hammering() -> crate::World {
+        let mut w = damaged_house(50.0);
+        let mut sets = crate::testing::plays(Vec::new());
+        sets[0].lengths.insert("build1".into(), 1.0);
+        sets[0].keys.insert("build1".into(), 0.5);
+        for u in w.organizations[0].units.clone() {
+            let template = w.units[u].template.clone();
+            w.rules.animation_sets.insert(template, sets.clone());
+            for repair in &mut w.units[u].fighter_mut().repairs {
+                repair.animation = Some("build1".into());
+                (repair.lasts, repair.recharge) = (1.0, 1.0);
+            }
+        }
+        w.apply(1, repair()).unwrap();
+        // Its regiment stopping as it gets there can cut its first short.
+        run_until(&mut w, 40.0, |w| w.units[0].mended.is_some());
+        run_until(&mut w, 2.0, |w| w.units[0].mending.is_some());
+        w.units[0].mended = None;
+        w
+    }
+
+    #[test]
+    fn a_repair_heals_at_its_key_point_once_a_second() {
+        let mut w = hammering();
+        let (started, i) = w.units[0].mend_started.unwrap();
+        let to_house = crate::heading(w.units[0].position, w.buildings[0].position).unwrap();
+        assert_eq!(w.units[0].facing, to_house);
+        run_until(&mut w, 1.0, |w| w.units[0].mended.is_some());
+        assert_eq!(w.units[0].mended, Some((started + 0.5, i)));
+        run_until(&mut w, 2.0, |w| {
+            w.units[0].mended.unwrap().0 > started + 0.5
+        });
+        assert_eq!(w.units[0].mended, Some((started + 1.5, i)));
+    }
+
+    #[test]
+    fn an_engineer_setting_off_before_the_key_point_loses_his_heal() {
+        let mut w = hammering();
+        let health = w.buildings[0].health;
+        assert!(w.units[0].in_use(w.time));
+        w.units[0].take(vec![[10.0, 2.0]], false);
+        assert!(!w.units[0].in_use(w.time));
+        w.organizations[0].task.mending = None;
+        run(&mut w, 1.5);
+        assert_eq!(w.buildings[0].health, health);
+        assert!(w.units[0].mended.is_none());
+    }
+
+    #[test]
+    fn a_building_whole_by_the_key_point_gets_nothing() {
+        let mut w = hammering();
+        w.buildings[0].health = 100.0;
+        run(&mut w, 0.75);
+        assert!(w.units[0].mended.is_none() && w.units[0].mending.is_none());
+        // It's as ready as before that use.
+        let (_, i) = w.units[0].mend_started.unwrap();
+        assert!(w.units[0].mended_ago[i] > 1.5);
     }
 
     #[test]
@@ -1215,7 +1326,7 @@ pub(crate) mod tests {
         w.apply(1, repair()).unwrap();
         let mut heals = Vec::new();
         let mut seen = 0;
-        for _ in 0..200 {
+        for _ in 0..240 {
             w.tick();
             for d in w.dealt().iter().filter(|d| d.number > seen) {
                 assert_eq!(

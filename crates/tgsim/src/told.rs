@@ -223,8 +223,8 @@ impl World {
                     self.start_attack(u, using, fired);
                 }
                 Target::Building(b) => {
-                    let (weapon, range) = (&self.weapons(s)[w], self.told_range(s, w));
-                    if let Some(aimed) = self.shot_at(s, weapon, range, on, told.at) {
+                    let weapon = &self.weapons(s)[w];
+                    if let Some(aimed) = self.shot_at(s, weapon, on, told.at) {
                         self.buildings[b].shot_at = Some(on);
                         self.building_fire(b, w, aimed, bombard, fired);
                     }

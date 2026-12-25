@@ -954,6 +954,17 @@ struct Use {
     due: Option<f32>,
 }
 
+/// A use of a repair a unit has started, its heal yet to come.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mending {
+    /// By index into its fighter's repairs.
+    repair: usize,
+    on: Target,
+    /// The game times it started, and its heal comes.
+    started: f32,
+    due: f32,
+}
+
 /// The attack of a use, from its animation's start to its end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Attack {
@@ -1103,10 +1114,16 @@ pub struct Unit {
     /// The things its last shot was applied to as it went off: none for a
     /// projectile, applied as it lands ([`Landing::applied`]).
     pub applied: Vec<Target>,
-    /// Seconds since each of its fighter's repairs was last used; infinite
-    /// for one that hasn't been.
+    /// Seconds since each of its fighter's repairs last started a use that
+    /// healed; infinite for one that hasn't.
     mended_ago: Vec<f32>,
-    /// The game time it last used a repair on, and the index of the repair.
+    /// The repair it's using, until its heal comes.
+    mending: Option<Mending>,
+    /// The game time it last started using a repair on, and the index of
+    /// the repair.
+    pub mend_started: Option<(f32, usize)>,
+    /// The game time it last healed with a repair on, and the index of the
+    /// repair.
     pub mended: Option<(f32, usize)>,
     /// The game time it died on.
     pub died: Option<f32>,
@@ -2378,6 +2395,13 @@ digest!(Use {
     due
 });
 
+digest!(Mending {
+    repair,
+    on,
+    started,
+    due
+});
+
 digest!(Attack {
     started,
     ends,
@@ -2396,7 +2420,7 @@ digest!(Unit {
     exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, attack, used_till, told,
     turrets, health,
     health_factor,
-    fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, short_route_at, ignoring, descent,
     aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
