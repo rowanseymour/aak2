@@ -155,7 +155,29 @@ With `TeamVictory` on, a side on a team of several can't resign alone: the reque
 [[topic.rule]]
 id = "resigned-things-disband"
 tags = ["code"]
-text = '''Resigning differs from any other defeat in one way: the side's things go. From then on each of its regiments and loose units disbands itself as soon as nothing about it rules Disband out, even one no player commands ([selection](selection.toml#uncommanded-things)), such as a delivery's boat, and each of its buildings razes itself if it can, or else sells itself, checked once a second (see Disbanding and selling in [buildings](buildings.toml)). Things that can do neither stay.'''
+text = '''
+Resigning differs from any other defeat in one way: the side's things go, each as soon as it can.
+- A regiment or a loose unit disbands itself once nothing rules Disband out for it ([buildings](buildings.toml#disbanding-and-selling)), even one no player commands ([selection](selection.toml#uncommanded-things)). It looks every 2 seconds while idle, usually more often while busy.
+- One sent out from a home it goes back to stays while that home is on the map: a battleship's boat ([deliveries](deliveries.toml#delivery-side-resigns)), or a militia company its building sent out ([settlements](settlements.toml)). Once the home is gone it goes as the others do.
+- A building razes itself if it can, or else sells itself, looking once a second.
+
+Things that can do none of these stay, such as battleships, carriers, [planes](#resigned-planes) and [crates](#resigned-crates).
+'''
+
+[[topic.rule]]
+id = "resigned-planes"
+tags = ["code", "data"]
+text = '''
+No plane ever has Disband, so a resigned side's planes carry on, in the air or waiting for the runway. What changes for them is only what becomes of their home:
+- An airfield that sells itself is gone for its planes as a destroyed one is ([airfields](airfields.toml#airfield-destroyed)): those waiting for its runway die there, and those in the air finish their job, then look for another home and die if there's none.
+- A carrier stays, and so does an airfield that can't be sold: their planes take off, do their job and land as before.
+- A delivery's plane that came in from the map's edge needs no home, and flies its whole run and off the map ([deliveries](deliveries.toml#delivery-side-resigns)).
+'''
+
+[[topic.rule]]
+id = "resigned-crates"
+tags = ["code", "data"]
+text = '''The crates, pallets and smoke grenades a side's special operations put on the map stay when it resigns, on the ground or still falling: they are neither units nor buildings that can be sold. Each lasts as long as it would have ([special operations](special-ops.toml#technology-crates)), so those that wear out do so in their own time, and an Economic Aid crate, which doesn't, stands until it's destroyed. They go on working for the side meanwhile.'''
 
 [[topic]]
 title = "Triggers"

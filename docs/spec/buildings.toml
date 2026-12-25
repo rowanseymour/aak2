@@ -443,7 +443,7 @@ text = '''So a packed Division HQ shows Disband and an unpacked one shows Sell. 
 [[topic.rule]]
 id = "lone-unit-disband"
 tags = ["code"]
-text = '''A unit that isn't in a regiment (a supply or depot truck) can be disbanded unless it has a `[ConstructionComponent]` or holds `NOT_DISPOSABLE`; nothing else stops it, combat included. A player can't order it of one that no player commands ([selection](selection.toml#uncommanded-things)), such as a delivery's boat, but it still goes when its side resigns ([outcome](outcome.toml#resigned-things-disband)). Every building has that component, and so do the battleships and carriers (`AAUnitSeaMajor` gives it them), so those are never disbanded. A unit in a regiment can be disbanded only while its regiment isn't attached to an HQ.'''
+text = '''A unit that isn't in a regiment (a supply or depot truck) can be disbanded unless it has a `[ConstructionComponent]` or holds `NOT_DISPOSABLE`; nothing else stops it, combat included. A player can't order it of one that no player commands ([selection](selection.toml#uncommanded-things)), such as a delivery's boat, but a trigger can, and its side's resigning can bring it about ([outcome](outcome.toml#resigned-things-disband)). Every building has that component, and so do the battleships and carriers (`AAUnitSeaMajor` gives it them), so those are never disbanded. Nor is any plane, whatever orders it. A unit in a regiment can be disbanded only while its regiment isn't attached to an HQ.'''
 
 [[topic.rule]]
 id = "no-command-while-unpacking"
