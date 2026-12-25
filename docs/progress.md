@@ -3,10 +3,9 @@
 How much of AA's campaigns is known to be playable, from people playing them and from agents
 playtesting them under this project's own interface (modern) and the original's.
 
-- 🟩 **Won by an agent**: played from start to finish as a player would, without cheats.
-- 🟦 **Played by a person**: played through by hand, with nothing stopping it.
-- 🟥 **Blocked**: a fault of the game's stopped an agent winning it.
-- 🟨 **Played by an agent**: not won, with nothing known to stop it.
+- 🟩 **Won**: all objectives completed, without cheats.
+- 🟥 **Blocked**: a fault of the game's prevented progress.
+- 🟨 **Played**: not won, with nothing known to stop it.
 - ⬜ **Not played**: it starts and runs its triggers, videos and objectives.
 
 A mission is playable, and green in the [README](../README.md), once a person has played it
@@ -19,15 +18,15 @@ play, and [`progress.py`](../tools/playtest/progress.py) how to record a result.
 
 | Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |
 |---|:-:|:-:|:-:|---|---|
-| Tutorial 1 | ⬜ | 🟩 | 🟩 | 2026-12-22 |  |
-| Tutorial 2 | ⬜ | 🟩 | 🟩 | 2026-12-23 |  |
+| Tutorial 1 | 🟩 | 🟩 | 🟩 | 2026-12-22 |  |
+| Tutorial 2 | 🟩 | 🟩 | 🟩 | 2026-12-23 |  |
 
 ## Allies campaign
 
 | Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |
 |---|:-:|:-:|:-:|---|---|
-| El Alamein | 🟦 | 🟩 | ⬜ | 2026-12-23 |  |
-| Guadalcanal | 🟦 | ⬜ | ⬜ |  |  |
+| El Alamein | 🟩 | 🟩 | ⬜ | 2026-12-23 |  |
+| Guadalcanal | 🟩 | ⬜ | ⬜ |  |  |
 | Stalingrad | ⬜ | ⬜ | ⬜ |  |  |
 | Kursk | ⬜ | ⬜ | ⬜ |  |  |
 | Monte Cassino | ⬜ | ⬜ | ⬜ |  |  |
