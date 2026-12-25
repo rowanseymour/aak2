@@ -194,8 +194,8 @@ impl World {
     }
 
     /// Whether another unit of the unit at `u`'s regiment is in the middle
-    /// of using the enchanting ability `weapon` on `t`: turning to it, or
-    /// with its shot gone off and the use not yet over.
+    /// of using the enchanting ability `weapon` on `t`: with its shot yet to
+    /// go off, or gone off and the use not yet over.
     fn mate_enchanting(&self, u: usize, weapon: &Weapon, t: Target) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
@@ -211,12 +211,12 @@ impl World {
         };
         let on_it = |v: usize| {
             let mate = &self.units[v];
-            let turning = (mate.using.as_ref())
-                .is_some_and(|using| using.target == t && same(v, using.weapon));
+            let started = (mate.using.as_ref())
+                .is_some_and(|using| using.on == ShotAt::Thing(t) && same(v, using.weapon));
             let shooting = self.time < mate.used_till
                 && mate.shot_at == Some(ShotAt::Thing(t))
                 && mate.shot.is_some_and(|(_, w)| same(v, w));
-            turning || shooting
+            started || shooting
         };
         weapon.enchanting && (self.organizations[r].units.iter()).any(|&v| v != u && on_it(v))
     }
@@ -1196,8 +1196,10 @@ mod tests {
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
         w.units[1].using = Some(crate::Use {
             weapon: 0,
-            target: enemy,
+            on: crate::ShotAt::Thing(enemy),
             at: w.units[2].position,
+            bombard: false,
+            due: None,
         });
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
         assert_eq!(w.rate(0, 0, 30.0, Target::Unit(3)), Some(Rating::UseNow));

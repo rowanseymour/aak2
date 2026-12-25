@@ -1213,6 +1213,8 @@ pub struct Animation {
     /// The `.kf` file, with `%s`s for the view's resource prefix and the ids.
     pub kf: Option<String>,
     pub length: Option<f32>,
+    /// The share of its length its key point is at.
+    pub key_ratio: Option<f32>,
     /// For moving animations, how far one play carries the unit.
     pub walk_distance: Option<f32>,
     /// For deaths, the [`DamageType::damage_filter`] of the last hit it

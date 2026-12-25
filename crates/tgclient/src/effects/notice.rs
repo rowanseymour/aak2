@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::MapObject;
-use tgsim::{Landing, Operated, Scripted, Target, World};
+use tgsim::{Attack, Landing, Operated, Scripted, Target, World};
 
 use crate::sound::Spot;
 use crate::views::{BuildingView, UnitView};
@@ -17,6 +17,8 @@ use super::{Aim, Effects, Scenery, Source};
 #[derive(Component, Default)]
 pub(super) struct Seen {
     pub(super) shot: Option<(f32, usize)>,
+    /// As a unit, the last of its attacks, and whether its end's been seen.
+    pub(super) attack: Option<(Attack, bool)>,
     /// As a unit, the last shot of its defender weapons.
     pub(super) defended: Option<(f32, usize)>,
     /// A share of its maximum.
@@ -60,6 +62,9 @@ pub(super) struct Now<'a> {
     /// that's still there ([effects](../../../../docs/spec/effects.toml#when-constructed)).
     pub(super) finished: bool,
     pub(super) held: Vec<Id>,
+    /// As a unit, its last attack, whose start and end come apart from
+    /// its shot.
+    pub(super) attack: Attacked<'a>,
     /// As a unit, its defender weapons' last shot, kept apart from its own.
     pub(super) defended: Shot<'a>,
 }
@@ -72,6 +77,13 @@ pub(super) struct Shot<'a> {
     pub(super) target: Option<Aim>,
     /// What that shot was applied to as it went off.
     pub(super) applied: &'a [Target],
+}
+
+/// A unit's last attack, and the weapons it's by index into.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Attacked<'a> {
+    pub(super) last: Option<Attack>,
+    pub(super) weapons: &'a [Weapon],
 }
 
 /// The state a site is in while it's being worked on.
@@ -224,6 +236,10 @@ pub(super) fn notice(
             applied: &unit.applied,
             finished: true,
             held: held(sim, view.unit),
+            attack: Attacked {
+                last: unit.attack,
+                weapons: fighter.map_or(&[], |f| &f.weapons),
+            },
             defended: (unit.defender.as_ref()).map_or_else(Shot::default, |d| Shot {
                 shot: d.shot,
                 weapon: d.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
@@ -258,6 +274,7 @@ pub(super) fn notice(
             applied: &b.applied,
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
             held: building_held(b),
+            attack: Attacked::default(),
             defended: Shot::default(),
         };
         let me = Target::Building(view.building);
@@ -374,6 +391,7 @@ pub(super) fn fighter(sim: &World, t: Target) -> Option<&tgdata::Fighter> {
 pub(super) fn first_seen(now: &Now, placed: bool) -> Seen {
     Seen {
         shot: now.shot,
+        attack: now.attack.last.map(|a| (a, true)),
         defended: now.defended.shot,
         health: if placed { 1.0 } else { now.health },
         ..Seen::default()

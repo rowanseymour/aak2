@@ -18,8 +18,8 @@ mod tracers;
 
 use follow::{fade, follow, lay, show_by_time};
 use notice::{
-    AT_WORK, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice, on_shot,
-    recrossed,
+    AT_WORK, Attacked, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice,
+    on_shot, recrossed,
 };
 pub(crate) use numbers::DamageNumbers;
 pub(crate) use play::Lowers;
@@ -66,6 +66,8 @@ pub struct Effects {
     queued: Vec<(f64, Play)>,
     /// Shots each weapon has fired, by who fired it and the weapon's index.
     shots: HashMap<(Target, usize), u32>,
+    /// As `shots`, the attacks started, whether or not they fired.
+    attacks: HashMap<(Target, usize), u32>,
     /// The game time of the last projectile landing seen.
     landed: Option<f32>,
     /// The projectiles drawn in flight, and those landed while their
@@ -302,6 +304,7 @@ impl Effects {
             side: terrain.side,
             queued: Vec::new(),
             shots: HashMap::new(),
+            attacks: HashMap::new(),
             landed: None,
             flying: HashMap::new(),
             spreads: game.projectile_spreads(),
@@ -559,8 +562,13 @@ impl Effects {
             target: now.target,
             applied: now.applied,
         };
-        self.witness_shot(me, seen.shot, own, at);
-        self.witness_shot(me, seen.defended, now.defended, at);
+        // An attack of its own starts and ends apart from its shot; the
+        // rest do it all at once.
+        let apart = now.attack.last.is_some();
+        self.witness_attack_start(me, seen, now.attack, at);
+        self.witness_shot(me, seen.shot, own, apart, at);
+        self.witness_attack_end(me, seen, now.attack, at);
+        self.witness_shot(me, seen.defended, now.defended, false, at);
         // A property's effects are on what holds it, and go with it.
         let source = Source::Thing(me);
         for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
@@ -590,9 +598,72 @@ impl Effects {
         seen.finished |= now.finished;
     }
 
+    /// Queues what `me`'s last attack `now` plays as it starts, if it
+    /// isn't the one last `seen`, whose end comes first if it's still due.
+    fn witness_attack_start(&mut self, me: Target, seen: &mut Seen, now: Attacked, at: When) {
+        let Some(attack) = now.last else {
+            seen.attack = None;
+            return;
+        };
+        match seen.attack {
+            Some((last, _)) if last.started == attack.started => return,
+            Some((last, false)) if last.ends <= attack.started => {
+                self.play_attack(me, last, now.weapons, |e| &e.end, at);
+            }
+            _ => {}
+        }
+        seen.attack = Some((attack, false));
+        *self.attacks.entry((me, attack.weapon)).or_default() += 1;
+        self.play_attack(me, attack, now.weapons, |e| &e.start, at);
+    }
+
+    /// Queues what `me`'s last attack `now` plays as it ends, once it has.
+    fn witness_attack_end(&mut self, me: Target, seen: &mut Seen, now: Attacked, at: When) {
+        if let (Some(attack), Some((_, ended @ false))) = (now.last, &mut seen.attack)
+            && at.time >= attack.ends
+        {
+            *ended = true;
+            self.play_attack(me, attack, now.weapons, |e| &e.end, at);
+        }
+    }
+
+    /// Queues the commands `of` the effects of `me`'s `attack`, the last it
+    /// started with that weapon, among `weapons`.
+    fn play_attack(
+        &mut self,
+        me: Target,
+        attack: tgsim::Attack,
+        weapons: &[Weapon],
+        of: fn(&tgdata::WeaponEffects) -> &Vec<VfxCue>,
+        at: When,
+    ) {
+        let w = attack.weapon;
+        let Some(weapon) = weapons.get(w) else {
+            return;
+        };
+        let started = self.attacks.get(&(me, w)).copied().unwrap_or(1);
+        let cues: Vec<VfxCue> = (of(&weapon.effects).iter())
+            .filter(|c| on_shot(c.every, started - 1))
+            .cloned()
+            .collect();
+        let at = When {
+            weapon: Some(w),
+            ..at
+        };
+        self.queue(at, &cues, Source::Thing(me), Some(attack.on));
+    }
+
     /// Queues the commands of `me`'s shot `now`, if it isn't the one it
-    /// was `seen` to fire last.
-    fn witness_shot(&mut self, me: Target, seen: Option<(f32, usize)>, now: Shot, at: When) {
+    /// was `seen` to fire last, but for those of its start and end when
+    /// they come `apart` from it.
+    fn witness_shot(
+        &mut self,
+        me: Target,
+        seen: Option<(f32, usize)>,
+        now: Shot,
+        apart: bool,
+        at: When,
+    ) {
         if now.shot != seen
             && let (Some((_, w)), Some(weapon)) = (now.shot, now.weapon)
         {
@@ -606,8 +677,9 @@ impl Effects {
                     .cloned()
                     .collect()
             };
-            let (fired, per_target, ended) = (
-                this_shot(&[&e.start, &e.shot]),
+            let (started, fired, per_target, ended) = (
+                this_shot(&[&e.start]),
+                this_shot(&[&e.shot]),
                 this_shot(&[&e.per_target]),
                 this_shot(&[&e.end]),
             );
@@ -615,6 +687,9 @@ impl Effects {
                 weapon: Some(w),
                 ..at
             };
+            if !apart {
+                self.queue(at, &started, Source::Thing(me), now.target);
+            }
             self.queue(at, &fired, Source::Thing(me), now.target);
             // A projectile's are played as it lands.
             if weapon.flight.is_none() {
@@ -622,7 +697,9 @@ impl Effects {
                     self.queue(at, &per_target, Source::Thing(me), on);
                 }
             }
-            self.queue(at, &ended, Source::Thing(me), now.target);
+            if !apart {
+                self.queue(at, &ended, Source::Thing(me), now.target);
+            }
         }
     }
 }
@@ -830,6 +907,7 @@ mod tests {
             applied: &[],
             finished: true,
             held: Vec::new(),
+            attack: Attacked::default(),
             defended: Shot::default(),
         };
         effects.witness(Target::Unit(0), "tank", seen, now, at(0.0));
@@ -976,6 +1054,7 @@ mod tests {
             applied: &[],
             finished: true,
             held: Vec::new(),
+            attack: Attacked::default(),
             defended: Shot::default(),
         };
         let mut played = |placed| {
@@ -1029,6 +1108,7 @@ mod tests {
                 applied: &[],
                 finished: !site,
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(me, "bunker", &mut seen, now, at(tick));
@@ -1505,6 +1585,7 @@ mod tests {
             applied: &[],
             finished: true,
             held: vec![held],
+            attack: Attacked::default(),
             defended: Shot::default(),
         };
         effects.witness(me, "town", &mut seen, now, at(0.0));
@@ -1567,6 +1648,7 @@ mod tests {
             side: 0,
             queued: Vec::new(),
             shots: HashMap::new(),
+            attacks: HashMap::new(),
             landed: None,
             flying: HashMap::new(),
             spreads: HashMap::new(),
@@ -1742,6 +1824,7 @@ mod tests {
                 applied: &[],
                 finished: false,
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot {
                     shot: Some((tick, 1)),
                     weapon: Some(&guns),
@@ -1787,6 +1870,7 @@ mod tests {
                 applied: &[Target::Unit(1)],
                 finished: false,
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(me, "tank", seen, now, at(tick));
@@ -1877,6 +1961,7 @@ mod tests {
                 target: None,
                 applied: &[],
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(me, "depot", &mut seen, now, at(0.0));
@@ -1917,6 +2002,7 @@ mod tests {
                 applied: &[],
                 finished: true,
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(Target::Unit(0), "ship", &mut seen, now, at(0.0));
@@ -1949,6 +2035,7 @@ mod tests {
                 applied: &[],
                 finished: false,
                 held,
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(me, "tank", &mut seen, now, at(0.0));
@@ -2124,6 +2211,58 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_plays_its_start_and_end_apart_from_its_shot() {
+        let mut effects = effects(HashMap::new());
+        let weapons = [gun(
+            tgdata::WeaponEffects {
+                start: vec![cue("draw")],
+                shot: vec![cue("flash")],
+                end: vec![cue("lower")],
+                ..tgdata::WeaponEffects::default()
+            },
+            false,
+        )];
+        let on = Aim::Thing(Target::Unit(1));
+        let mut seen = Seen::default();
+        let mut look = |tick, started, ends, shot: Option<f32>| {
+            let now = Now {
+                states: Vec::new(),
+                health: 0.0,
+                shot: shot.map(|t| (t, 0)),
+                weapon: Some(&weapons[0]),
+                target: Some(on),
+                applied: &[],
+                finished: false,
+                held: Vec::new(),
+                attack: Attacked {
+                    last: Some(tgsim::Attack {
+                        started,
+                        ends,
+                        weapon: 0,
+                        on,
+                    }),
+                    weapons: &weapons,
+                },
+                defended: Shot::default(),
+            };
+            effects.witness(Target::Unit(0), "mortar", &mut seen, now, at(tick));
+            (std::mem::take(&mut effects.queued).iter())
+                .map(|(_, p)| p.cue.vfx.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(look(0.0, 0.0, 3.0, None), ["draw"]);
+        assert_eq!(look(1.0, 0.0, 3.0, None), [""; 0]);
+        assert_eq!(look(2.0, 0.0, 3.0, Some(1.5)), ["flash"]);
+        assert_eq!(look(3.0, 0.0, 3.0, Some(1.5)), ["lower"]);
+        assert_eq!(look(4.0, 0.0, 3.0, Some(1.5)), [""; 0]);
+        // Over by the time the next is seen, one still ends first.
+        assert_eq!(look(5.0, 5.0, 6.0, Some(1.5)), ["draw"]);
+        assert_eq!(look(6.5, 6.0, 7.0, Some(1.5)), ["lower", "draw"]);
+        // Cut short, it never does.
+        assert_eq!(look(9.0, 6.0, f32::INFINITY, Some(1.5)), [""; 0]);
+    }
+
+    #[test]
     fn shots_queue_their_effects_on_what_they_were_aimed_at() {
         let mut effects = effects(HashMap::new());
         let mut weapon_effects = tgdata::WeaponEffects::default();
@@ -2142,6 +2281,7 @@ mod tests {
                 applied: &[],
                 finished: false,
                 held: Vec::new(),
+                attack: Attacked::default(),
                 defended: Shot::default(),
             };
             effects.witness(me, "rifleman", &mut seen, now, at(tick as f32));

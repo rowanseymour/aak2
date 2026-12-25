@@ -536,6 +536,7 @@ impl World {
             stance_heard: None,
             playing: 0.0,
             idle_until: None,
+            attack: None,
             fired_in_fight: false,
             fidget: None,
             besieged: None,

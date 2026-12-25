@@ -628,7 +628,8 @@ impl World {
         if !self.turn_to_use(u, w, self.aimed_point(aimed)) {
             return;
         }
-        self.fire(u, w, aimed, aimed, fired);
+        let using = self.use_of(u, w, aimed);
+        self.start_attack(u, using, fired);
     }
 
     /// Ends the organization at `r`'s bombard order, telling its side if
@@ -993,6 +994,34 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_leaves_at_the_key_point_as_the_bombardment_it_was_started_as() {
+        let mut gun = mortar(30.0);
+        gun.animation = Some("attack1".into());
+        gun.choice.lasts = 3.0;
+        gun.flight = Some(tgdata::Flight {
+            kind: tgdata::FlightKind::Lob,
+            speed: 5.0,
+            life: 0.0,
+        });
+        let mut w = shelling(vec![gun]);
+        let mut sets = crate::testing::plays(Vec::new());
+        sets[0].lengths.insert("attack1".into(), 3.0);
+        sets[0].keys.insert("attack1".into(), 1.5);
+        let template = w.units[0].template.clone();
+        w.rules.animation_sets.insert(template, sets);
+        w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
+        run_until(&mut w, 10.0, |w| w.units[0].attack.is_some());
+        let started = w.units[0].attack.unwrap().started;
+        assert!(w.units[0].shot.is_none());
+        // Its order over, it goes off all the same.
+        w.end_bombard(0, Ended::Done);
+        run_until(&mut w, 2.0, |w| w.units[0].shot.is_some());
+        assert_eq!(w.units[0].shot, Some((started + 1.5, 0)));
+        assert!(w.flying.iter().all(|p| p.bombard));
+        assert!(!w.flying.is_empty());
+    }
+
+    #[test]
     fn a_place_under_a_rectangular_firer_is_never_too_near_but_under_a_round_one_is() {
         let mut w = shelling(vec![Weapon {
             min_range: 5.0,
@@ -1008,7 +1037,13 @@ mod tests {
         w.units[1].position = [10.0, 11.0];
         w.units[1].die(0.0);
         let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
-        let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
+        let shot = w.shot_at(
+            Target::Unit(0),
+            shell,
+            30.0,
+            ShotAt::Thing(Target::Unit(1)),
+            [0.0; 2],
+        );
         assert_eq!(shot, Some(ShotAt::Ground([10.0, 11.0])));
         w.units[0].fighter_mut().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(

@@ -937,16 +937,34 @@ struct Leg {
     snapped: bool,
 }
 
-/// A use of an ability a unit has started on a thing, which goes ahead
-/// whatever becomes of the thing.
+/// A use of an ability a unit has started, its shot yet to go off, which
+/// goes ahead whatever becomes of what it's on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Use {
     /// By index into its fighter's weapons.
     weapon: usize,
-    target: Target,
-    /// Where the target stood as the use started, where the shot goes
-    /// should the target leave the map meanwhile.
+    on: ShotAt,
+    /// Where what it's on stood as the use started, where the shot goes
+    /// should that leave the map meanwhile.
     at: [f32; 2],
+    /// Whether it was started as a bombardment.
+    bombard: bool,
+    /// The game time its shot goes off, once its attack has started: until
+    /// then its user is still turning.
+    due: Option<f32>,
+}
+
+/// The attack of a use, from its animation's start to its end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Attack {
+    /// The game time it started.
+    pub started: f32,
+    /// The game time its animation runs out: the same as it started with
+    /// none, and never for one that's cut short.
+    pub ends: f32,
+    /// By index into its fighter's weapons.
+    pub weapon: usize,
+    pub on: ShotAt,
 }
 
 /// A thing a unit's move at it failed to reach
@@ -1047,8 +1065,11 @@ pub struct Unit {
     /// Whether it picks its target afresh when it next decides, having
     /// used or waited on an ability that isn't its best.
     afresh: bool,
-    /// The use it's started, while it turns to the target.
+    /// The use it's started, until its shot goes off.
     using: Option<Use>,
+    /// The attack of the use it last made, whether or not its shot went
+    /// off.
+    pub attack: Option<Attack>,
     /// The game time the use it last made is over, which it stands still till.
     used_till: f32,
     /// Whether a use it was told to make may still go off: setting off
@@ -2349,7 +2370,20 @@ digest!(OutOfReach {
     blocker
 });
 
-digest!(Use { weapon, target, at });
+digest!(Use {
+    weapon,
+    on,
+    at,
+    bombard,
+    due
+});
+
+digest!(Attack {
+    started,
+    ends,
+    weapon,
+    on
+});
 
 digest!(Leg {
     heading,
@@ -2359,7 +2393,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, attack, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
