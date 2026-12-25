@@ -68,7 +68,7 @@ class Progress(unittest.TestCase):
                          self.campaigns)
         self.assertIn("🟩⬜ [1 of 2 playable]",
                       progress.readme(self.campaigns, "| Allies campaign | old |"))
-        self.assertIn("| One | 🟦 | 🟥 | ⬜ |", progress.page(self.campaigns, progress.WRITTEN))
+        self.assertIn("| One | 🟩 | 🟥 | ⬜ |", progress.page(self.campaigns, progress.WRITTEN))
 
     def test_the_page_shows_each_interface_and_what_blocks_it(self):
         self.record(run(commit="abc1234"), LOST, "blocked", [7])

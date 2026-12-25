@@ -1,5 +1,5 @@
 # How agents' playtests of each campaign mission came out, by interface, and
-# whether a person has played it through (human).
+# whether a person has won it (human).
 # progress.py records a run here; docs/progress.md says what the results mean.
 
 [[campaign]]
@@ -8,12 +8,14 @@ name = "Tutorials"
 [[campaign.mission]]
 map = "tutorial01"
 name = "Tutorial 1"
+human = true
 modern = { result = "won", played = "2026-12-22" }
 original = { result = "won", played = "2026-12-18" }
 
 [[campaign.mission]]
 map = "tutorial02"
 name = "Tutorial 2"
+human = true
 modern = { result = "won", played = "2026-12-23" }
 original = { result = "won", played = "2026-12-23" }
 

@@ -8,9 +8,9 @@ playtesting them under this project's own interface (modern) and the original's.
 - 🟨 **Played**: not won, with nothing known to stop it.
 - ⬜ **Not played**: it starts and runs its triggers, videos and objectives.
 
-A mission is playable, and green in the [README](../README.md), once a person has played it
-through or an agent has won it. [Playtesting](playtesting.md) says how agents
-play, and [`progress.py`](../tools/playtest/progress.py) how to record a result.
+A mission is playable, and green in the [README](../README.md), once a person or an agent has
+won it. [Playtesting](playtesting.md) says how agents play, and
+[`progress.py`](../tools/playtest/progress.py) how to record a result.
 
 <!-- tools/playtest/progress.py writes the rest -->
 

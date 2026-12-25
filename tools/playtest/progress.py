@@ -8,7 +8,7 @@ tables that show it: a square per mission in the README, and docs/progress.md.
 
 record puts a judged run's result in aa/progress.toml and writes the tables
 again. write only writes the tables, for after an edit by hand, which is how a
-person's play goes in: `human = true` on the mission. check exits non-zero if
+person's win goes in: `human = true` on the mission. check exits non-zero if
 the tables aren't what the file says.
 """
 
@@ -29,7 +29,7 @@ WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
 
 HUDS = ["modern", "original"]
-SQUARES = {"won": "🟩", "human": "🟦", "played": "🟨", "blocked": "🟥", None: "⬜"}
+SQUARES = {"won": "🟩", "played": "🟨", "blocked": "🟥", None: "⬜"}
 
 
 class Wrong(Exception):
@@ -43,7 +43,7 @@ def load(file=PROGRESS):
 def dump(campaigns):
     """The progress file's text, which load reads back the same."""
     lines = ["# How agents' playtests of each campaign mission came out, by interface, and",
-             "# whether a person has played it through (human).",
+             "# whether a person has won it (human).",
              "# progress.py records a run here; docs/progress.md says what the results mean."]
     for campaign in campaigns:
         lines += ["", "[[campaign]]", f"name = {json.dumps(campaign['name'])}"]
@@ -84,7 +84,7 @@ def record(campaigns, run, report, result, blocked_by=()):
 
 
 def playable(mission):
-    """Whether anyone, person or agent, has got through a mission."""
+    """Whether anyone, person or agent, has won a mission."""
     return bool(mission.get("human")) or any(
         mission[hud]["result"] == "won" for hud in HUDS if hud in mission)
 
@@ -120,7 +120,7 @@ def page(campaigns, text):
             if last and "commit" in last:
                 when += f" ([{last['commit']}]({REPO}/commit/{last['commit']}))"
             issues = sorted({n for r in runs for n in r.get("blocked_by", [])})
-            cells = [mission["name"], SQUARES["human" if mission.get("human") else None],
+            cells = [mission["name"], SQUARES["won" if mission.get("human") else None],
                      *(SQUARES[mission.get(hud, {}).get("result")] for hud in HUDS),
                      when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues)]
             lines.append("| " + " | ".join(cells) + " |")
