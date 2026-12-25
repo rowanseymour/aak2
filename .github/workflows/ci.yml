@@ -30,7 +30,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - name: Check spec citations
         run: python3 tools/spec.py cited > /dev/null
-      - name: Check campaign progress tables
+      - name: Check development progress tables
         run: python3 tools/playtest/progress.py check
 
   test:
