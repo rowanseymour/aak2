@@ -204,6 +204,12 @@ impl Words {
                 "status_icon_out_of_sync",
                 "Out of Sync",
             ),
+            (Standing::LowCpu, "status_icon_low_cpu", "Low CPU"),
+            (
+                Standing::LowBandwidth,
+                "status_icon_low_bandwidth",
+                "Low Bandwidth",
+            ),
             (
                 Standing::CatchingUp,
                 "status_icon_catching_up",
@@ -457,6 +463,8 @@ pub fn load(
     let standings = [
         (Standing::Disconnected, "disconnected"),
         (Standing::OutOfSync, "out_of_sync"),
+        (Standing::LowCpu, "low_cpu"),
+        (Standing::LowBandwidth, "low_bandwidth"),
         (Standing::CatchingUp, "catching_up"),
     ];
     let ping = data.0.ping_look();
