@@ -189,7 +189,7 @@ text = '''A think gives at most `max_ge_commands` (100) orders when planning and
 [[topic.rule]]
 id = "orders-as-person"
 tags = ["code"]
-text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, and special operations; reacting gives attacks (kill), stop, formation changes and sally forth and recall for garrisons.'''
+text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, and special operations; reacting gives attacks (kill), moves to a region to defend or a city to take, orders to recover (retreat, stop or rout), formation changes and sally forth and recall for garrisons.'''
 
 [[topic]]
 title = "Regions and strength"
@@ -1277,7 +1277,7 @@ text = '''`min_cv_to_assign` only sets the least strength wanted; it doesn't sto
 [[topic.rule]]
 id = "attack-commit-distance"
 tags = ["code"]
-text = '''A unit locks onto an attack once it's within `attack_commit_distance` (3) regions, unless it's a builder.'''
+text = '''A unit that has had orders on an attack goal ([recover-orders-counted](#recover-orders-counted)) is locked onto the attack while it's within `attack_commit_distance` (3) regions of the goal's, unless it's a builder or a lone truck that can unpack.'''
 
 [[topic.rule]]
 id = "route-check"
@@ -1355,7 +1355,22 @@ When an attack, construct or unpack goal sends any unit to recover under [recove
 [[topic.rule]]
 id = "recover-while-reacting"
 tags = ["code"]
-text = '''Once a new member has ended the mark of a unit on an attack, construct or unpack goal ([retreat-mark](#retreat-mark)), that goal also looks for units to send to recover at every reacting think while it's being carried out, for as long as the goal exists, before its targets are shared out. It goes by the same rules as when planning, calling the whole goal back included ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)). If it calls them all back, it shares out no targets at that think. Otherwise a unit it has just sent on its priority, not being marked, can still be given a target at that same think. Attack, construct and unpack goals where this hasn't happened, and every other kind of goal, look only when planning.'''
+text = '''
+Once a new member has ended the mark of a unit on an attack, construct or unpack goal ([retreat-mark](#retreat-mark)), that goal also looks for units to send to recover at every reacting think while it's being carried out, for as long as the goal exists, before its targets are shared out. It goes by the same rules as when planning, calling the whole goal back included ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)). If it calls them all back, it shares out no targets at that think. Otherwise a unit it has just sent on its priority, not being marked, takes its place among those the targets are shared among, by the same rules as any other ([reaction-targets](#reaction-targets)). On an attack goal that leaves few that can get one: a unit with orders within `attack_commit_distance` is locked on and never sent, with few exceptions ([attack-commit-distance](#attack-commit-distance)), and further off only bombarders are given targets ([bombarder-targets](#bombarder-targets)).
+
+Attack, construct and unpack goals where this hasn't happened, and every other kind of goal, look only when planning.
+'''
+
+[[topic.rule]]
+id = "recover-orders-held"
+tags = ["code"]
+text = '''
+The recover orders a goal gives at a reacting think ([recover-while-reacting](#recover-while-reacting)) don't go out then. They wait for its side's next planning think and go out at the head of that think's orders, before any of the planning's own, in the order they were given. Until then the unit goes on with what it was doing. Everything else about being sent happens at the reacting think: its place is chosen, it's marked if it has had no orders, and a goal called back shares out no targets.
+- The orders reacting gives itself, such as attacks and moves to the region, go out with the reacting think as usual, so one given to the same unit at that think or a later one comes before the recover order, not after it.
+- The unit's planning orders, if it gets any, follow the recover order and replace it. So being sent while reacting doesn't by itself take a unit away between planning thinks, and afterwards it only does if planning gives the unit nothing. The exception is a unit it marked as retreating: from the next reacting think its recovery is looked after like any marked unit's, and the orders that gives it, if any, go out straight away ([return-to-fight](#return-to-fight)).
+- Each reacting think that sends a unit adds another order for it. They all count towards the planning think's `max_ge_commands` ([orders-per-think-cap](#orders-per-think-cap)) and its spacing ([order-spacing](#order-spacing)), so with enough of them the last of the planning's own orders are dropped.
+'''
+quirk = '''Looking for hurt units between planning thinks was evidently meant to send them off there and then. As it is, the orders pile up until planning, which decides again for itself.'''
 
 [[topic.rule]]
 id = "recover-priority-compared"
@@ -1426,7 +1441,53 @@ quirk = '''A region's defend goal gives a marked unit no orders, and once the un
 [[topic.rule]]
 id = "reaction-targets"
 tags = ["code"]
-text = '''Targets: for a region goal, every enemy thing within `attack_distance` (2) regions is a candidate. If its units there are weaker than `min_attack_advantage` (1) times the candidates, it takes on only enemies already fighting. Each target gets the nearest free units until it faces `min_attack_advantage` times its combat value, then again up to `max_attack_advantage` (1.5); units already fighting are used only when no free ones are left. Chosen units are told to attack; the rest move to the region. A thing goal's units within `attack_distance` are set on the thing (on its occupants if it holds others) and nearby enemies the same way; those further off close in.'''
+text = '''
+At each reacting think, targets are shared out among the units of region defend goals ([defend-goal-targets](#defend-goal-targets)), of attack goals on a region or a thing ([attack-goal-targets](#attack-goal-targets)), and the escorts of construct and unpack goals, as for a region's defend goal. Units on any other goal get none, and a unit marked as retreating is passed over ([retreat-mark](#retreat-mark)). The candidates are the enemy things within `attack_distance` (2) regions of the goal's region ([targets-ignore-fog](#targets-ignore-fog)).
+
+Each candidate in turn takes the nearest unit still to be placed that can attack it, then the next nearest, until the combat value of the units it has been given is above `min_attack_advantage` (1) times its own. Then they all go round again, up to `max_attack_advantage` (1.5). So every candidate takes at least one unit that can attack it, while any are left. A unit given a target is ordered to attack it, or to move to it if it's a city, unless it's the target it already had ([same-target](#same-target)); in that case the unit is placed, but its combat value doesn't count towards the target's share.
+
+A unit that can't attack a candidate is passed over, and offered again to the next one that wants more. But when a candidate has gone through every unit still to be placed without getting enough, the round ends there, and the units it passed over drop out of the sharing for that think. So do those passed over by the last candidate that wanted any. They're offered to no other candidate or round, and don't count as left over.
+'''
+quirk = '''Units one candidate can't use were evidently meant to go to the others. As it is, a single enemy that none of a goal's units can attack, taken first, leaves them all without a target and without orders.'''
+
+[[topic.rule]]
+id = "defend-goal-targets"
+tags = ["code"]
+text = '''
+On a region's defend goal (and among escorts):
+- if the goal's units together are weaker than `min_attack_advantage` times the candidates together, only candidates that are fighting, or being fought, are taken on;
+- the targets are shared among its free units, those neither fighting nor being fought. Only if none of them is left over are its fighting units given targets too, up to `min_attack_advantage`;
+- a free unit left over becomes a unit ordered to the region ([recover-orders-counted](#recover-orders-counted)). It's given the order to go there only if it's standing still, outside the region: one on its way anywhere, to recover included, isn't ordered again, and nor is one already in the region. A unit that kept the target it had isn't left over, nor is one that dropped out of the sharing ([reaction-targets](#reaction-targets)).
+'''
+
+[[topic.rule]]
+id = "attack-goal-targets"
+tags = ["code"]
+text = '''
+On an attack goal, whether on a region or a thing:
+- the targets are shared among its units that are neither fighting nor being fought and stand in the goal's region or one next to it (nearer than `attack_distance` steps from region to region), bombarders apart ([bombarder-targets](#bombarder-targets));
+- the thing it's to attack, if it's an enemy's and not a city, comes first and alone, up to `max_attack_advantage`; then the candidates share the units still to be placed. If the thing is a city, the enemies occupying it are among the candidates, and the city itself comes last, up to `max_attack_advantage`;
+- being weaker than the candidates doesn't hold it back, as it does a defend goal.
+
+Its other units are given nothing: those fighting or being fought, those further off, and those left over once the targets are shared out. An attack goal never orders a unit to its region at a reacting think, whether or not the unit had a target before and whether or not it's on its way there. Each goes on with its last order: planning's move, an attack, or a recover order. Only planning sends it to the target again ([planning-moves-only](#planning-moves-only)).
+'''
+
+[[topic.rule]]
+id = "bombarder-targets"
+tags = ["code"]
+text = '''A bombarder ([bombarders](#bombarders)) on an attack goal that's neither fighting nor being fought is given a target however far off it is, as long as a way leads from its region to the goal's and there are any candidates ([attack-goal-targets](#attack-goal-targets)). It isn't shared out by strength: it's ordered to attack the candidate nearest to itself that has combat value. A building with a garrison isn't counted itself, but any units of its garrison that are out are. With none, the thing the goal is to attack, or else the nearest candidate of any kind. As elsewhere, there's no new order when that's the target it already had ([same-target](#same-target)).'''
+
+[[topic.rule]]
+id = "same-target"
+tags = ["code"]
+text = '''
+A unit given the target it already had gets no order, and goes on with its last one, be that the attack or a recover order given since. Its target is the last one it was given at a reacting think. It has none any more once:
+- it's put on a goal, or an attack, construct or unpack goal gives it its planning orders;
+- it's left over on a defend goal or as an escort, or the target is gone;
+- recover orders choose it a new place to recover ([recover-place](#recover-place)). Recover orders that keep the place it had leave it its target.
+
+So a unit sent to recover on its priority and then given the enemy it was attacking is ordered to attack it again if its place was newly chosen, and otherwise isn't. When it was sent at a reacting think it goes on attacking either way until the next planning think, as its recover order hasn't gone out ([recover-orders-held](#recover-orders-held)). When it was sent by planning, that decides whether it turns back to the attack or goes on to recover. A unit in combat on an attack goal is given no target, so there the question doesn't arise.
+'''
 
 [[topic.rule]]
 id = "targets-ignore-fog"
@@ -2095,6 +2156,11 @@ Loaded but never read, so they change nothing:
 
 `capture_risk_ratio` is read, but no value of it changes anything ([defend-capture-risk](#defend-capture-risk)).
 '''
+
+[[open]]
+q = '''In Kohan II, which target a bombarder on an attack goal is given when what the goal is to attack belongs to a settlement ([bombarder-targets](#bombarder-targets)): the choice then goes by the settlement's own buildings, which AA has none of, and hasn't been traced in full.'''
+by = "analysis"
+asked = 2026-12-24
 
 [[open]]
 q = '''Whether orders still waiting when the match ends go out: sending stops with the match's thinking, but whether that happens before the last orders' times hasn't been traced.'''
