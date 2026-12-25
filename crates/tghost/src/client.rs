@@ -206,6 +206,8 @@ pub struct Client<L> {
     told: Progress,
     /// Whether its machine is short of time.
     short: bool,
+    /// Whether it's taken in all its link had for it.
+    emptied: bool,
     /// When its copy last finished playing a step. A host in the same
     /// program can't say anything while its copy plays, however long a
     /// step takes, so the host goes unheard only from then.
@@ -225,6 +227,7 @@ impl<L: Link> Client<L> {
             sent: now,
             told: Progress::default(),
             short: false,
+            emptied: true,
             played_at: now,
             status: None,
             link,
@@ -518,11 +521,13 @@ impl<L: Link> Client<L> {
     /// Takes in what the host has sent.
     fn hear(&mut self) {
         let now = self.clock.now();
+        self.emptied = false;
         // What follows the end is the game's lobby, left for whoever takes
         // the link back.
         while !self.lost && !self.ending && self.heard.len() < TAKEN_IN {
             let message = match self.link.receive() {
                 Ok(None) => {
+                    self.emptied = true;
                     let heard = self.heard_at.max(self.played_at);
                     self.lost |= unheard(&self.link, heard, now, UNHEARD);
                     break;
@@ -668,7 +673,7 @@ impl<L: Link> Client<L> {
         let now = self.clock.now();
         let progress = Progress {
             ticks: self.schedule.record().steps,
-            bundles: self.received,
+            bundles: self.emptied.then_some(self.received),
             short: self.short,
         };
         let news = |p: Progress| (p.ticks, p.short);

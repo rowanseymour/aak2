@@ -232,8 +232,10 @@ pub struct Seated {
 pub struct Progress {
     /// How many ticks its copy has played.
     pub ticks: u64,
-    /// How many bundles it's had, whether or not they've been played.
-    pub bundles: u64,
+    /// How many bundles it's had, whether or not they've been played;
+    /// `None` while it has left some on its link for want of room, which
+    /// says nothing of how soon they came.
+    pub bundles: Option<u64>,
     /// Whether its machine is too short of time to play the ticks it has
     /// due.
     pub short: bool,
@@ -378,7 +380,7 @@ mod tests {
             ToHost::Leave,
             ToHost::Played(Progress {
                 ticks: 12,
-                bundles: 14,
+                bundles: Some(14),
                 short: true,
             }),
             ToHost::Vote(true),

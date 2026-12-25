@@ -1563,7 +1563,7 @@ impl<L: Link> Host<L> {
             // Judged only as it says so, since one that's busy says nothing
             // however soon it gets what it's sent.
             if let Some(had) = had.filter(|_| all) {
-                let next = self.given_at.get(had.saturating_sub(first) as usize);
+                let next = had.and_then(|h| self.given_at.get(h.saturating_sub(first) as usize));
                 let waited = next.map(|&given| self.going - given);
                 seat.lagging = waited.is_some_and(|w| w > UNACKNOWLEDGED);
             }
@@ -2483,7 +2483,7 @@ pub(crate) mod tests {
         let had = clients[1].received();
         let progress = Progress {
             ticks: 5,
-            bundles: had,
+            bundles: Some(had),
             short: false,
         };
         let mut events = Vec::new();
@@ -2500,6 +2500,29 @@ pub(crate) mod tests {
         clients[1].advance(usize::MAX).unwrap();
         assert_eq!(host.turn(), [Event::Held(false)]);
         assert_eq!(standings(&host), [Standing::Ok, Standing::Ok]);
+    }
+
+    #[test]
+    fn a_client_with_no_room_for_more_is_not_taken_for_a_slow_link() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2]]);
+        play(&mut host, &mut clients, 5);
+        // The second is given far more than it takes in at once, over
+        // longer than a link may take.
+        for _ in 0..600 {
+            clock.pass(Duration::from_millis(10));
+            host.turn();
+            clients[0].advance(usize::MAX).unwrap();
+            // Its link says it's there.
+            clients[1]
+                .link()
+                .send(encode(&ToHost::Vote(false)))
+                .unwrap();
+        }
+        clients[1].advance(1).unwrap();
+        host.turn();
+        assert_eq!(standings(&host), [Standing::Ok, Standing::Ok]);
+        assert!(!host.held());
     }
 
     #[test]
@@ -2658,7 +2681,7 @@ pub(crate) mod tests {
         for link in [&mut quiet, &mut flooding] {
             let progress = Progress {
                 ticks: u64::MAX,
-                bundles: u64::MAX,
+                bundles: Some(u64::MAX),
                 short: false,
             };
             send(link, &ToHost::Played(progress));
