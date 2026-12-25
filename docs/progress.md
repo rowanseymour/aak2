@@ -38,6 +38,11 @@ won it. [Playtesting](playtesting.md) says how agents play, and
 | Iwo Jima | ⬜ | ⬜ | ⬜ |  |  |
 | Okinawa | ⬜ | ⬜ | ⬜ |  |  |
 
+<p>
+<a href="screenshots/missions/allies01_el_alamein.jpg"><img src="screenshots/missions/allies01_el_alamein.jpg" width="49%" alt="El Alamein: British mechanized infantry fighting beside the captured oil refinery" title="El Alamein: British mechanized infantry fighting beside the captured oil refinery"></a>
+<a href="screenshots/missions/allies02_guadalcanal.jpg"><img src="screenshots/missions/allies02_guadalcanal.jpg" width="49%" alt="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns" title="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns"></a>
+</p>
+
 ## Axis campaign
 
 | Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |

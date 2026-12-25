@@ -1,5 +1,5 @@
 # How agents' playtests of each campaign mission came out, by interface, and
-# whether a person has won it (human).
+# whether a person has won it (human), with the caption of its screenshot (shot).
 # progress.py records a run here; docs/progress.md says what the results mean.
 
 [[campaign]]
@@ -26,12 +26,14 @@ name = "Allies campaign"
 map = "allies01_el_alamein"
 name = "El Alamein"
 human = true
+shot = "British mechanized infantry fighting beside the captured oil refinery"
 modern = { result = "won", played = "2026-12-23" }
 
 [[campaign.mission]]
 map = "allies02_guadalcanal"
 name = "Guadalcanal"
 human = true
+shot = "American infantry storming the Japanese base as its corps HQ burns"
 modern = { result = "won", played = "2026-12-25", commit = "8eb4b16" }
 
 [[campaign.mission]]
