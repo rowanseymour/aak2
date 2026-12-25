@@ -8,7 +8,7 @@ use tgdata::AirJob;
 use super::fighting::Told;
 use super::picture::{Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
-use super::{air, fighting, giving, liking, route};
+use super::{air, economy, fighting, giving, liking, route};
 use crate::{Command, Order, Piece, Shelled};
 
 /// How many times one think settles a goal: once, and once more if units
@@ -44,6 +44,8 @@ pub(super) struct Chosen {
     /// What each organization has had on its goal once these orders are
     /// given.
     pub told: HashMap<usize, Told>,
+    /// The goals reacting may look at again, each with its stored worth.
+    pub settled: Vec<(Goal, f32)>,
 }
 
 /// An organization sent to recover, whose place is yet to be chosen.
@@ -70,6 +72,44 @@ pub(super) fn choose(planner: &Planner, picture: &Picture, goals: Vec<Goal>) -> 
     let mut board = Board::new(planner, picture, goals);
     board.settle_all();
     board.carry_out()
+}
+
+/// The units a goal calls back to recover between plans.
+pub(super) struct Recall {
+    pub key: Key,
+    pub units: Vec<usize>,
+    /// Whether that's the whole goal called back.
+    pub whole: bool,
+    /// The middle of the goal's region.
+    pub from: Option<[f32; 2]>,
+}
+
+/// What those of the last plan's goals in `looking` still carried out call
+/// back, by the rules a plan goes by
+/// ([computer-players#recover-while-reacting]).
+///
+/// [computer-players#recover-while-reacting]: ../../../../docs/spec/computer-players.toml
+pub(super) fn recalls(planner: &Planner, picture: &Picture, looking: &HashSet<Key>) -> Vec<Recall> {
+    let (goals, stored) = planner.settled().iter().cloned().unzip();
+    let mut board = Board::new(planner, picture, goals);
+    // Losses are measured from what the plan stored.
+    board.stored = stored;
+    (0..board.goals.len())
+        .filter_map(|g| {
+            let key = board.goals[g].key.clone();
+            if !looking.contains(&key) || !planner.carried_out(&key) {
+                return None;
+            }
+            let place = board.place(g);
+            let SentBack { units, whole } = board.sent_back(g, place);
+            Some(Recall {
+                key,
+                units,
+                whole,
+                from: place.map(|region| picture.centre(region)),
+            })
+        })
+        .collect()
 }
 
 /// What goal `g` of `goals` is worth with the units `set` on it.
@@ -756,6 +796,16 @@ impl<'a> Board<'a> {
         }
     }
 
+    /// The region goal `g`'s place is in, but for an explore goal's, chosen
+    /// as it's carried out.
+    fn place(&self, g: usize) -> Option<usize> {
+        match self.goals[g].work {
+            Work::Force { region, .. } | Work::Sent { region, .. } => Some(region),
+            Work::Repair { at, .. } => self.picture.region(at),
+            _ => None,
+        }
+    }
+
     /// The units goal `g`, whose place is `region`, sends to recover before
     /// it gives its orders ([computer-players#recover-before-defence],
     /// [computer-players#recover-whole-goal]).
@@ -778,11 +828,16 @@ impl<'a> Board<'a> {
                 organization,
                 order,
                 ..
-            } if matches!(key, Key::Construct(_))
-                && !matches!(order, Some(Command::Build { .. })) =>
-            {
-                Some(*organization)
-            }
+            } => match key {
+                // One it was sent to place may have been since.
+                Key::Construct(region)
+                    if !matches!(order, Some(Command::Build { .. }))
+                        || economy::site_placed(self.planner, picture, region) =>
+                {
+                    Some(*organization)
+                }
+                _ => None,
+            },
             _ => None,
         };
         let on: Vec<(Member, usize)> = organizations(&self.members[g]).collect();
@@ -1063,11 +1118,7 @@ impl<'a> Board<'a> {
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
             }
-            let place = match &goal.work {
-                &Work::Force { region, .. } | &Work::Sent { region, .. } => Some(region),
-                &Work::Repair { at, .. } => picture.region(at),
-                _ => explore,
-            };
+            let place = self.place(g).or(explore);
             let back = self.sent_back(g, place);
             let from = place.map(|region| picture.centre(region));
             let goal = &self.goals[g];
@@ -1103,6 +1154,9 @@ impl<'a> Board<'a> {
             orders.extend(given);
             struck.extend(sent_at.map(|p| (p, orders.len())));
         }
+        let settled = (self.goals.into_iter().zip(self.stored))
+            .filter(|(goal, _)| goal.key.unmarks())
+            .collect();
         Chosen {
             orders,
             serving,
@@ -1115,6 +1169,7 @@ impl<'a> Board<'a> {
             explored,
             recover,
             told,
+            settled,
         }
     }
 }

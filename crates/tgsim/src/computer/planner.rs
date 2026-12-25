@@ -326,12 +326,15 @@ pub struct Planner {
     since: Option<f32>,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
-    /// The random amount each goal weighed this think has.
+    /// The random amount each goal weighed at its last planning think has.
     pending: HashMap<Key, f32>,
     /// The goal each unit served last think.
     serving: HashMap<Member, Key>,
     /// What each goal carried out last planning think set its units to.
     works: HashMap<Key, Work>,
+    /// The last plan's goals that reacting may look at again, each with its
+    /// stored worth.
+    settled: Vec<(Goal, f32)>,
     /// The enemy things it saw.
     known: Vec<Known>,
     /// Its picture of strength, and which of the machine's refreshes it's
@@ -397,6 +400,7 @@ impl Planner {
             pending: HashMap::new(),
             serving: HashMap::new(),
             works: HashMap::new(),
+            settled: Vec::new(),
             known: Vec::new(),
             strength: None,
             flares: Default::default(),
@@ -467,6 +471,27 @@ impl Planner {
     /// units to.
     pub(super) fn carried_work(&self, key: &Key) -> Option<&Work> {
         self.works.get(key)
+    }
+
+    /// The last plan's goals that reacting may look at again, each with its
+    /// stored worth.
+    pub(super) fn settled(&self) -> &[(Goal, f32)] {
+        &self.settled
+    }
+
+    /// The match as it stands between plans, with strength as last
+    /// refreshed, if it has been.
+    pub(super) fn picture_between<'w>(&self, world: &'w World, player: u32) -> Option<Picture<'w>> {
+        let (_, strength) = self.strength.as_ref()?;
+        let mut known = self.known.clone();
+        Some(Picture::with(world, player, &mut known, strength.clone()))
+    }
+
+    /// Weighs its strength as `world` stands.
+    #[cfg(test)]
+    pub(super) fn refresh_strength(&mut self, world: &World, player: u32) {
+        let strength = Strength::weigh(world, player, Default::default(), &|_| 1.0);
+        self.strength = Some((0, strength));
     }
 
     /// Every mood of its profile.
@@ -600,6 +625,7 @@ impl Planner {
         goals.extend(operations::goals(self, &picture));
         goals.extend(keeping::goals(self, &picture));
         goals.extend(giving::goals(self, &picture));
+        self.fighting.keep_looking(&picture, &goals);
         self.weigh(&mut goals);
         self.delivering.remember(&goals);
         let (mut orders, gifts) = self.choose(&picture, goals);
@@ -613,6 +639,7 @@ impl Planner {
         let ego = self.held_ego();
         let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
         goals.retain(|g| g.priority > 0.0);
+        self.pending.clear();
         for goal in goals.iter_mut() {
             let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
             goal.priority = weighted(&ego, goal.key.kind(), goal.priority);
@@ -652,9 +679,9 @@ impl Planner {
         self.carried = (chosen.carried.into_iter())
             .filter_map(|k| Some((k.clone(), *self.pending.get(&k)?)))
             .collect();
-        self.pending.clear();
         self.serving = chosen.serving;
         self.works = chosen.works;
+        self.settled = chosen.settled;
         self.fighting.explored(chosen.explored);
         self.fighting.told(chosen.told);
         self.giving.hold(chosen.unpaid);
@@ -700,7 +727,8 @@ impl Planner {
             .filter(|c| world.check(player, c).is_ok())
     }
 
-    /// The random amount goal `key` has in the think under way.
+    /// The random amount goal `key` has in the plan under way, or had in
+    /// the last.
     pub(super) fn random(&self, key: &Key) -> f32 {
         self.pending.get(key).copied().unwrap_or(0.0)
     }

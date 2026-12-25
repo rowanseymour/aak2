@@ -4397,6 +4397,133 @@ fn an_attack_left_too_weak_by_its_hurt_units_calls_them_all_back() {
     }
 }
 
+/// Has `p` choose attack `goal` for `units`, then has the first of them,
+/// whole, made up to strength on it, unless `joined` is off: from then on
+/// they've all had its orders.
+fn attacks_made_up(p: &mut Planner, w: &mut World, goal: Goal, units: &[usize], joined: bool) {
+    for &r in units {
+        p.serve(Member::Organization(r), goal.key.clone());
+    }
+    p.carry(goal.key.clone());
+    chooses(p, w, vec![goal.clone()]);
+    p.carry(goal.key.clone());
+    p.refresh_strength(w, 1);
+    if joined {
+        p.fighting.mark(w, units[0]);
+        replaced(w, units[0]);
+        super::fighting::react(p, w, 1);
+        assert!(!p.fighting.retreating(units[0]));
+    }
+    p.fighting
+        .told(units.iter().map(|&r| (r, Told::Orders)).collect());
+}
+
+// computer-players#recover-while-reacting
+#[test]
+fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
+    let ours = 1;
+    // Its recover goal's priority is 500 × 0.8³.
+    for (worth, joined, recovers) in [
+        (200.0, true, true),
+        (1000.0, true, false),
+        (200.0, false, false),
+    ] {
+        let mut w = hurt(1.0);
+        let mut p = planner(vec![locks_on_there()]);
+        let goal = fight(0, true, worth, &w);
+        attacks_made_up(&mut p, &mut w, goal, &[ours], joined);
+        heal(&mut w, ours, 0.2);
+        for _ in 0..2 {
+            let orders = super::fighting::react(&mut p, &w, 1);
+            assert_eq!(runs(&orders, ours), recovers, "{worth}: {orders:?}");
+            assert!(!p.fighting.retreating(ours));
+            assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+        }
+    }
+}
+
+// computer-players#recover-while-reacting
+#[test]
+fn an_attack_called_back_whole_between_plans_shares_out_no_targets() {
+    let pursues = |orders: &[Command], r: usize| {
+        (orders.iter())
+            .any(|o| matches!(*o, Command::Pursue { organization, .. } if organization == r))
+    };
+    for whole in [false, true] {
+        let (mut w, _, ours) = losing_fight(mood());
+        w.organizations[ours].engaged.clear();
+        let mut fresh = testing::raised_company(&mut w, 1);
+        fresh.place([75.0, 60.0], [0.0, 1.0]);
+        let fresh = w.add_organization(&fresh);
+        // The enemy stands in the region attacked.
+        let enemy = fresh - 1;
+        let at = w.regions.regions[0].centre;
+        for u in w.organizations[enemy].units.clone() {
+            w.units[u].position = at;
+        }
+        w.organizations[enemy].position = at;
+        for u in [ours, fresh, enemy]
+            .map(|r| w.organizations[r].units.clone())
+            .concat()
+        {
+            w.units[u].fighter = Some(testing::soldier(vec![testing::rifle(12.0, 10.0)]));
+        }
+        for r in [ours, fresh, enemy] {
+            heal(&mut w, r, 1.0);
+        }
+        let mut ego = locks_on_there();
+        ego.goal_engine.offensive_cv.cv_advantage_target = if whole { 100.0 } else { 0.0 };
+        ego.reactive_ai.min_attack_advantage = 0.01;
+        ego.reactive_ai.max_attack_advantage = 100.0;
+        let mut p = planner(vec![ego]);
+        let goal = fight(0, true, 1.0, &w);
+        attacks_made_up(&mut p, &mut w, goal, &[ours, fresh], true);
+        heal(&mut w, ours, 0.2);
+        let orders = super::fighting::react(&mut p, &w, 1);
+        assert!(runs(&orders, ours), "{orders:?}");
+        assert_eq!(runs(&orders, fresh), whole, "{orders:?}");
+        // Sent on its priority alone, the hurt one is given a target too.
+        for r in [ours, fresh] {
+            assert_eq!(pursues(&orders, r), !whole, "{orders:?}");
+            assert!(!p.fighting.retreating(r));
+        }
+    }
+}
+
+// computer-players#recover-before-defence
+#[test]
+fn a_hurt_builder_whose_site_was_placed_since_its_order_isnt_sent_to_recover() {
+    let mut p = planner(vec![likes_bunkers()]);
+    let mut w = abandoned_site(&mut p);
+    heal(&mut w, 0, 0.2);
+    let o = &mut w.organizations[0];
+    (o.morale, o.morale_max) = (10.0, 100.0);
+    let Piece::Building(site) = site_of(&w) else {
+        unreachable!()
+    };
+    let at = w.buildings[site].position;
+    let region = w.regions.at(at).unwrap();
+    let goal = Goal {
+        key: Key::Construct(region),
+        priority: 1000.0,
+        cost: 0.0,
+        work: Work::Sent {
+            organization: 0,
+            region,
+            order: Some(Command::Build {
+                organization: 0,
+                template: w.buildings[site].template.clone(),
+                at,
+                facing: [0.0, 1.0],
+            }),
+            bonus: 0.0,
+        },
+    };
+    chooses(&mut p, &w, vec![goal]);
+    assert_eq!(p.serving_of(0), Some(&Key::Construct(region)));
+    assert!(!p.fighting.retreating(0));
+}
+
 // computer-players#recover-before-defence
 #[test]
 fn an_explore_goal_sends_its_hurt_explorer_to_recover_and_keeps_it() {

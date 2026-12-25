@@ -1031,12 +1031,23 @@ fn defends(world: &crate::World, template: &Id) -> bool {
 /// Its site of a building of `template` at `at`, if one stands there.
 fn site_at(picture: &Picture, template: &Id, at: [f32; 2]) -> Option<usize> {
     let world = picture.world;
-    (picture.buildings.iter().copied()).find(|&b| {
-        let building = &world.buildings[b];
-        building.constructing
-            && building.template == *template
-            && crate::within(building.position, at, tgmap::pathing::CELL_SIZE / 2.0)
+    (picture.buildings.iter().copied())
+        .find(|&b| world.buildings[b].constructing && stands_at(world, b, template, at))
+}
+
+/// Whether the building it settled on for `region` has been placed at its
+/// spot, still going up or not.
+pub(super) fn site_placed(planner: &Planner, picture: &Picture, region: usize) -> bool {
+    (planner.economy.sites.get(&region)).is_some_and(|(template, at)| {
+        (picture.buildings.iter()).any(|&b| stands_at(picture.world, b, template, *at))
     })
+}
+
+/// Whether the building at `b` is one of `template` placed at `at`.
+fn stands_at(world: &crate::World, b: usize, template: &Id, at: [f32; 2]) -> bool {
+    let building = &world.buildings[b];
+    building.template == *template
+        && crate::within(building.position, at, tgmap::pathing::CELL_SIZE / 2.0)
 }
 
 #[cfg(test)]
