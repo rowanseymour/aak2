@@ -1919,6 +1919,79 @@ fn it_goes_to_a_unit_its_ally_flares_for_defence() {
     );
 }
 
+/// The priorities of player 1's goals to defend the organization at `r`
+/// and the region it's in.
+fn defences(w: &World, p: &mut Planner, r: usize) -> (Option<f32>, Option<f32>) {
+    let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+    p.flares.heed(&picture, 0.0, 99999.0);
+    let goals = super::fighting::goals(p, &picture);
+    let of = |key| goals.iter().find(|g| g.key == key).map(|g| g.priority);
+    let region = picture.region(w.centre(r)).unwrap();
+    (
+        of(super::planner::Key::DefendThing(
+            crate::Piece::Organization(r),
+        )),
+        of(super::planner::Key::Defend(region)),
+    )
+}
+
+#[test]
+fn a_flared_units_defence_is_worth_its_flare_however_its_kind_is_liked() {
+    let mut w = allies();
+    w.units[1].position = [60.0, 20.0];
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
+    w.apply(3, flare("team_defend", None, on)).unwrap();
+    let mut ego = mood();
+    likes(&mut ego, "squad", 1000.0);
+    let mut p = planner(vec![ego]);
+    assert_eq!(defences(&w, &mut p, 1), (Some(99999.0), None));
+}
+
+#[test]
+fn a_flare_on_a_unit_that_stops_moving_goes_to_its_regions_defence() {
+    let mut w = allies();
+    w.units[1].position = [60.0, 20.0];
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
+    // By a trigger, so it lasts longer than its template says.
+    assert!(w.flare_by_trigger(3, &"defend_actor_flare".into(), on, 300.0));
+    let mut p = planner(vec![mood()]);
+    assert_eq!(defences(&w, &mut p, 1), (Some(20000.0), None));
+    let speed = std::mem::take(&mut w.units[1].speed_max);
+    w.time += 10.0;
+    let (thing, region) = defences(&w, &mut p, 1);
+    assert_eq!(thing, None);
+    assert!(region.is_some_and(|r| r >= 20000.0), "{region:?}");
+    // Its own goal doesn't come back once it moves again, until it's
+    // flared anew.
+    w.units[1].speed_max = speed;
+    w.time += 10.0;
+    assert_eq!(defences(&w, &mut p, 1), (None, None));
+    w.time += 60.0;
+    w.apply(3, flare("team_defend", None, on)).unwrap();
+    assert_eq!(defences(&w, &mut p, 1), (Some(99999.0), None));
+}
+
+#[test]
+fn a_flare_on_a_truck_that_unpacks_goes_to_its_regions_defence() {
+    let mut w = allies();
+    let r = testing::owned_truck(&mut w, 3, [50.0, 50.0]);
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(r));
+    w.apply(3, flare("team_defend", None, on)).unwrap();
+    let mut p = planner(vec![mood()]);
+    assert_eq!(defences(&w, &mut p, r).0, Some(99999.0));
+    let unpack = Command::Unpack {
+        organization: r,
+        at: [50.0, 60.0],
+        facing: [0.0, 1.0],
+    };
+    w.apply(3, unpack).unwrap();
+    testing::run_until(&mut w, 60.0, |w| w.organizations[r].unpacked_into.is_some());
+    testing::run(&mut w, 1.0);
+    let (thing, region) = defences(&w, &mut p, r);
+    assert_eq!(thing, None);
+    assert!(region.is_some_and(|r| r >= 99999.0), "{region:?}");
+}
+
 #[test]
 fn it_attacks_an_enemy_its_ally_flares() {
     let mut w = with_flares(testing::skirmish());
@@ -1951,7 +2024,7 @@ fn a_flare_a_trigger_placed_is_heeded_below_a_persons() {
     )
     .unwrap();
     let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
-    let heeded = super::flares::heeded(&picture, 0.0, 99999.0);
+    let heeded = super::flares::heeded(&picture, 0.0, 99999.0, &Default::default());
     let priorities: Vec<f32> = heeded.iter().map(|f| f.priority).collect();
     assert_eq!(priorities, [20000.0, 99999.0]);
 }

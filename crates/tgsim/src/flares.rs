@@ -305,17 +305,29 @@ impl World {
     /// Where a flare is: on what it's on, or where it was placed.
     pub fn flare_position(&self, flare: &Flare) -> [f32; 2] {
         match (flare.on, flare.over.and_then(|id| self.flare(id))) {
-            (Some(piece), _) => self.middle(piece),
+            (Some(piece), _) => self.middle(self.standing_as(piece)),
             // One under it is always older, so this ends.
             (None, Some(under)) => self.flare_position(under),
             (None, None) => flare.at,
         }
     }
 
-    /// The thing a flare is on, through any flares under it.
+    /// What `piece` is on the map as: an organization that has unpacked is
+    /// its building until it packs again.
+    fn standing_as(&self, piece: Piece) -> Piece {
+        match piece {
+            Piece::Organization(r) => {
+                (self.organizations[r].unpacked_into).map_or(piece, Piece::Building)
+            }
+            Piece::Building(_) => piece,
+        }
+    }
+
+    /// The thing a flare is on, through any flares under it: the building
+    /// of an organization that has unpacked.
     pub fn flare_anchor(&self, flare: &Flare) -> Option<Piece> {
         match (flare.on, flare.over.and_then(|id| self.flare(id))) {
-            (Some(piece), _) => Some(piece),
+            (Some(piece), _) => Some(self.standing_as(piece)),
             (None, Some(under)) => self.flare_anchor(under),
             (None, None) => None,
         }
@@ -352,7 +364,7 @@ impl World {
                 .flare(under)
                 .is_some_and(|f| self.sees_flare(player, f));
         }
-        match flare.on {
+        match flare.on.map(|piece| self.standing_as(piece)) {
             None => true,
             Some(Piece::Organization(r)) => {
                 (self.organizations[r].units.iter()).any(|&u| self.sees_unit(player, u))
@@ -369,7 +381,8 @@ impl World {
             .map(|f| {
                 let order = self.rules.flares.get(&f.template).map(|t| &t.command);
                 let thing = f.on.is_none_or(|piece| {
-                    !self.left(piece) && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
+                    let there = !self.left(self.standing_as(piece));
+                    there && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
                 });
                 // A flare is never damaged, so a build flare on one asks
                 // for nothing.
@@ -505,6 +518,30 @@ mod tests {
         let templates: Vec<_> = w.flares.iter().map(|f| f.template.as_str()).collect();
         assert_eq!(templates, ["attack_actor_flare", "defend_actor_flare"]);
         assert_eq!(w.flares[0].on, Some(Piece::Organization(1)));
+    }
+
+    #[test]
+    fn a_flare_on_a_truck_stays_on_it_as_it_unpacks() {
+        let mut w = sides();
+        let r = crate::testing::owned_truck(&mut w, 1, [50.0, 50.0]);
+        w.apply(1, flare("team_defend", on(r))).unwrap();
+        let unpack = Command::Unpack {
+            organization: r,
+            at: [50.0, 60.0],
+            facing: [0.0, 1.0],
+        };
+        w.apply(1, unpack).unwrap();
+        crate::testing::run_until(&mut w, 60.0, |w| w.organizations[r].unpacked_into.is_some());
+        run(&mut w, 1.0);
+        let b = w.organizations[r].unpacked_into.unwrap();
+        assert_eq!(w.flares.len(), 1);
+        assert_eq!(w.flare_position(&w.flares[0]), w.buildings[b].position);
+        assert_eq!(w.flare_anchor(&w.flares[0]), Some(Piece::Building(b)));
+        assert!(w.sees_flare(1, &w.flares[0]));
+        // It goes with the building.
+        w.buildings[b].state = crate::State::Destroyed(w.time);
+        run(&mut w, 1.0);
+        assert!(w.flares.is_empty());
     }
 
     #[test]

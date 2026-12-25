@@ -195,17 +195,6 @@ pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Par
         + liking::priority(ego, picture, &picture.templates(piece), true)
 }
 
-/// What a thing is worth defending: a regiment that can move is worth
-/// nothing there, though the mood may still like its kind.
-fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    match piece {
-        Piece::Organization(r) if !super::picture::fixed(picture.world, r) => {
-            liking::priority(ego, picture, &picture.templates(piece), true)
-        }
-        _ => piece_worth(ego, picture, piece, Parts::MILITARY),
-    }
-}
-
 /// How much strength a fight in `region` wants, by the mood's curve for
 /// attacking or defending, and how much is there before any unit is put
 /// on it: its own ([computer-players#strength-assigned]) and, for a
@@ -340,11 +329,12 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             *best = (piece, worth);
         }
     }
-    // Defend flares on places and buildings feed their own region's goal,
-    // and bring it alive where it has nothing to defend.
+    // Defend flares on places and things that can't move feed their own
+    // region's goal, and bring it alive where it has nothing to defend.
     let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
     for f in planner.flares.heeded() {
-        if f.asks != Asks::Defend || matches!(f.on, Some(Piece::Organization(_))) {
+        let mobile = matches!(f.on, Some(Piece::Organization(r)) if !picture::fixed(world, r));
+        if f.asks != Asks::Defend || mobile {
             continue;
         }
         if let Some(region) = f.region {
@@ -520,20 +510,24 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// A goal for each unit its allies flared for defence since it began,
-/// sending units to it.
+/// A goal for each unit that can move its allies flared for defence since
+/// it began, sending units to it: worth the flares on it alone
+/// ([computer-players#thing-defend-goal]).
+///
+/// [computer-players#thing-defend-goal]: ../../../../docs/spec/computer-players.toml
 fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let world = picture.world;
     let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
     for f in planner.flares.heeded() {
-        if let (Asks::Defend, Some(Piece::Organization(r)), true) = (f.asks, f.on, f.own_goal) {
+        if let (Asks::Defend, Some(Piece::Organization(r))) = (f.asks, f.on) {
             flared.entry(r).or_default().push(f);
         }
     }
     let mut out = Vec::new();
     for (r, flares) in flared {
-        if world.destroyed(r) {
+        let starts = flares.iter().any(|f| f.own_goal);
+        if !starts || world.destroyed(r) || picture::fixed(world, r) {
             continue;
         }
         let piece = Piece::Organization(r);
@@ -543,7 +537,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         out.push(Goal {
             key: Key::DefendThing(piece),
-            priority: strongest(flares.iter().copied()) + defend_worth(ego, picture, piece),
+            priority: strongest(flares),
             cost: 0.0,
             work: Work::Force {
                 region,
