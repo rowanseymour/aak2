@@ -18,7 +18,7 @@ use crate::{
 
 /// The most seconds a unit waiting to use an ability goes before deciding
 /// again.
-const WAIT_SECONDS: f32 = 0.6;
+pub(crate) const WAIT_SECONDS: f32 = 0.6;
 
 impl TurretAim {
     /// Turns toward `yaw` by up to `seconds`' worth of `turret`'s turn
@@ -662,7 +662,11 @@ impl World {
     /// The part of [`World::act`] that decides and fires.
     fn act_now(&mut self, u: usize, fired: &mut Fired) {
         let r = self.units[u].organization;
-        if self.carry_on_attack(u, fired) || self.held_back(u, r) || self.carry_on_use(u, fired) {
+        if self.carry_on_attack(u, fired)
+            || self.carry_on_mending(u)
+            || self.held_back(u, r)
+            || self.carry_on_use(u, fired)
+        {
             return;
         }
         // Still on a target it's fighting, a new one doesn't hold it up.
@@ -857,26 +861,33 @@ impl World {
     fn play_attack(&mut self, u: usize, w: usize, on: ShotAt) -> f32 {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let (lasts, animation) = (weapon.choice.lasts, weapon.animation.clone());
-        self.play_once(u, animation.as_deref());
-        let unit = &self.units[u];
-        let set = self.animations_in(u, unit.stance.as_ref());
-        let [key, length] = (animation.zip(set))
-            .and_then(|(ids, set)| {
-                let ids = Id::from(ids.as_str());
-                Some([*set.keys.get(&ids)?, *set.lengths.get(&ids)?])
-            })
-            .unwrap_or_default();
-        let now = self.time;
-        let unit = &mut self.units[u];
-        unit.busy = now + lasts;
-        unit.used_till = unit.busy;
-        unit.attack = Some(Attack {
-            started: now,
-            ends: now + length,
+        let [key, length] = self.play_use(u, animation.as_deref(), lasts);
+        self.units[u].attack = Some(Attack {
+            started: self.time,
+            ends: self.time + length,
             weapon: w,
             on,
         });
         key
+    }
+
+    /// Has the unit at `u` start a use that plays the animation `ids`,
+    /// busy and standing for the seconds it `lasts`. Returns the seconds
+    /// to that animation's key point in the stance it holds, and to its
+    /// end: none without one.
+    pub(crate) fn play_use(&mut self, u: usize, ids: Option<&str>, lasts: f32) -> [f32; 2] {
+        self.play_once(u, ids);
+        let till = self.time + lasts;
+        let unit = &mut self.units[u];
+        (unit.busy, unit.used_till) = (till, till);
+        let unit = &self.units[u];
+        let set = self.animations_in(u, unit.stance.as_ref());
+        (ids.zip(set))
+            .and_then(|(ids, set)| {
+                let ids = Id::from(ids);
+                Some([*set.keys.get(&ids)?, *set.lengths.get(&ids)?])
+            })
+            .unwrap_or_default()
     }
 
     /// Has the shot of the unit at `u`'s `using` go off, if
@@ -885,9 +896,8 @@ impl World {
     /// same.
     fn go_off(&mut self, u: usize, using: Use, fired: &mut Fired) {
         let (s, w) = (Target::Unit(u), using.weapon);
-        let range = self.ranges(u)[w];
         let weapon = &self.weapons(s)[w];
-        let Some(aimed) = self.shot_at(s, weapon, range, using.on, using.at) else {
+        let Some(aimed) = self.shot_at(s, weapon, using.on, using.at) else {
             return;
         };
         let cost = weapon.mana_cost;
@@ -899,30 +909,27 @@ impl World {
         self.discharge(u, using, aimed, fired);
     }
 
-    /// Where `s`'s shot with `weapon`, reaching `range`, on `on` goes off,
-    /// tested afresh as it does: at a thing while it's still there to fire
+    /// Where `s`'s shot with `weapon` on `on` goes off, tested afresh as it
+    /// does but for its distance: at a thing while it's still there to fire
     /// on; at the ground under its body once it's died, or at `from`, where
     /// it stood as the use started, once it's left the map, for a weapon
-    /// that can be fired at the ground. `None` for a shot that can't go
-    /// off.
+    /// that can be fired at the ground. `None` for a shot that can't go off
+    /// ([combat#target-gone-while-turning]).
+    ///
+    /// [combat#target-gone-while-turning]: ../../../docs/spec/combat.toml
     pub(crate) fn shot_at(
         &self,
         s: Target,
         weapon: &Weapon,
-        range: f32,
         on: ShotAt,
         from: [f32; 2],
     ) -> Option<ShotAt> {
         if let ShotAt::Thing(t) = on
             && self.fighter(t).is_some()
         {
-            // Standing on a thing is in reach of it, and never too near, as
-            // for choosing it.
-            let hits = !self
-                .gap(s, t)
-                .is_some_and(|g| g > range || weapon.too_near(g))
-                && self.can_target(s, weapon, t)
-                && self.in_arc(s, weapon, t);
+            let hits = self.can_target(s, weapon, t)
+                && self.in_arc(s, weapon, t)
+                && !self.nothing_to_give(weapon, t);
             return hits.then_some(on);
         }
         let at = match on {
@@ -931,8 +938,7 @@ impl World {
             // A building never moves, so where it stood is where it lies.
             ShotAt::Thing(t) => self.position(t),
         };
-        let gap = self.gap_to_spot(s, at);
-        let fires = !gap.is_some_and(|g| g > range) && self.could_aim_at_spot(s, weapon, at, gap);
+        let fires = weapon.aims_at_ground() && self.in_arc_at(s, weapon, at);
         fires.then_some(ShotAt::Ground(at))
     }
 
@@ -992,13 +998,16 @@ impl World {
         self.discharge(u, using, aimed, fired);
     }
 
-    /// Has the unit at `u` make the shot of `using`, at `aimed`.
+    /// Has the unit at `u` make the shot of `using`, at `aimed`, recharging
+    /// from the start of its attack ([combat#recharge-time]).
+    ///
+    /// [combat#recharge-time]: ../../../docs/spec/combat.toml
     fn discharge(&mut self, u: usize, using: Use, aimed: ShotAt, fired: &mut Fired) {
         let w = using.weapon;
         let unit = &mut self.units[u];
         unit.shot = Some((self.time, w));
         unit.shot_at = Some(using.on);
-        unit.fired_ago[w] = 0.0;
+        unit.fired_ago[w] = unit.attack.map_or(0.0, |a| self.time - a.started);
         unit.fired_in_fight = true;
         let s = Target::Unit(u);
         let weapon = &self.weapons(s)[w];
@@ -3035,19 +3044,34 @@ mod tests {
         assert_eq!(attack.on, ShotAt::Thing(Target::Unit(1)));
         assert!(w.units[0].shot.is_none() && w.ready(0, 0));
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
-        // It recharges from the shot, but the use is over with the animation.
         assert_eq!(w.units[0].shot, Some((attack.started + 0.5, 0)));
         assert!(!w.ready(0, 0));
         assert_eq!(w.units[0].used_till, attack.ends);
         assert_eq!(w.units[0].attack, Some(attack));
+        // It recharges from the attack's start, so its shots are a recharge
+        // apart.
+        let recharge = w.units[0].fighter_mut().weapons[0].recharge;
+        assert!(recharge > 1.0);
+        run_until(&mut w, recharge + 1.0, |w| w.units[1].health == 80.0);
+        let (again, _) = w.units[0].shot.unwrap();
+        assert!((again - (attack.started + 0.5 + recharge)).abs() <= crate::TICK);
     }
 
     #[test]
-    fn a_target_out_of_reach_at_the_key_point_isnt_hit() {
+    fn a_target_that_gets_out_of_reach_by_the_key_point_is_still_hit() {
         let mut w = aiming_first();
-        let attack = w.units[0].attack.unwrap();
         w.units[1].position = [10.0, 60.0];
         put_organization(&mut w, 1, [10.0, 60.0]);
+        run(&mut w, 0.75);
+        assert_eq!(w.units[1].health, 90.0);
+    }
+
+    #[test]
+    fn a_target_no_longer_matching_at_the_key_point_isnt_hit() {
+        let mut w = aiming_first();
+        let attack = w.units[0].attack.unwrap();
+        let weapon = &mut w.units[0].fighter_mut().weapons[0];
+        weapon.targets.required.push(Id::from("vehicle"));
         run(&mut w, 0.75);
         assert!(w.units[0].shot.is_none() && w.ready(0, 0));
         // The use plays out all the same.
@@ -3121,28 +3145,41 @@ mod tests {
         let on = ShotAt::Thing(t);
         let mut weapon = rifle(12.0, 10.0);
         let started = [10.0, 21.0];
-        assert_eq!(
-            w.shot_at(s, &weapon, 12.0, on, started),
-            Some(ShotAt::Thing(t))
-        );
-        // Out of reach where it is now.
+        assert_eq!(w.shot_at(s, &weapon, on, started), Some(ShotAt::Thing(t)));
+        // However far it's got by now.
         w.units[1].position = [10.0, 30.0];
-        assert_eq!(w.shot_at(s, &weapon, 12.0, on, started), None);
+        assert_eq!(w.shot_at(s, &weapon, on, started), Some(on));
+        // An enchanting one doesn't on what already holds what it gives.
+        let stunned = Id::from("stunned");
+        let mut stunner = weapon.clone();
+        stunner.enchanting = true;
+        let stun = Does::Give {
+            property: stunned.clone(),
+            seconds: 5.0,
+        };
+        stunner.hits.push(hit("", false, stun));
+        assert_eq!(w.shot_at(s, &stunner, on, started), Some(on));
+        w.units[1].properties.push(crate::Held {
+            property: stunned,
+            until: f32::INFINITY,
+            by: None,
+        });
+        assert_eq!(w.shot_at(s, &stunner, on, started), None);
         // Dead, it's the ground under the body for what can be fired there.
         w.units[1].position = [10.0, 20.0];
         let ticks = w.time;
         w.units[1].die(ticks);
-        assert_eq!(w.shot_at(s, &weapon, 12.0, on, started), None);
+        assert_eq!(w.shot_at(s, &weapon, on, started), None);
         weapon.volley_area = 2.0;
         let body = Some(ShotAt::Ground([10.0, 20.0]));
-        assert_eq!(w.shot_at(s, &weapon, 12.0, on, started), body);
+        assert_eq!(w.shot_at(s, &weapon, on, started), body);
         // Gone from the map, it's where it stood as the use started.
         w.units[1].left = Some(crate::Left::Disbanded(ticks));
         let (volley, at_spot) = (weapon.clone(), Some(ShotAt::Ground(started)));
-        assert_eq!(w.shot_at(s, &volley, 12.0, on, started), at_spot);
+        assert_eq!(w.shot_at(s, &volley, on, started), at_spot);
         weapon.volley_area = 0.0;
         weapon.target_location = true;
-        assert_eq!(w.shot_at(s, &weapon, 12.0, on, started), at_spot);
+        assert_eq!(w.shot_at(s, &weapon, on, started), at_spot);
     }
 
     #[test]
@@ -3946,7 +3983,7 @@ mod tests {
         };
         weapon.targets.excluded.clear();
         assert_eq!(
-            w.shot_at(s, &weapon, 1.0, ShotAt::Thing(t), [10.0, 25.0]),
+            w.shot_at(s, &weapon, ShotAt::Thing(t), [10.0, 25.0]),
             Some(ShotAt::Thing(t))
         );
     }

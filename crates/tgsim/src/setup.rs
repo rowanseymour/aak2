@@ -527,6 +527,8 @@ impl World {
             shot: None,
             shot_at: None,
             applied: Vec::new(),
+            mending: None,
+            mend_started: None,
             mended: None,
             died: None,
             death: None,

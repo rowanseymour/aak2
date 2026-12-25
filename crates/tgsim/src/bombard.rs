@@ -1040,7 +1040,6 @@ mod tests {
         let shot = w.shot_at(
             Target::Unit(0),
             shell,
-            30.0,
             ShotAt::Thing(Target::Unit(1)),
             [0.0; 2],
         );

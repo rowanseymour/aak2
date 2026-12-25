@@ -52,8 +52,10 @@ pub(crate) struct UnitView {
     attacked: Option<f32>,
     /// The last of its defender weapons' shots shown.
     defended: Option<(f32, usize)>,
-    /// The last of its repairs shown.
+    /// The last of its repairs shown healing.
     mended: Option<(f32, usize)>,
+    /// The last of its repairs shown starting.
+    mend_started: Option<(f32, usize)>,
     /// The last of its fidgets shown.
     fidget: Option<(f32, tgdata::Id)>,
     dead: bool,
@@ -128,6 +130,7 @@ fn spawn_unit_view(
         attacked: None,
         defended: None,
         mended: None,
+        mend_started: None,
         fidget: None,
         dead: false,
         moving: false,
@@ -764,6 +767,11 @@ pub(crate) fn show_units(
                 let to = sound::Spot::of(&sim.0, &loaded.map.ground, target);
                 sounds.shot(&time, &r.sounds, heard_at(), to, owner);
             }
+        }
+        if unit.mend_started != view.mend_started {
+            view.mend_started = unit.mend_started;
+            let repair =
+                (unit.mend_started).and_then(|(_, i)| unit.fighter.as_ref()?.repairs.get(i));
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
                 repair.and_then(|r| r.animation.as_deref()),
