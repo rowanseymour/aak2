@@ -1404,7 +1404,7 @@ impl World {
                     // organization counts as itself, so not against it.
                     (Some(recharge), Some(from)) if alive => {
                         if damages && self.judged_with(u) {
-                            self.shell(r, from, recharge);
+                            self.shell(Piece::Organization(r), from, recharge);
                         }
                     }
                     // Only an attack's hit draws its fire.
@@ -1422,6 +1422,13 @@ impl World {
                     building.standing() && !hit.spares(building)
                 }
             };
+            if let Target::Building(b) = target
+                && takes
+                && hit.kind.is_some()
+                && let (Some(recharge), Some(from)) = (hit.bombard(), hit.from)
+            {
+                self.shell(Piece::Building(b), from, recharge);
+            }
             if let Some((property, seconds)) = hit.gives.as_ref().filter(|_| takes) {
                 let kind = self.rules.enchantment_types.get(property).cloned();
                 self.bestow(target.into(), hit.by, property, *seconds, kind.as_ref());
@@ -1538,10 +1545,6 @@ impl World {
                 dead
             }
             Target::Building(b) => {
-                // A bombarder holds it for as long as it keeps an
-                // organization out of supply, if that's longer.
-                let held = (hit.bombard().zip(hit.from))
-                    .map_or(0.0, |(recharge, from)| self.bombard_hold(from, recharge));
                 let building = &mut self.buildings[b];
                 // What a side took over earlier in the tick isn't hurt by
                 // its shots made at it before.
@@ -1553,7 +1556,7 @@ impl World {
                     && hit.amount > 0.0
                 {
                     building.struck = Some(struck);
-                    besiege(&mut building.besieged, now + window.max(held));
+                    besiege(&mut building.besieged, now + window);
                 }
                 building.health -= hit.amount;
                 let fell = building.health <= 0.0;
@@ -1623,8 +1626,12 @@ impl World {
         }
     }
 
-    /// Ends sieges no enemy has kept up. Each thing looks once a second,
-    /// on its own second, so a siege outlasts its last hit by up to one.
+    /// Ends sieges no enemy has kept up, by damage or, for a building, as
+    /// a bombarder it remembers ([buildings#under-siege-conditions]). Each
+    /// thing looks once a second, on its own second, so a siege outlasts
+    /// its last hit by up to one.
+    ///
+    /// [buildings#under-siege-conditions]: ../../../docs/spec/buildings.toml
     pub(crate) fn lift_sieges(&mut self) {
         let (now, step) = (self.time, self.step());
         let lifts = |besieged: &mut Option<f32>, due: bool| {
@@ -1632,9 +1639,13 @@ impl World {
                 *besieged = None;
             }
         };
-        for building in &mut self.buildings {
-            let due = crate::falls_due(now, step, building.created, crate::BEAT);
-            lifts(&mut building.besieged, due);
+        for b in 0..self.buildings.len() {
+            if !crate::falls_due(now, step, self.buildings[b].created, crate::BEAT) {
+                continue;
+            }
+            self.forget_bombarders(Piece::Building(b));
+            let building = &mut self.buildings[b];
+            lifts(&mut building.besieged, building.bombarded.is_empty());
         }
         for unit in &mut self.units {
             let due = crate::staggered(now, step, unit.id as usize, crate::BEAT);
@@ -4097,13 +4108,71 @@ mod tests {
                 from: Some(Target::Unit(0)),
                 used: UseKind::Bombardment,
                 recharge: 10.0,
-                ..Hit::strike(Target::Building(0), 1.0, 1, None)
+                ..Hit::strike(Target::Building(0), 1.0, 1, Some(Id::from("shell")))
             });
-            w.buildings[0].besieged.unwrap() - w.time
+            let from = w.time;
+            run_until(&mut w, 20.0, |w| w.buildings[0].besieged.is_none());
+            w.time - from
         };
         // Its own 7 seconds, or the bombarder's 1 and 10 to fire again.
-        assert_eq!(besieged(false), 7.0);
-        assert_eq!(besieged(true), 11.0);
+        // Each looks once a second.
+        assert!((7.0..=8.1).contains(&besieged(false)));
+        assert!((11.0..=12.1).contains(&besieged(true)));
+    }
+
+    /// A bombardment hit on building 0 of `w` by the rifleman, on orders to
+    /// bombard with a weapon that takes 10 seconds to fire again.
+    fn shell_building(w: &mut World) {
+        w.rules.supply_rules.bombard_timeout = 1.0;
+        w.organizations[0].task.bombarding = true;
+        w.land(Hit {
+            from: Some(Target::Unit(0)),
+            used: UseKind::Bombardment,
+            recharge: 10.0,
+            ..Hit::strike(Target::Building(0), 1.0, 1, Some(Id::from("shell")))
+        });
+    }
+
+    #[test]
+    fn a_building_remembers_its_bombarders_until_theyre_gone() {
+        let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
+        shell_building(&mut w);
+        let known = &w.buildings[0].bombarded;
+        assert_eq!(known.len(), 1);
+        assert_eq!(
+            (known[0].by, known[0].length),
+            (Piece::Organization(0), 11.0)
+        );
+        // Its other damage lapses first, but the bombarder is still held to.
+        run(&mut w, 9.0);
+        assert!(w.buildings[0].besieged.is_some());
+        w.destroy(0);
+        run(&mut w, 1.1);
+        assert!(w.buildings[0].bombarded.is_empty());
+        assert!(w.buildings[0].besieged.is_none());
+    }
+
+    #[test]
+    fn only_a_bombardments_damage_is_remembered_against_a_building() {
+        let remembered = |used, kind: Option<&str>| {
+            let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
+            w.land(Hit {
+                from: Some(Target::Unit(0)),
+                used,
+                ..Hit::strike(Target::Building(0), 0.0, 1, kind.map(Id::from))
+            });
+            (
+                !w.buildings[0].bombarded.is_empty(),
+                w.buildings[0].besieged.is_some(),
+            )
+        };
+        // Even what its armour takes to nothing.
+        assert_eq!(
+            remembered(UseKind::Bombardment, Some("shell")),
+            (true, true)
+        );
+        assert_eq!(remembered(UseKind::Bombardment, None), (false, false));
+        assert_eq!(remembered(UseKind::Attack, Some("shell")), (false, false));
     }
 
     #[test]

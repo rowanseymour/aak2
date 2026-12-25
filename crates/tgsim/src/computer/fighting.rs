@@ -1174,12 +1174,17 @@ fn fight_region(world: &World, key: &Key) -> Option<usize> {
 }
 
 /// Whether the organization at `r` ever has a recover goal: only what moves
-/// on land, never a ship ([computer-players#who-recovers]).
+/// on land, never a ship ([computer-players#who-recovers]). One unpacked
+/// goes by the truck it packs into.
 ///
 /// [computer-players#who-recovers]: ../../../../docs/spec/computer-players.toml
 pub(super) fn recovers(world: &World, r: usize) -> bool {
-    (world.survivors(r)).any(|u| world.units[u].speed_max > 0.0)
-        && (world.survivors(r)).all(|u| world.units[u].domain == tgmap::Domain::Land)
+    let members = &world.organizations[r].units;
+    let units = || {
+        (members.iter().map(|&u| &world.units[u]))
+            .filter(|u| u.alive() || matches!(u.left, Some(crate::Left::Unpacked(_))))
+    };
+    units().any(|u| u.speed_max > 0.0) && units().all(|u| u.domain == tgmap::Domain::Land)
 }
 
 /// Whether the organization at `r` is an enemy of `player`'s on the map.
@@ -1242,9 +1247,17 @@ fn shelled_in_place(
     let mut orders = Vec::new();
     for r in 0..world.organizations.len() {
         let o = &world.organizations[r];
-        let shelled =
-            (o.bombarded.iter()).any(|b| world.time < b.time + b.length && !world.left(b.by));
-        if !shelled || !world.unpacking(r) || !ours(world, player, r) || !recovers(world, r) {
+        let shelled = (o.bombarded.iter()).any(|b| b.remembered(world.time) && !world.left(b.by));
+        // Unpacked, it has no members on the map to count it by.
+        let hq = world.unpacked_hq(r);
+        let orderable = match hq {
+            Some(b) => {
+                let held = o.owner == player && world.buildings[b].owner == player;
+                held && world.computer_may_order(r) && world.computer_may_use(b)
+            }
+            None => world.unpacking(r) && ours(world, player, r),
+        };
+        if !shelled || !orderable || !recovers(world, r) {
             continue;
         }
         let moving = (world.survivors(r)).any(|u| world.units[u].moving());
@@ -1255,6 +1268,10 @@ fn shelled_in_place(
         let recovering = planner.serving_of(r) == Some(&Key::Recover(r));
         if recovering || planner.fighting.retreating(r) {
             continue;
+        }
+        // Its building is what served its goal while it stood.
+        if let Some(b) = hq {
+            planner.release(Member::Building(b));
         }
         orders.extend(go_over(planner, world, player, r));
     }

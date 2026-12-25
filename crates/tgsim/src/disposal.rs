@@ -186,6 +186,7 @@ impl World {
         let b = &mut self.buildings[building];
         b.state = state;
         b.besieged = None;
+        b.bombarded.clear();
         b.drop_aim();
         b.supply.zone = None;
         b.supply.laid = None;
