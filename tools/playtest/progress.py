@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Keeps how far playtesting has got through AA's campaigns, and the tables
-that show it: a square per mission in the README, and docs/campaigns.md.
+"""Keeps how far agents and people have got through AA's campaigns, and the
+tables that show it: a square per mission in the README, and docs/progress.md.
 
     tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
     tools/playtest/progress.py write
     tools/playtest/progress.py check
 
 record puts a judged run's result in aa/progress.toml and writes the tables
-again. write only writes the tables, for after an edit by hand. check exits
-non-zero if the tables aren't what the file says.
+again. write only writes the tables, for after an edit by hand, which is how a
+person's play goes in: `human = true` on the mission. check exits non-zero if
+the tables aren't what the file says.
 """
 
 import argparse
@@ -22,13 +23,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PROGRESS = HERE / "aa" / "progress.toml"
 README = ROOT / "README.md"
-PAGE = ROOT / "docs" / "campaigns.md"
+PAGE = ROOT / "docs" / "progress.md"
 # What's after this in the page is written by this script.
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
 
 HUDS = ["modern", "original"]
-SQUARES = {"won": "🟩", "played": "🟨", "blocked": "🟥", None: "⬜"}
+SQUARES = {"won": "🟩", "human": "🟦", "played": "🟨", "blocked": "🟥", None: "⬜"}
 
 
 class Wrong(Exception):
@@ -41,13 +42,16 @@ def load(file=PROGRESS):
 
 def dump(campaigns):
     """The progress file's text, which load reads back the same."""
-    lines = ["# How each campaign mission's playtests came out, by interface.",
-             "# progress.py records a run here; docs/campaigns.md says what the results mean."]
+    lines = ["# How agents' playtests of each campaign mission came out, by interface, and",
+             "# whether a person has played it through (human).",
+             "# progress.py records a run here; docs/progress.md says what the results mean."]
     for campaign in campaigns:
         lines += ["", "[[campaign]]", f"name = {json.dumps(campaign['name'])}"]
         for mission in campaign["mission"]:
             lines += ["", "[[campaign.mission]]", f"map = {json.dumps(mission['map'])}",
                       f"name = {json.dumps(mission['name'], ensure_ascii=False)}"]
+            if mission.get("human"):
+                lines.append("human = true")
             for hud in HUDS:
                 if hud in mission:
                     fields = ", ".join(f"{k} = {json.dumps(v)}" for k, v in mission[hud].items())
@@ -80,9 +84,12 @@ def record(campaigns, run, report, result, blocked_by=()):
 
 
 def standing(mission):
-    """A mission's one result: won under either interface, else the worst."""
+    """A mission's one result: won by an agent under either interface, else
+    played through by a person, else the agents' worst."""
     results = {mission[hud]["result"] for hud in HUDS if hud in mission}
-    return next((r for r in ("won", "blocked", "played") if r in results), None)
+    if mission.get("human"):
+        results.add("human")
+    return next((r for r in ("won", "human", "blocked", "played") if r in results), None)
 
 
 def readme(campaigns, text):
@@ -94,20 +101,21 @@ def readme(campaigns, text):
         if len(rows) != 1:
             raise Wrong(f"the README has {len(rows)} rows for {campaign['name']}, not one")
         stands = [standing(m) for m in campaign["mission"]]
+        playable = sum(s in ("won", "human") for s in stands)
         lines[rows[0]] = (f"| {campaign['name']:<17} | {''.join(SQUARES[s] for s in stands)} "
-                          f"[{stands.count('won')} of {len(stands)} won](docs/campaigns.md) |")
+                          f"[{playable} of {len(stands)} playable](docs/progress.md) |")
     return "\n".join(lines)
 
 
 def page(campaigns, text):
     """The missions' page, with its tables as they stand."""
     if WRITTEN not in text:
-        raise Wrong("docs/campaigns.md has lost the line its tables go after")
+        raise Wrong("docs/progress.md has lost the line its tables go after")
     lines = []
     for campaign in campaigns:
         lines += ["", f"## {campaign['name']}", "",
-                  "| Mission | Modern | Original | Last played | Blocked by |",
-                  "|---|:-:|:-:|---|---|"]
+                  "| Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |",
+                  "|---|:-:|:-:|:-:|---|---|"]
         for mission in campaign["mission"]:
             runs = [mission[hud] for hud in HUDS if hud in mission]
             last = max(runs, key=lambda r: r["played"], default=None)
@@ -115,7 +123,7 @@ def page(campaigns, text):
             if last and "commit" in last:
                 when += f" ([{last['commit']}]({REPO}/commit/{last['commit']}))"
             issues = sorted({n for r in runs for n in r.get("blocked_by", [])})
-            cells = [mission["name"],
+            cells = [mission["name"], SQUARES["human" if mission.get("human") else None],
                      *(SQUARES[mission.get(hud, {}).get("result")] for hud in HUDS),
                      when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues)]
             lines.append("| " + " | ".join(cells) + " |")

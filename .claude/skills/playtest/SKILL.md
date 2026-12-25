@@ -81,7 +81,7 @@ python3 tools/playtest/playtest.py report RUN
 ```
 
 For one of AA's campaign missions or tutorials, record how it came out, which updates the README
-and `docs/campaigns.md`:
+and `docs/progress.md`:
 
 ```sh
 python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]

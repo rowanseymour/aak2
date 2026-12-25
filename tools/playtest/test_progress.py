@@ -59,17 +59,28 @@ class Progress(unittest.TestCase):
         self.record(run(), LOST, "blocked", [7])
         self.record(run(map="two"), LOST, "played")
         self.assertEqual(progress.readme(self.campaigns, "a\n| Allies campaign | old |\nb"),
-                         "a\n| Allies campaign   | 🟩🟨 [1 of 2 won](docs/campaigns.md) |\nb")
+                         "a\n| Allies campaign   | 🟩🟨 [1 of 2 playable](docs/progress.md) |\nb")
+
+    def test_a_persons_play_counts_as_playable_but_not_as_an_agents_win(self):
+        self.one["human"] = True
+        self.record(run(), LOST, "blocked", [7])
+        self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
+                         self.campaigns)
+        self.assertIn("🟦⬜ [1 of 2 playable]",
+                      progress.readme(self.campaigns, "| Allies campaign | old |"))
+        self.assertIn("| One | 🟦 | 🟥 | ⬜ |", progress.page(self.campaigns, progress.WRITTEN))
+        self.record(run(), WON, "won")
+        self.assertEqual(progress.standing(self.one), "won")
 
     def test_the_page_shows_each_interface_and_what_blocks_it(self):
         self.record(run(commit="abc1234"), LOST, "blocked", [7])
         drawn = progress.page(self.campaigns, "Intro\n" + progress.WRITTEN + "old")
         self.assertTrue(drawn.startswith("Intro\n"))
         self.assertNotIn("old", drawn)
-        self.assertIn("| One | 🟥 | ⬜ |", drawn)
+        self.assertIn("| One | ⬜ | 🟥 | ⬜ |", drawn)
         self.assertIn(f"([abc1234]({progress.REPO}/commit/abc1234))", drawn)
         self.assertIn(f"| [#7]({progress.REPO}/issues/7) |", drawn)
-        self.assertIn("| Two | ⬜ | ⬜ |  |  |", drawn)
+        self.assertIn("| Two | ⬜ | ⬜ | ⬜ |  |  |", drawn)
 
 
 if __name__ == "__main__":
