@@ -32,8 +32,13 @@ where they differ, and note what you saw.
 ## Orders
 
 - An order that takes a place, such as `unpack`, takes it as `at`.
+- A selection holds at most six things, so give a bigger force its orders in groups of six.
+- `hq-attach` takes no `at`, since the game picks the HQ, and goes to one regiment at a time.
+- An engaged regiment in an aggressive formation fights on before it follows a move. To get it out
+  of a fight, put it in column first, then move it.
 - A special operation, from a survey's `special`, goes on what its `at` names if it works on
   that, else on the ground there.
+- A special operation's cost is in experience, not money.
 
 ## Money and supply
 

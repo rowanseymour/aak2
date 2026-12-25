@@ -345,10 +345,7 @@ fn marks(
         };
         match thing.kind {
             "building" => {
-                let Some(b) = sim.buildings.iter().position(|b| b.id == thing.id) else {
-                    continue;
-                };
-                let building = &sim.buildings[b];
+                let building = &sim.buildings[thing.index];
                 let soft = minimap.soft(&building.template);
                 let known = thing.section == "known";
                 let rgb = match known {
@@ -369,11 +366,8 @@ fn marks(
                 });
             }
             "organization" => {
-                let Some(r) = sim.organizations.iter().position(|o| o.id == thing.id) else {
-                    continue;
-                };
                 let mine = player == Some(thing.kingdom);
-                for u in sim.survivors(r) {
+                for u in sim.survivors(thing.index) {
                     if !mine && fog.is_some_and(|f| !f.shows_unit(u)) {
                         continue;
                     }

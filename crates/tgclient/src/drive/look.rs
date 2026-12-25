@@ -276,18 +276,18 @@ fn ordered(world: &mut World, mut things: Vec<Thing>, orders: bool) -> Vec<Thing
         let looks = world.get_resource::<crate::object_display::Looks>();
         let selection = match thing.kind {
             "building" => {
-                let b = sim.buildings.iter().position(|b| b.id == thing.id);
-                thing.glance = b.map(|b| Glance::building(sim, looks, b));
-                b.map(Selection::Building)
+                let b = thing.index;
+                thing.glance = Some(Glance::building(sim, looks, b));
+                Some(Selection::Building(b))
             }
             "organization" => {
-                let r = sim.organizations.iter().position(|o| o.id == thing.id);
-                let o = r.map(|r| &sim.organizations[r]);
-                thing.formation = (o.filter(|o| !o.broken()))
+                let r = thing.index;
+                let o = &sim.organizations[r];
+                thing.formation = (Some(o).filter(|o| !o.broken()))
                     .and_then(|o| o.formations.get(o.current_formation()))
                     .map(|f| crate::ui::slug(&f.id));
-                thing.glance = r.map(|r| Glance::organization(sim, looks, r));
-                r.map(|r| Selection::Organizations(vec![r]))
+                thing.glance = Some(Glance::organization(sim, looks, r));
+                Some(Selection::Organizations(vec![r]))
             }
             _ => None,
         };
@@ -369,6 +369,10 @@ pub(crate) struct Thing {
     pub(crate) kind: &'static str,
     pub(crate) template: String,
     pub(crate) id: u32,
+    /// Where the sim keeps it, among others of its kind: what packs or
+    /// unpacks hands its id on, so what's gone can have the same one.
+    #[serde(skip)]
+    pub(crate) index: usize,
     pub(crate) kingdom: u32,
     pub(crate) at: [f32; 2],
     /// Of its members, for an organization.
@@ -536,6 +540,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             kind: "building",
             template: building.template.to_string(),
             id: building.id,
+            index: b,
             kingdom: owner,
             at: building.position,
             units: None,
@@ -576,6 +581,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             kind: "marker",
             template: prop.template.to_string(),
             id: prop.id,
+            index: p,
             kingdom: prop.owner.unwrap_or_default(),
             at: prop.position,
             units: None,
@@ -608,6 +614,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
             kind: "organization",
             template: o.template.to_string(),
             id: o.id,
+            index: r,
             kingdom: o.owner,
             at: sim.centre(r),
             units: Some(survivors.len()),
@@ -869,6 +876,28 @@ mod tests {
         assert!(glance(HQ).is_some());
         // Another side's says nothing of the kind.
         assert_eq!(glance(3), None);
+    }
+
+    #[test]
+    fn a_building_unpacked_again_says_how_it_stands_now() {
+        const HQ: u32 = 51;
+        let mut world = playing();
+        let mut sim = crate::orders::testing::with_hq(1);
+        sim.buildings[0].fighter.targetable = true;
+        // What packed is kept, and what unpacks takes its id.
+        let mut again = sim.buildings[0].clone();
+        again.unpacked_from = Some(0);
+        sim.buildings[0].state = tgsim::State::Packed(0.0, 0);
+        sim.buildings.push(again);
+        world.insert_resource(Sim(sim));
+        world.insert_resource(crate::object_display::Looks {
+            state_names: [("mind_resting".into(), "Resting".to_string())].into(),
+            ..Default::default()
+        });
+        let all: Vec<_> = things(&world).into_iter().filter(|t| t.id == HQ).collect();
+        assert_eq!(all.len(), 1);
+        let now = ordered(&mut world, all, false).remove(0).glance;
+        assert_eq!(now.unwrap().doing, "Resting");
     }
 
     #[test]

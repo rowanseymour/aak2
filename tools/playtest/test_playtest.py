@@ -36,6 +36,31 @@ OBJECTIVES = [{"name": "objective_1", "standing": "completed", "text": "Move"},
               {"name": "objective_2", "standing": "active", "text": "Win"}]
 
 
+class Updates(unittest.TestCase):
+    """What an update of a run being watched says."""
+
+    def test_says_how_the_run_stands_and_what_came_since_the_last(self):
+        seen = {**look(623.4, OBJECTIVES), "survey": 2, "resources": {"money": 443.2},
+                "things": [{"section": "mine", "template": "usa_corps"},
+                           {"section": "seen", "template": "ger_bunker"}],
+                "heard": [{"event": "message", "kind": "company_positive", "text": "Destroyed"}]}
+        refused = {"ok": {"orders": [{"do": "move", "refused": {"error": "missing"}}]}}
+        called = [call(1, "command", refused), survey(1, 5), call(2, "survey", {"ok": seen}),
+                  {**call(2, "command", {"ok": {"orders": []}}), "asked": {"why": "Attack"}}]
+        said = playtest.update(called, had=1)
+        self.assertEqual(said, "623 s, survey 2: objectives 1/2; active: Win; money 443; "
+                               "has 1 usa_corps; since the last update: 1 good and 0 bad "
+                               "messages, 0 refused; last command: Attack")
+        self.assertIn("1 refused", playtest.update(called))
+
+    def test_a_why_that_isnt_text_is_still_said(self):
+        refused = {**call(1, "command", {"refused": {"error": "bad_request"}}), "asked": {"why": 5}}
+        self.assertIn("last command: 5", playtest.update([survey(1, 5), refused]))
+
+    def test_says_when_nothing_was_called(self):
+        self.assertEqual(playtest.update([survey(1, 5)], had=1), "no calls since the last update")
+
+
 class Finished(unittest.TestCase):
     """A run finished from its folder, its match ended as given."""
 
@@ -56,6 +81,12 @@ class Finished(unittest.TestCase):
             "".join(json.dumps(c) + "\n" for c in calls))
         for c in calls:
             (self.dir / "log" / f"{c['survey']:03}-screenshot.png").write_bytes(b"png")
+
+    def test_a_call_still_being_written_is_left(self):
+        self.played(survey(1, 5))
+        with open(self.dir / "log" / "calls.jsonl", "a") as f:
+            f.write('{"survey": 2, "to')
+        self.assertEqual(len(playtest.calls(self.dir)), 1)
 
     def finish(self, answer=None):
         with mock.patch.object(playtest, "end_match", return_value=dict(self.ended)), \

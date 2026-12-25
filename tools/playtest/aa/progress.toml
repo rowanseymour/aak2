@@ -32,6 +32,7 @@ modern = { result = "won", played = "2026-12-23" }
 map = "allies02_guadalcanal"
 name = "Guadalcanal"
 human = true
+modern = { result = "won", played = "2026-12-25", commit = "8eb4b16" }
 
 [[campaign.mission]]
 map = "allies03_stalingrad"

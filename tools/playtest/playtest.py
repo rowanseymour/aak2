@@ -4,12 +4,14 @@ match through the game's own MCP tools in between.
 
     tools/playtest/playtest.py start MAP [--game aa|k2] [--hud modern|original]
                                          [--seed N] [--model ID] [--judge ID]
+    tools/playtest/playtest.py watch RUN [--every SECONDS]
     tools/playtest/playtest.py finish RUN [--answer FILE]
     tools/playtest/playtest.py report RUN
 
 start builds this checkout's game, starts the map paused with no window on
 the port the playtester agent attaches to, keeping its calls in the run's
 folder, and answers with the folder and the notes to give the playtester.
+watch says every so often how the run stands, until its match is over.
 finish ends the match, keeping what's left to go over, and writes the run's
 report from its calls and the playtester's answer, adding the answer's notes
 to the map's. report writes a finished run's report again, with the verdict
@@ -23,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +53,11 @@ QUITTING = 10
 # The report's page, which a run's report is written into, and where in it.
 PAGE = HERE / "report.html"
 REPORT_GOES = "/*REPORT*/null"
+# Real seconds between the updates of a run being watched.
+UPDATES = 300
+# How many kinds of thing an update counts, the most numerous first, and how
+# many characters of a text it quotes, since an update is cut if it's long.
+COUNTED, QUOTED = 6, 80
 # How many surveys before a finding, its own included, it keeps the calls
 # from, for its moment.
 MOMENT = 3
@@ -97,6 +105,59 @@ def on_main():
     except (OSError, subprocess.CalledProcessError):
         return None
     return base[:7]
+
+
+def watch(dir, every=UPDATES):
+    """Says how a run stands every so often, until its match is over, its
+    game has gone or it's been finished."""
+    dir = Path(dir)
+    pid = json.loads((dir / "run.json").read_text())["pid"]
+    had = 0
+    while True:
+        time.sleep(every)
+        if (dir / "report.json").exists():
+            print("the run is finished", flush=True)
+            return
+        called = calls(dir)
+        print(update(called, had), flush=True)
+        had = len(called)
+        ended = last_seen(dir)
+        if ended["over"]:
+            print(f"the match is over: {ended['outcome']}", flush=True)
+            return
+        if not running(pid, dir):
+            print("the game has gone, with the match not over", flush=True)
+            return
+
+
+def update(called, had=0):
+    """How a run stands by its last survey, and what's come of its calls
+    since the last update, which had so many of them."""
+    new = called[had:]
+    if not new:
+        return "no calls since the last update"
+    looks = [s for _, s in sorted(surveyed(called).items())]
+    if not looks:
+        return f"{len(new)} calls, with no survey yet"
+    seen = looks[-1]
+    objectives = seen.get("debriefing", seen).get("objectives", [])
+    mine = Counter(t["template"] for t in seen.get("things", []) if t["section"] == "mine")
+    parts = [f"objectives {done(objectives)}",
+             *(f"{o['standing']}: {o['text'][:QUOTED]}" for o in objectives
+               if o["standing"] != "completed")]
+    if "money" in seen.get("resources", {}):
+        parts.append(f"money {seen['resources']['money']:.0f}")
+    parts.append("has " + (", ".join(f"{n} {t}" for t, n in mine.most_common(COUNTED))
+                           or "nothing"))
+    heard = [h for s in surveyed(new).values() for h in s.get("heard", [])]
+    went = Counter(timeline.WENT.get(h.get("kind")) for h in heard)
+    parts.append(f"since the last update: {went['good']} good and {went['bad']} bad "
+                 f"messages, {sum(refusals(c['answer']) for c in new)} refused")
+    whys = [c["asked"]["why"] for c in new if (c["asked"] or {}).get("why")]
+    if whys:
+        parts.append(f"last command: {str(whys[-1])[:QUOTED]}")
+    at = f"{seen['time']:.0f} s" if "time" in seen else "debriefing"
+    return f"{at}, survey {seen['survey']}: " + "; ".join(parts)
 
 
 def finish(dir, answer=None, games=GAMES):
@@ -259,13 +320,17 @@ def keep(mcp, request, file):
         print(f"playtest: {request}: {e}", file=sys.stderr)
 
 
-def gone(pid, dir):
-    """Waits for the run's game to quit, ending it if it doesn't. A pid
-    whose program isn't keeping this run's log is another's, taken once
-    the game had gone."""
+def running(pid, dir):
+    """Whether the run's game is running. A pid whose program isn't keeping
+    this run's log is another's, taken once the game had gone."""
     ran = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
                          capture_output=True, text=True).stdout
-    if str(dir / "log") not in ran:
+    return str(dir / "log") in ran
+
+
+def gone(pid, dir):
+    """Waits for the run's game to quit, ending it if it doesn't."""
+    if not running(pid, dir):
         return
     until = time.monotonic() + QUITTING
     while time.monotonic() < until:
@@ -281,9 +346,11 @@ def gone(pid, dir):
 
 
 def calls(dir):
-    """The run's calls of the playtester's tools, as the game kept them."""
+    """The run's calls of the playtester's tools, as the game kept them, but
+    for one it's still writing."""
     log = dir / "log" / "calls.jsonl"
-    lines = log.read_text().splitlines() if log.exists() else []
+    text = log.read_text(errors="replace") if log.exists() else ""
+    lines = text[:text.rfind("\n") + 1].splitlines()
     return [json.loads(line) for line in lines if line.strip()]
 
 
@@ -406,6 +473,9 @@ def main():
     starting.add_argument("--seed", type=int, default=1)
     starting.add_argument("--model", help="the model playing, for the map's history")
     starting.add_argument("--judge", help="the model judging the run, for the map's history")
+    watching = asked.add_parser("watch", help="say every so often how a run stands")
+    watching.add_argument("run", type=Path, help="the folder start answered with")
+    watching.add_argument("--every", type=int, default=UPDATES, metavar="SECONDS")
     finishing = asked.add_parser("finish", help="end a run's match and write its report")
     finishing.add_argument("run", type=Path, help="the folder start answered with")
     finishing.add_argument("--answer", type=Path,
@@ -419,6 +489,8 @@ def main():
         if args.step == "start":
             print(json.dumps(start(args.map, args.game, args.hud, args.seed, args.model,
                                    args.judge)))
+        elif args.step == "watch":
+            watch(args.run, args.every)
         elif args.step == "report":
             again(args.run)
             print(args.run / "report.html")
