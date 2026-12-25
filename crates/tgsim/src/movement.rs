@@ -2396,8 +2396,13 @@ impl World {
                 }
             }
             // It judges its stage done only when it looks, or checks where
-            // it is on running out of route.
-            if looked || self.units[u].course.path.is_empty() {
+            // it is on running out of route. A look a blocked step brings
+            // on deals with that step alone ([movement#blocked-step]):
+            // planning again then would drop the way round it just found.
+            //
+            // [movement#blocked-step]: ../../../docs/spec/movement.toml
+            let blocked = self.units[u].blocked.is_some();
+            if looked && !blocked || self.units[u].course.path.is_empty() {
                 self.end_area_stage(u);
             }
             self.arrive_or_try_again(u, (!alone).then_some(facing));
@@ -4830,6 +4835,44 @@ mod tests {
             let at = w.units[u].position;
             assert!(within(at, place, ARRIVAL_REACH), "{at:?} {place:?}");
         }
+    }
+
+    /// [movement#blocked-step]: a look that a blocked step brings on deals
+    /// with that step alone. Here a truck clips a lake's corner beside the
+    /// area its stage heads for, where any other look plans the same stage
+    /// again.
+    ///
+    /// [movement#blocked-step]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_truck_clipping_a_corner_beside_its_stages_area_goes_round_it() {
+        let mut m = member(10, [71.0, 26.0], 2.0);
+        (m.template, m.shape) = ("truck".into(), Some(Shape::Circle { radius: 0.65 }));
+        let mut fighter = soldier(Vec::new());
+        fighter.soft = Shape::Rect {
+            width: 1.5,
+            height: 3.0,
+        };
+        m.fighter = Some(fighter);
+        let mut pathing = Pathing::uniform(40, Domain::Land);
+        for x in 17..28 {
+            for y in 17..31 {
+                pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        let truck = organization(1, "truck", 7, m);
+        let mut w = World::from_organizations(Sides::default(), pathing, &[truck]);
+        w.units[0].turn_radius = 1.0;
+        let to = [12.0, 56.0];
+        move_to(&mut w, 7, 0, to);
+        let mut clipped = false;
+        for _ in 0..crate::testing::steps_in(60.0) {
+            w.tick();
+            let unit = &w.units[0];
+            clipped |= unit.blocked.is_some() && unit.course.stage_area.is_some();
+        }
+        assert!(clipped);
+        let at = w.units[0].position;
+        assert!(within(at, to, ARRIVAL_REACH), "{at:?}");
     }
 
     #[test]
