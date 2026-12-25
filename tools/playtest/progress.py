@@ -8,11 +8,13 @@ tables that show it: a square per mission in the README, and docs/progress.md.
 
 record puts a judged run's result in aa/progress.toml and writes the tables
 again. write only writes the tables, for after an edit by hand, which is how a
-person's win goes in: `human = true` on the mission. check exits non-zero if
-the tables aren't what the file says.
+person's win goes in, `human = true` on the mission, and a screenshot's caption,
+`shot = "..."`, with the picture in docs/screenshots/missions/, named for the
+map. check exits non-zero if the tables aren't what the file says.
 """
 
 import argparse
+import html
 import json
 import sys
 import time
@@ -24,6 +26,7 @@ ROOT = HERE.parent.parent
 PROGRESS = HERE / "aa" / "progress.toml"
 README = ROOT / "README.md"
 PAGE = ROOT / "docs" / "progress.md"
+SHOTS = PAGE.parent / "screenshots" / "missions"
 # What's after this in the page is written by this script.
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
@@ -43,7 +46,7 @@ def load(file=PROGRESS):
 def dump(campaigns):
     """The progress file's text, which load reads back the same."""
     lines = ["# How agents' playtests of each campaign mission came out, by interface, and",
-             "# whether a person has won it (human).",
+             "# whether a person has won it (human), with the caption of its screenshot (shot).",
              "# progress.py records a run here; docs/progress.md says what the results mean."]
     for campaign in campaigns:
         lines += ["", "[[campaign]]", f"name = {json.dumps(campaign['name'])}"]
@@ -52,6 +55,8 @@ def dump(campaigns):
                       f"name = {json.dumps(mission['name'], ensure_ascii=False)}"]
             if mission.get("human"):
                 lines.append("human = true")
+            if "shot" in mission:
+                lines.append(f"shot = {json.dumps(mission['shot'], ensure_ascii=False)}")
             for hud in HUDS:
                 if hud in mission:
                     fields = ", ".join(f"{k} = {json.dumps(v)}" for k, v in mission[hud].items())
@@ -104,6 +109,21 @@ def readme(campaigns, text):
     return "\n".join(lines)
 
 
+def shots(campaign):
+    """A campaign's screenshots, each linked to itself at full size."""
+    lines = []
+    for mission in campaign["mission"]:
+        if "shot" not in mission:
+            continue
+        file = SHOTS / f"{mission['map']}.jpg"
+        if not file.is_file():
+            raise Wrong(f"{mission['map']} has a caption but no {file.relative_to(ROOT)}")
+        src = file.relative_to(PAGE.parent).as_posix()
+        says = html.escape(f"{mission['name']}: {mission['shot']}")
+        lines.append(f'<a href="{src}"><img src="{src}" width="49%" alt="{says}" title="{says}"></a>')
+    return ["", "<p>", *lines, "</p>"] if lines else []
+
+
 def page(campaigns, text):
     """The missions' page, with its tables as they stand."""
     if WRITTEN not in text:
@@ -124,6 +144,7 @@ def page(campaigns, text):
                      *(SQUARES[mission.get(hud, {}).get("result")] for hud in HUDS),
                      when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues)]
             lines.append("| " + " | ".join(cells) + " |")
+        lines += shots(campaign)
     return text.split(WRITTEN)[0] + WRITTEN + "\n".join(lines) + "\n"
 
 

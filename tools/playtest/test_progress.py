@@ -2,8 +2,10 @@
 
 import copy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -79,6 +81,21 @@ class Progress(unittest.TestCase):
         self.assertIn(f"([abc1234]({progress.REPO}/commit/abc1234))", drawn)
         self.assertIn(f"| [#7]({progress.REPO}/issues/7) |", drawn)
         self.assertIn("| Two | ⬜ | ⬜ | ⬜ |  |  |", drawn)
+
+    def test_a_missions_screenshot_is_under_its_campaigns_table(self):
+        self.one["shot"] = 'The "last" bunker'
+        self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
+                         self.campaigns)
+        with self.assertRaises(progress.Wrong):
+            progress.page(self.campaigns, progress.WRITTEN)
+        with tempfile.TemporaryDirectory(dir=progress.PAGE.parent) as folder:
+            shots = Path(folder)
+            (shots / "one.jpg").touch()
+            with mock.patch.object(progress, "SHOTS", shots):
+                drawn = progress.page(self.campaigns, progress.WRITTEN)
+        self.assertIn(f'<img src="{shots.name}/one.jpg" width="49%" '
+                      'alt="One: The &quot;last&quot; bunker"', drawn)
+        self.assertNotIn("two.jpg", drawn)
 
 
 if __name__ == "__main__":
