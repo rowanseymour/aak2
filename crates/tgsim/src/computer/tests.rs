@@ -4780,6 +4780,58 @@ fn a_bombarded_regiment_that_cant_move_goes_over_to_its_recover_goal() {
     assert!(!runs(&orders, ours), "{orders:?}");
 }
 
+/// A Division HQ of player 1's standing unpacked, its building serving an
+/// attack goal, shelled by an enemy's regiment a moment ago.
+fn shelled_hq() -> (World, Planner, usize) {
+    let mut w = hurt(1.0);
+    w.sides = testing::at_war();
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.place([20.0, 20.0], [0.0, 1.0]);
+    let enemy = w.add_organization(&enemy);
+    w.buildings[0].owner = 1;
+    let hq = testing::stored_hq(&mut w);
+    let gun = crate::Target::Unit(w.organizations[enemy].units[0]);
+    w.shell(crate::Piece::Building(0), gun, 4.0);
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Building(0), Key::Attack(0));
+    (w, p, hq)
+}
+
+#[test]
+fn a_bombarded_division_hq_goes_over_to_its_recover_goal_while_unpacked() {
+    for change in [None, Some("packing"), Some("unpacking")] {
+        let (mut w, mut p, hq) = shelled_hq();
+        let times = Some((w.time, w.time + 10.0));
+        match change {
+            Some("packing") => w.buildings[0].packing = times,
+            Some(_) => w.buildings[0].unpacking = times,
+            None => {}
+        }
+        let orders = super::fighting::react(&mut p, &w, 1);
+        assert_eq!(p.serving_of(hq), Some(&Key::Recover(hq)), "{change:?}");
+        assert!(p.fighting.retreating(hq));
+        assert_eq!(p.served(Member::Building(0)), None);
+        // It can't move, so nothing is sent.
+        assert!(!orders.iter().any(|o| o.organization() == Some(hq)));
+    }
+}
+
+#[test]
+fn a_division_hq_stays_on_its_goal_when_not_shelled_or_not_the_computers_to_order() {
+    let stays = |change: fn(&mut World, usize)| {
+        let (mut w, mut p, hq) = shelled_hq();
+        change(&mut w, hq);
+        super::fighting::react(&mut p, &w, 1);
+        assert_eq!(p.serving_of(hq), None);
+        assert_eq!(p.served(Member::Building(0)), Some(&Key::Attack(0)));
+    };
+    stays(|w, hq| w.organizations[hq].bombarded.clear());
+    stays(|w, hq| {
+        let id = w.organizations[hq].id;
+        w.triggers.computer.off_for_things.insert(id);
+    });
+}
+
 #[test]
 fn a_bombarded_regiment_stays_on_its_goal_while_it_can_move() {
     let (mut w, mut p, ours) = shelled_unpacking();

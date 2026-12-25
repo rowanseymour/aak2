@@ -450,6 +450,11 @@ impl Planner {
         self.serving.insert(m, key);
     }
 
+    /// Takes `m` off the goal it serves, if any.
+    pub(super) fn release(&mut self, m: Member) {
+        self.serving.remove(&m);
+    }
+
     /// Has goal `key` count as carried out at its last planning think.
     #[cfg(test)]
     pub(super) fn carry(&mut self, key: Key) {

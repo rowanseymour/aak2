@@ -14,16 +14,22 @@ use crate::{
     Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, within_strictly,
 };
 
-/// Something that has bombarded an organization lately.
+/// Something that has bombarded an organization or building lately.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bombarder {
     /// The organization or building that did.
     pub by: Piece,
     /// The game time its last hit landed.
     pub time: f32,
-    /// Game seconds from then that it keeps the organization out of
-    /// supply.
+    /// Game seconds from then that it's remembered.
     pub length: f32,
+}
+
+impl Bombarder {
+    /// Whether it's still remembered at game time `now`.
+    pub(crate) fn remembered(&self, now: f32) -> bool {
+        now < self.time + self.length
+    }
 }
 
 /// Where a building stands with supply, as of its last look.
@@ -434,31 +440,58 @@ impl World {
         leads || (self.units[u].descent.is_none() && self.in_zone(zone, Target::Unit(u)))
     }
 
-    /// Notes a bombardment's hit on the organization at `r` by `from`, whose
-    /// weapon takes `recharge` seconds between shots.
-    pub(crate) fn shell(&mut self, r: usize, from: Target, recharge: f32) {
+    /// Notes a bombardment's hit on `on` by `from`, whose weapon takes
+    /// `recharge` seconds between shots. One on a regiment's unpacked HQ
+    /// counts against the regiment ([supply#bombarded-buildings]).
+    ///
+    /// [supply#bombarded-buildings]: ../../../docs/spec/supply.toml
+    pub(crate) fn shell(&mut self, on: Piece, from: Target, recharge: f32) {
         let by = self.piece(from);
-        let (now, seconds) = (self.time, self.bombard_hold(from, recharge));
-        let organization = &mut self.organizations[r];
-        match organization.bombarded.iter_mut().find(|b| b.by == by) {
-            Some(known) => known.time = now,
-            None => {
-                organization.bombarded.push(Bombarder {
-                    by,
-                    time: now,
-                    length: seconds,
-                });
+        let (now, length) = (self.time, self.bombard_hold(from, recharge));
+        let regiment = match on {
+            Piece::Organization(r) => Some(r),
+            Piece::Building(b) => self.hq_unpacked_as(b),
+        };
+        let bombarded = match (regiment, on) {
+            (Some(r), _) | (None, Piece::Organization(r)) => &mut self.organizations[r].bombarded,
+            (None, Piece::Building(b)) => {
+                let building = &mut self.buildings[b];
+                // Lifted once nothing that bombarded it is remembered.
+                building.besieged.get_or_insert(now);
+                &mut building.bombarded
             }
+        };
+        match bombarded.iter_mut().find(|b| b.by == by) {
+            Some(known) => known.time = now,
+            None => bombarded.push(Bombarder {
+                by,
+                time: now,
+                length,
+            }),
         }
     }
 
-    /// Drops what bombarded the organization at `r` long enough ago, or is
-    /// gone.
-    fn forget_bombarders(&mut self, r: usize) {
+    /// What has bombarded the building at `b` lately, or its regiment for
+    /// a regiment's unpacked HQ.
+    pub(crate) fn bombarders_of(&self, b: usize) -> &[Bombarder] {
+        match self.hq_unpacked_as(b) {
+            Some(r) => &self.organizations[r].bombarded,
+            None => &self.buildings[b].bombarded,
+        }
+    }
+
+    /// Drops each thing that bombarded `on` long enough ago, or is gone.
+    pub(crate) fn forget_bombarders(&mut self, on: Piece) {
+        fn of(world: &mut World, on: Piece) -> &mut Vec<Bombarder> {
+            match on {
+                Piece::Organization(r) => &mut world.organizations[r].bombarded,
+                Piece::Building(b) => &mut world.buildings[b].bombarded,
+            }
+        }
         let now = self.time;
-        let mut bombarded = std::mem::take(&mut self.organizations[r].bombarded);
-        bombarded.retain(|b| now < b.time + b.length && !self.left(b.by));
-        self.organizations[r].bombarded = bombarded;
+        let mut bombarded = std::mem::take(of(self, on));
+        bombarded.retain(|b| b.remembered(now) && !self.left(b.by));
+        *of(self, on) = bombarded;
     }
 
     /// What the rates the organization at `r` resupplies at are multiplied by:
@@ -501,7 +534,7 @@ impl World {
             }
             let now = self.time;
             self.organizations[r].properties.retain(|h| h.until > now);
-            self.forget_bombarders(r);
+            self.forget_bombarders(Piece::Organization(r));
             let organization = &self.organizations[r];
             let used = self.logistics_of(&organization.template);
             let present = !self.destroyed(r);
@@ -1582,14 +1615,14 @@ mod tests {
         w.add_buildings(&[building(30, 2, [60.0, 60.0])]);
         let gun = Target::Building(1);
         // A second from the hit, then until its next look.
-        w.shell(1, gun, 4.0);
+        w.shell(Piece::Organization(1), gun, 4.0);
         run(&mut w, 1.0);
         assert!(!w.organizations[1].in_supply);
         run(&mut w, 1.0);
         assert!(w.organizations[1].in_supply && w.organizations[1].bombarded.is_empty());
         // What the shelled organization is doing plays no part.
         w.organizations[1].task.bombarding = true;
-        w.shell(1, gun, 4.0);
+        w.shell(Piece::Organization(1), gun, 4.0);
         assert_eq!(w.organizations[1].bombarded[0].length, 1.0);
         w.organizations[1].task.bombarding = false;
         run(&mut w, 2.0);
@@ -1601,10 +1634,10 @@ mod tests {
         let a = w.organizations[1].units[0];
         w.units[a].health = 10.0;
         w.organizations[2].task.bombarding = true;
-        w.shell(1, mortar, 4.0);
+        w.shell(Piece::Organization(1), mortar, 4.0);
         run(&mut w, 3.0);
         w.organizations[2].task.bombarding = false;
-        w.shell(1, mortar, 4.0);
+        w.shell(Piece::Organization(1), mortar, 4.0);
         assert_eq!(w.organizations[1].bombarded[0].length, 5.0);
         run(&mut w, 4.0);
         assert!(!w.organizations[1].in_supply);
@@ -1612,10 +1645,24 @@ mod tests {
         assert!(w.organizations[1].in_supply);
         assert_eq!(w.units[a].health, 60.0);
         // What bombarded it is forgotten once it's gone.
-        w.shell(1, gun, 4.0);
+        w.shell(Piece::Organization(1), gun, 4.0);
         w.buildings[1].state = State::Destroyed(w.time);
         run(&mut w, 1.0);
         assert!(w.organizations[1].in_supply);
+    }
+
+    #[test]
+    fn a_hit_on_a_regiments_unpacked_hq_is_remembered_against_the_regiment() {
+        let mut w = economy();
+        let r = crate::testing::stored_hq(&mut w);
+        w.add_buildings(&[building(30, 2, [60.0, 60.0])]);
+        let gun = w.buildings.len() - 1;
+        w.shell(Piece::Building(0), Target::Building(gun), 4.0);
+        assert_eq!(w.organizations[r].bombarded.len(), 1);
+        assert_eq!(w.organizations[r].bombarded[0].by, Piece::Building(gun));
+        // Which alone doesn't put the building under siege.
+        assert!(w.buildings[0].bombarded.is_empty() && w.buildings[0].besieged.is_none());
+        assert_eq!(w.bombarders_of(0).len(), 1);
     }
 
     #[test]

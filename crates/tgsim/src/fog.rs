@@ -458,6 +458,8 @@ impl World {
             .iter()
             .filter(|o| o.engaged.contains(&Piece::Building(b)));
         sides.extend(engaging.map(|o| o.owner));
+        let bombarding = (self.bombarders_of(b).iter()).filter(|b| b.time + b.length >= self.time);
+        sides.extend(bombarding.map(|b| self.piece_owner(b.by)));
         sides.extend(building.target.map(|t| self.owner(t)));
         sides.remove(&building.owner);
         sides

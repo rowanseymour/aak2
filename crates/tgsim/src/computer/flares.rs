@@ -222,6 +222,8 @@ impl Watch {
     /// The flares side `player`, in a mood flaring as `numbers` say,
     /// places for itself for what's happened in `world` since it last
     /// looked.
+    ///
+    /// [computer-players#answering-bombardment]: ../../../../docs/spec/computer-players.toml
     fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
         let n = numbers;
         let now = world.time;
@@ -280,7 +282,8 @@ impl Watch {
                     };
                     out.push(flare(Asks::Defend, piece, finished));
                 }
-                let hit = (building.struck).is_some_and(|s| s.at > looked && enemy(s.by));
+                // A tick's hits are timed as it begins, when it last looked.
+                let hit = (building.struck).is_some_and(|s| s.at >= looked && enemy(s.by));
                 if hit {
                     let attacked = (
                         n.defend_attacked_target_flare_duration,
@@ -304,17 +307,24 @@ impl Watch {
                         ..flare(Asks::Attack, Piece::Organization(e), beaten)
                     });
                 }
-                if o.owner != player {
-                    continue;
-                }
-                for by in &o.bombarded {
-                    if by.time > looked && !world.left(by.by) && enemy(world.piece_owner(by.by)) {
-                        let bombarders = (
-                            n.attack_bombarder_flare_duration,
-                            n.attack_bombarder_flare_default_priority,
-                        );
-                        out.push(flare(Asks::Attack, by.by, bombarders));
-                    }
+            }
+            // For as long as they're remembered
+            // ([computer-players#answering-bombardment]). An unpacked HQ's
+            // are its regiment's.
+            let regiments = (world.organizations.iter())
+                .filter(|o| o.owner == player)
+                .flat_map(|o| &o.bombarded);
+            let buildings = (world.buildings.iter())
+                .filter(|b| b.owner == player)
+                .flat_map(|b| &b.bombarded);
+            for by in regiments.chain(buildings) {
+                let there = by.remembered(now) && !world.left(by.by);
+                if there && enemy(world.piece_owner(by.by)) {
+                    let bombarders = (
+                        n.attack_bombarder_flare_duration,
+                        n.attack_bombarder_flare_default_priority,
+                    );
+                    out.push(flare(Asks::Attack, by.by, bombarders));
                 }
             }
         }
@@ -490,6 +500,36 @@ mod tests {
         });
         let bombarder = Some(Piece::Organization(1));
         assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
+        // As it does what bombards its building.
+        let mut w = world();
+        let shelled = flared(&mut w, |w| {
+            w.buildings[0].bombarded.push(Bombarder {
+                by: Piece::Organization(1),
+                time: w.time,
+                length: 10.0,
+            })
+        });
+        assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
+    }
+
+    #[test]
+    fn it_flares_what_bombards_it_as_the_match_plays() {
+        let mut w = world();
+        let numbers = InternalFlares::default();
+        let mut watch = Watch::default();
+        watch.look(&w, 1, &numbers);
+        // A hit lands during the tick after a look, at the time of the look.
+        let gun = crate::Target::Unit(w.organizations[1].units[0]);
+        w.shell(Piece::Building(0), gun, 4.0);
+        w.buildings[0].struck = Some(struck(2, None, w.time));
+        w.tick();
+        let flares = watch.look(&w, 1, &numbers);
+        let asked: Vec<_> = flares.iter().map(|f| (f.asks, f.on)).collect();
+        let on = [Piece::Building(0), Piece::Organization(1)].map(Some);
+        assert_eq!(asked, [(Asks::Defend, on[0]), (Asks::Attack, on[1])]);
+        // Until the bombarder is forgotten.
+        w.time += 10.0;
+        assert!(watch.look(&w, 1, &numbers).is_empty());
     }
 
     fn own(priority: f32, ends: f32, additive: bool) -> Own {

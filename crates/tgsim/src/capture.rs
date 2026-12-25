@@ -17,6 +17,7 @@ impl World {
         building.drop_aim();
         if building.fighter.destructible {
             building.besieged = None;
+            building.bombarded.clear();
         }
         if let Some(by) = by.filter(|_| takeable) {
             building.health = self.rules.capture_health * building.max_health();
