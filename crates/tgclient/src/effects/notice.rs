@@ -321,8 +321,7 @@ fn happened(
     if let Some(l) = landings.last() {
         effects.landed = Some(l.time);
     }
-    let fresh = |o: &&Operated| effects.operated.is_none_or(|t| o.time > t);
-    let operated: Vec<Operated> = sim.operated.iter().filter(fresh).cloned().collect();
+    let operated = newly_operated(sim, effects.operated);
     for o in &operated {
         effects.operate(o, at.at);
         if let Some(cues) = effects.operations.get(&o.operation) {
@@ -406,9 +405,38 @@ pub(super) fn see(
     }
 }
 
+/// The special operations used since the one at `last` whose effects can
+/// play. One used since the last tick waits for the next, which lays the
+/// sight it gives: until then its effects would be lost in the fog
+/// ([special-ops](../../../../docs/spec/special-ops.toml#strike-sight)).
+fn newly_operated(sim: &World, last: Option<f32>) -> Vec<Operated> {
+    (sim.operated.iter())
+        .filter(|o| o.time < sim.time && last.is_none_or(|t| o.time > t))
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_operations_effects_wait_for_the_tick_that_lays_its_sight() {
+        let mut w = crate::orders::testing::fresh();
+        let used = Operated {
+            time: w.time,
+            player: 1,
+            operation: Id::from("carpet_bomb"),
+            at: Some([10.0, 10.0]),
+        };
+        let at = used.time;
+        w.operated.push(used);
+        assert!(newly_operated(&w, None).is_empty());
+        w.tick();
+        assert_eq!(newly_operated(&w, None), w.operated);
+        assert_eq!(w.operated.len(), 1);
+        assert!(newly_operated(&w, Some(at)).is_empty());
+    }
 
     #[test]
     fn a_regiments_leader_plays_what_the_regiment_holds() {
