@@ -669,8 +669,8 @@ text = '''A thing takes one entry's worth, not the sum: the best of those that a
 
 [[topic.rule]]
 id = "existing-thing-liking"
-tags = ["code", "guess"]
-text = '''In some uses besides choosing what to recruit or build (valuing a thing that already exists), one fewer is counted and there's no `one_time_bonus`.'''
+tags = ["code"]
+text = '''Valuing a thing that already exists, to attack, defend, repair or attach it, a `property_IDS` entry counts one fewer than the computer player owns (never below 0) and gives no `one_time_bonus`, so the only one of its kind has no `repeat_penalty`. An `actor_IDS` entry counts them all and gives its bonus as it does for recruiting and building.'''
 
 [[topic]]
 title = "Research"
@@ -717,7 +717,7 @@ Which parts each use takes:
 | use | I | S | M | D |
 |---|---|---|---|---|
 | a target to attack: region and thing attacks, air attacks, bombardment ([targets-by-worth](#targets-by-worth)) | | ✓ | ✓ | ✓ |
-| defending a thing ([Defending](#defending)); a thing that can move ([unpacked-regiment-counted](#unpacked-regiment-counted)) is worth 0 there | | | ✓ | |
+| defending a thing ([Defending](#defending)); 0 for a thing that can move ([defend-worth](#defend-worth)) | | | ✓ | |
 | repairing ([repair-goal](#repair-goal)) | ✓ | ✓ | ✓ | |
 | a building weighed for building, at the spot found for it ([Building](#building)) | ✓ | ✓ | ✓ | only for one that must stand on a required object, which none of AA's do |
 | selling or disbanding ([economic-term](#economic-term)), giving a building to an ally ([team commands](team-commands.toml#building-goal)) | ✓ | ✓ | ✓ | ✓ |
@@ -1100,10 +1100,31 @@ title = "Defending"
 under = "Fighting"
 
 [[topic.rule]]
+id = "defend-worth"
+tags = ["code", "data"]
+text = '''
+A thing's defend worth is (its worth as reckoned for defending ([worth-uses](#worth-uses)) + the mood's `[ActorPriority]` for its kind ([actor-priority](#actor-priority), counted as for a thing that exists, [existing-thing-liking](#existing-thing-liking)))^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2). It is 0, with nothing for its kind either:
+- for a thing that can move. The things that can't are buildings, trucks packing or unpacking, and regiments with either as a member ([unpacked-regiment-counted](#unpacked-regiment-counted));
+- when worth + `[ActorPriority]` is 0 or less (below 0 the stock exponent, a square root, has no answer, and the thing is passed over just as at 0).
+'''
+
+[[topic.rule.example]]
+given = { can_move = false, worth = 150, actor_priority = 250 }
+then = { defend_worth = 40 }
+
+[[topic.rule.example]]
+given = { can_move = false, worth = 150, actor_priority = -375 }
+then = { defend_worth = 0 }
+
+[[topic.rule.example]]
+given = { can_move = true, worth = 150, actor_priority = 250 }
+then = { defend_worth = 0 }
+
+[[topic.rule]]
 id = "region-defend-priority"
 tags = ["code", "data"]
 text = '''
-A region's defend goal looks at its own side's and its allies' things there that can't move: buildings, and regiments with a member that can't. For the most valuable (its worth to defend = (its worth ([Worth](#worth)) + its `[ActorPriority]`)^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2)), the priority is that worth, if above 0:
+A region's defend goal looks at its own side's and its allies' things there and takes the one with the highest [defend worth](#defend-worth). If none is above 0 it has nothing to defend, and its priority is its defend flares' alone. Otherwise the priority is that defend worth:
 - + (enemy influence)^`enemy_influence_exponent` (1) × `enemy_influence_multiplier` (0.5);
 - + (enemy border influence)^`enemy_border_influence_exponent` (1) × `enemy_border_influence_multiplier` (0.2);
 - + (friendly border influence)^`friendly_border_influence_exponent` (1) × `friendly_border_influence_multiplier` (0), counting its own side's and its allies' together ([friendly-enemy-influence](#friendly-enemy-influence));
@@ -1124,7 +1145,7 @@ id = "region-defend-side-by-side"
 tags = ["code"]
 text = '''
 With allies, the sum of [region-defend-priority](#region-defend-priority) is worked out side by side, over its own side and its allies in the map's order of sides, carrying one running priority (0 at first):
-- if a thing of this side is worth more to defend than the running priority, it becomes the one to defend and its worth replaces the running priority;
+- if a thing of this side has a [defend worth](#defend-worth) above the running priority, it becomes the one to defend and its defend worth replaces the running priority;
 - then, if the running priority is above 0, the influence terms are added and the factors applied, the ally's factor going by whether this side is an ally. This happens even when this side has nothing better there, or nothing at all, so what an earlier side's thing came to gets the terms and factors again.
 
 A side is passed over only when neither it nor any side after it in the order, enemies included, has had a thing that can't move in the region.
@@ -1134,12 +1155,12 @@ quirk = '''The terms and factors were evidently meant to be applied once, to the
 [[topic.rule]]
 id = "thing-defend-goal"
 tags = ["code"]
-text = '''A thing's defend goal (from a defend flare on a unit) has the flares' priority + the thing's defend worth, and ends with its last flare.'''
+text = '''A thing's defend goal (from a defend flare on a thing that can move, [team-command-goals](#team-command-goals)) has the priority of the defend flares on it and nothing more: the thing's [defend worth](#defend-worth) would be added, but that's 0 for as long as it can move. Nothing in a region's sum applies to it ([region-defend-priority](#region-defend-priority)): no influence terms, no enemy forces or capture risk bonus, no learnt defend factor, no cut for an ally's thing. What a mood does to every goal's priority still applies ([goal-weighing](#goal-weighing)). The goal ends with its last flare, or when the thing can no longer move (its truck starts unpacking, say); the flare then counts for its region's defend goal instead ([region-defend-flares](#region-defend-flares)), and the thing's own goal doesn't come back when it can move again, unless it's flared anew.'''
 
 [[topic.rule]]
 id = "region-defend-flares"
 tags = ["code"]
-text = '''A defend flare on a place, or on a building (its own, an ally's, anyone's), adds to the defend goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions, and a defend flare on a unit adds to no region's goal. It adds even where neither it nor its allies have anything, so the flare alone is then the region's whole priority and units are sent there. Where the region has something to defend, units go to the most valuable thing as usual; where it has nothing, they go to the strongest team-command or trigger defend flare there, following it if it's on a thing.'''
+text = '''A defend flare on a place, or on a thing that can't move ([defend-worth](#defend-worth); its own, an ally's, anyone's), adds to the defend goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions, and a defend flare on a thing that can move adds to no region's goal. It adds even where neither it nor its allies have anything, so the flare alone is then the region's whole priority and units are sent there. Where the region has something to defend, units go to the most valuable thing as usual; where it has nothing, they go to the strongest team-command or trigger defend flare there, following it if it's on a thing.'''
 
 [[topic]]
 title = "How much strength it sends"

@@ -2,7 +2,9 @@
 //! its own side gave all its allies, and its own, which it places for
 //! itself as the match goes and nobody else knows of.
 
-use super::picture::Picture;
+use std::collections::HashSet;
+
+use super::picture::{Picture, fixed};
 use tgdata::CommandId;
 use tgdata::sai::InternalFlares;
 
@@ -33,7 +35,8 @@ pub(super) struct Heeded {
     /// strongest counting.
     pub additive: bool,
     /// Whether it makes a goal on its thing: only one placed for this side
-    /// by another, since the computer player began, or its own.
+    /// by another, since the computer player began, or its own. A defend
+    /// flare on a unit no longer does once the unit has been unable to move.
     pub own_goal: bool,
 }
 
@@ -47,6 +50,10 @@ pub(super) struct Flares {
     /// tell when to place more.
     own: Vec<Own>,
     watch: Watch,
+    /// The standing defend flares, by id, it has found on something that
+    /// can't move, which ends any goal they made on it
+    /// (`computer-players#thing-defend-goal`).
+    ended: HashSet<u32>,
 }
 
 impl Flares {
@@ -65,7 +72,19 @@ impl Flares {
     /// computer player that began at game time `since`, others' at `priority`,
     /// and its own.
     pub fn heed(&mut self, picture: &Picture, since: f32, priority: f32) {
-        self.heeded = heeded(picture, since, priority);
+        let world = picture.world;
+        self.ended.retain(|&id| world.flare(id).is_some());
+        for flare in &world.flares {
+            let stuck = match world.flare_anchor(flare) {
+                Some(Piece::Organization(r)) => fixed(world, r),
+                Some(Piece::Building(_)) => true,
+                None => false,
+            };
+            if stuck && asks(world, flare) == Some(Asks::Defend) {
+                self.ended.insert(flare.id);
+            }
+        }
+        self.heeded = heeded(picture, since, priority, &self.ended);
         self.heeded.extend(heeded_own(picture, &self.own));
     }
 
@@ -90,19 +109,32 @@ impl Flares {
     }
 }
 
+/// What `flare` asks for, if anything a computer player heeds.
+fn asks(world: &World, flare: &crate::Flare) -> Option<Asks> {
+    match &world.rules.flares.get(&flare.template)?.command {
+        CommandId::Kill => Some(Asks::Attack),
+        CommandId::Guard => Some(Asks::Defend),
+        CommandId::Explore => Some(Asks::Explore),
+        CommandId::Construct => Some(Asks::Build),
+        _ => None,
+    }
+}
+
 /// The flares side `picture.player` heeds, by a computer player that
-/// began at game time `since`, each at `priority`.
-pub(super) fn heeded(picture: &Picture, since: f32, priority: f32) -> Vec<Heeded> {
+/// began at game time `since`, each at `priority`, those in `ended` making
+/// no goal of their own any more.
+pub(super) fn heeded(
+    picture: &Picture,
+    since: f32,
+    priority: f32,
+    ended: &HashSet<u32>,
+) -> Vec<Heeded> {
     let world = picture.world;
     let player = picture.player;
     let mut out = Vec::new();
     for flare in &world.flares {
-        let asks = match world.rules.flares.get(&flare.template).map(|t| &t.command) {
-            Some(CommandId::Kill) => Asks::Attack,
-            Some(CommandId::Guard) => Asks::Defend,
-            Some(CommandId::Explore) => Asks::Explore,
-            Some(CommandId::Construct) => Asks::Build,
-            _ => continue,
+        let Some(asks) = asks(world, flare) else {
+            continue;
         };
         let for_it = world.flare_for(flare).contains(&player);
         let own = flare.owner == player && flare.to.is_none();
@@ -123,7 +155,7 @@ pub(super) fn heeded(picture: &Picture, since: f32, priority: f32) -> Vec<Heeded
                 false => priority,
             },
             additive: false,
-            own_goal: for_it && world.flare_placed(flare) >= since,
+            own_goal: for_it && world.flare_placed(flare) >= since && !ended.contains(&flare.id),
         });
     }
     out
