@@ -334,6 +334,15 @@ rules = ["movement#replanning-member-at-corner"]
 text = '''A regiment's member that clips the corner of a lake or a mountain on a long way goes round it and keeps up. In the original it can wait there while its regiment drives on, and be left behind.'''
 see = ["crates/tgsim/src/movement.rs#keep_ways_round"]
 
+[[group.divergence]]
+id = "members-places-without-room"
+title = "Places with no room"
+kind = "fix"
+plays-out = "differs"
+rules = ["movement#destination-made-standable"]
+text = '''A regiment's member whose place where the regiment stops is in a lake, or otherwise has no room for it, rests as near it as it can by its leader. In the original it's sent as near as it can get in a straight line from where it is, which can leave it on the far side of the lake.'''
+see = ["crates/tgsim/src/movement.rs#resting_places"]
+
 [[group]]
 title = "Campaigns"
 

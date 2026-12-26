@@ -1113,7 +1113,7 @@ impl World {
         let facing = organization.facing;
         let exact = self.exact_move(r);
         let turn = turn && !self.lone(r);
-        for (u, place) in self.formation_places(r) {
+        for (u, place) in self.resting_places(r) {
             let unit = &self.units[u];
             if !unit.alive()
                 || unit.closing.is_some()
@@ -1152,7 +1152,7 @@ impl World {
         let facing = organization.facing;
         let exact = self.exact_move(r);
         self.organizations[r].resend_places = false;
-        for (u, place) in self.formation_places(r) {
+        for (u, place) in self.resting_places(r) {
             let unit = &self.units[u];
             if unit.alive()
                 && unit.closing.is_none()
@@ -1163,6 +1163,37 @@ impl World {
                 self.take_place(u, place, facing, exact);
             }
         }
+    }
+
+    /// Where each member of the organization at `r` stands when it's at
+    /// rest: its [place](Self::formation_places), or where it would have no
+    /// room there, the first spot back towards its leader that it would.
+    /// Unlike in the original, where it makes for its place all the same
+    /// and is pulled back towards itself
+    /// ([movement#destination-made-standable]), which across a lake leaves
+    /// it on the far side.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    fn resting_places(&self, r: usize) -> Vec<(usize, [f32; 2])> {
+        let mut places = self.formation_places(r);
+        let Some(l) = self.pacer_unit(r).filter(|_| !self.lone(r)) else {
+            return places;
+        };
+        let around = Surroundings::new(self);
+        let towards = self.units[l].position;
+        for (u, place) in &mut places {
+            // One within a tile of as near its leader as its place is
+            // isn't left behind.
+            let near = distance(*place, towards) + CELL_SIZE;
+            if *u != l
+                && !within(self.units[*u].position, towards, near)
+                && let Some(spot) = pulled_back(*place, towards, PULL_BACK)
+                    .find(|&p| self.room_at(&around, *u, p, None))
+            {
+                *place = spot;
+            }
+        }
+        places
     }
 
     /// Has each organization on its way along a route follow its leader:
@@ -5042,6 +5073,38 @@ mod tests {
         assert!(clips(&mut w, 1));
         let [leader, member] = [0, 1].map(|u| w.units[u].position);
         assert!(within(member, leader, 4.0), "{member:?} {leader:?}");
+    }
+
+    /// Unlike in the original ([movement#destination-made-standable]), a
+    /// member whose place is in a lake comes to rest by its leader, not on
+    /// its own side of the lake.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_whose_place_is_in_a_lake_rests_by_its_leader() {
+        let mut o = organization(1, "squad", 7, truck_at(2, [31.0, 40.0]));
+        o.members.push(truck_at(3, [33.0, 40.0]));
+        o.formations = vec![tgmap::Formation {
+            id: "line".into(),
+            offsets: vec![[-3.0, 0.0], [3.0, 0.0]],
+            aggressive: false,
+            organized: true,
+            herding: false,
+        }];
+        let lake = with_lakes(&[(28, 12, 9, 8)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &[o]);
+        for unit in &mut w.units {
+            unit.turn_radius = 1.0;
+        }
+        move_to(&mut w, 7, 0, [62.0, 40.0]);
+        for _ in 0..crate::testing::steps_in(60.0) {
+            w.tick();
+        }
+        let (_, place) = w.formation_places(0)[1];
+        assert!(!w.pathing.passable(Tile::at(place), Domain::Land));
+        let [leader, member] = [0, 1].map(|u| w.units[u].position);
+        assert!(!w.units[1].moving());
+        assert!(within(member, leader, 3.0), "{member:?} {leader:?}");
     }
 
     /// [movement#short-range-route]: its first steps are swept, so a way
