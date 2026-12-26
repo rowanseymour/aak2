@@ -221,23 +221,9 @@ impl Unit {
             .max(travel);
         let end = ahead(self.position, leg.heading, far);
         let mid = ahead(self.position, leg.heading, far / 2.0);
-        let band = match shape {
-            Shape::Rect { width, height } => Shape::Rect {
-                width,
-                height: height + far,
-            },
-            Shape::Circle { radius } => Shape::Rect {
-                width: 2.0 * radius,
-                height: far,
-            },
-            Shape::Point => Shape::Rect {
-                width: 0.0,
-                height: far,
-            },
-        };
         vec![
             Obstacle::new(self.position, leg.heading, shape),
-            Obstacle::new(mid, leg.heading, band),
+            Obstacle::new(mid, leg.heading, band(shape, far)),
             Obstacle::new(end, leg.heading, shape),
         ]
     }
@@ -617,6 +603,17 @@ impl Unit {
         self.look = (self.look - step).max(0.0);
         Ok(self.look == 0.0)
     }
+}
+
+/// What `shape` covers driven `far` the way it faces, but for a round
+/// one's ends.
+pub(crate) fn band(shape: Shape, far: f32) -> Shape {
+    let (width, height) = match shape {
+        Shape::Rect { width, height } => (width, height + far),
+        Shape::Circle { radius } => (2.0 * radius, far),
+        Shape::Point => (0.0, far),
+    };
+    Shape::Rect { width, height }
 }
 
 /// `point`, then spots back towards `towards` `step` at a time, ending
@@ -1252,7 +1249,9 @@ impl World {
             if self.stage_reached(r, l) {
                 self.units[l].course.stage_area = None;
                 self.organizations[r].tries = 0;
+                let rounds = self.ways_round(r, l);
                 self.take_places(r);
+                self.keep_ways_round(rounds);
                 self.planned(r);
                 continue;
             }
@@ -2539,6 +2538,60 @@ impl World {
         unit.course.sources.clear();
         (unit.course.leg, unit.course.detours) = (None, 0);
         (unit.course.stage_area, unit.stage_done) = (None, true);
+    }
+
+    /// The members of the regiment at `r`, but for its leader at `l`, that
+    /// something is in the way of, each with the points it's going round it
+    /// by, next last: none for one yet to find a way.
+    fn ways_round(&self, r: usize, l: usize) -> Vec<(usize, Vec<[f32; 2]>)> {
+        (self.organizations[r].units.iter().copied())
+            .filter(|&u| u != l && self.units[u].errand.is_none())
+            .filter_map(|u| {
+                let (unit, course) = (&self.units[u], &self.units[u].course);
+                let own = course
+                    .path
+                    .len()
+                    .saturating_sub(usize::from(course.detours));
+                let points = course.path[own..].to_vec();
+                (unit.blocked.is_some() || !points.is_empty()).then_some((u, points))
+            })
+            .collect()
+    }
+
+    /// Has each member in `rounds`, handed a route for its regiment's next
+    /// stage, go on round what was in its way first. Unlike in the original
+    /// ([movement#replanning-member-at-corner]), where a regiment planning
+    /// again every step can have it wait at a corner until it's left behind.
+    ///
+    /// [movement#replanning-member-at-corner]: ../../../docs/spec/movement.toml
+    fn keep_ways_round(&mut self, rounds: Vec<(usize, Vec<[f32; 2]>)>) {
+        if rounds.is_empty() {
+            return;
+        }
+        let around = Surroundings::new(self);
+        for (u, mut points) in rounds {
+            let unit = &self.units[u];
+            if !unit.alive() || !unit.moving() || unit.course.detours > 0 {
+                continue;
+            }
+            match (points.is_empty(), unit.blocked) {
+                (false, _) => {
+                    points.reverse();
+                    self.detour_by(u, &points);
+                }
+                // The step it was blocked on only moved its next point to
+                // where there's room, and the new route has it back.
+                (true, Some(b)) => {
+                    for _ in 0..2 {
+                        let course = &self.units[u].course;
+                        if course.detours == 0 && course.wait == 0.0 && !course.path.is_empty() {
+                            self.blocked(&around, u, b);
+                        }
+                    }
+                }
+                (true, None) => {}
+            }
+        }
     }
 
     /// Whether the regiment at `r`, led by the unit at `l`, is on a stage of
@@ -4911,7 +4964,7 @@ mod tests {
         for _ in 0..crate::testing::steps_in(60.0) {
             w.tick();
             let ground = matches!(w.units[u].blocked, Some(crate::Blocker::Ground(_)));
-            clipped |= ground && w.units[u].course.stage_area.is_some();
+            clipped |= ground && w.organizations[w.units[u].organization].stage;
         }
         clipped
     }
@@ -4962,6 +5015,56 @@ mod tests {
             assert!(within(at, place, 2.0 * ARRIVAL_REACH), "{at:?} {place:?}");
         }
         assert!(within(w.organizations[0].banner.at, to, ARRIVAL_REACH));
+    }
+
+    /// Unlike in the original ([movement#replanning-member-at-corner]), a
+    /// member that clips a corner while its regiment plans again every step
+    /// isn't held there and left behind.
+    ///
+    /// [movement#replanning-member-at-corner]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_clipping_a_corner_as_its_regiment_replans_keeps_up() {
+        let mut o = organization(1, "squad", 7, truck_at(2, [45.0, 13.0]));
+        o.members.push(truck_at(3, [47.0, 13.0]));
+        o.formations = vec![tgmap::Formation {
+            id: "line".into(),
+            offsets: vec![[-1.0, 0.0], [1.0, 0.0]],
+            aggressive: false,
+            organized: true,
+            herding: false,
+        }];
+        let lakes = with_lakes(&[(18, 20, 22, 8), (1, 11, 21, 21)]);
+        let mut w = World::from_organizations(Sides::default(), lakes, &[o]);
+        for unit in &mut w.units {
+            unit.turn_radius = 1.0;
+        }
+        move_to(&mut w, 7, 0, [10.0, 64.0]);
+        assert!(clips(&mut w, 1));
+        let [leader, member] = [0, 1].map(|u| w.units[u].position);
+        assert!(within(member, leader, 4.0), "{member:?} {leader:?}");
+    }
+
+    /// [movement#short-range-route]: its first steps are swept, so a way
+    /// that only grazes a corner between two cells isn't taken, over and
+    /// over.
+    ///
+    /// [movement#short-range-route]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_short_range_route_doesnt_graze_a_corner_between_cells() {
+        let truck = organization(1, "truck", 7, truck_at(10, [42.549835, 78.355354]));
+        let lakes = with_lakes(&[(15, 24, 6, 15)]);
+        let mut w = World::from_organizations(Sides::default(), lakes, &[truck]);
+        let from = w.units[0].position;
+        w.units[0].course.path = vec![[29.0, 79.0]];
+        w.short_route(&crate::bumping::Surroundings::new(&w), 0);
+        let &first = w.units[0].course.path.last().expect("a way round");
+        assert!(w.units[0].course.detours > 0);
+        for step in 0..=100 {
+            let at = crate::lerp(from, first, step as f32 / 100.0);
+            let there = Obstacle::new(at, [0.0, 1.0], Shape::Circle { radius: 0.65 });
+            let closed = w.pathing.closed_under(&there, Domain::Land);
+            assert!(closed.is_none(), "{at:?} on the way to {first:?}");
+        }
     }
 
     /// [movement#short-range-route]: the way found starts from where the

@@ -171,6 +171,24 @@ impl Surroundings {
         self.blocker_but(pathing, units, unit, place, here, others, None)
     }
 
+    /// What's in the way of `unit` anywhere along the line from `from` to
+    /// `to`, but for right at its ends for a round one, facing along it.
+    pub(crate) fn swept<'a>(
+        &self,
+        pathing: &Pathing,
+        units: impl Fn(usize) -> Option<&'a Unit>,
+        unit: &Unit,
+        (from, to): ([f32; 2], [f32; 2]),
+        here: Option<&Obstacle>,
+        others: Others,
+    ) -> Option<Blocker> {
+        let shape = unit.shape.filter(|_| !unit.ethereal && !unit.walking_out)?;
+        let facing = heading(from, to).unwrap_or(unit.facing);
+        let band = crate::movement::band(shape, distance(from, to));
+        let there = Obstacle::new(crate::lerp(from, to, 0.5), facing, band);
+        self.over(pathing, units, unit, there, here, others, None)
+    }
+
     /// As [`blocker`](Self::blocker), with the building or scenery
     /// `except` no obstacle.
     #[allow(clippy::too_many_arguments)]
@@ -189,8 +207,24 @@ impl Surroundings {
         // [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
         let shape = unit.shape.filter(|_| !unit.ethereal && !unit.walking_out)?;
         let there = Obstacle::new(to, facing, shape);
+        self.over(pathing, units, unit, there, here, others, except)
+    }
+
+    /// As [`blocker_but`](Self::blocker_but), for the ground `there`
+    /// covers: `unit`'s shape somewhere, or swept along a line.
+    #[allow(clippy::too_many_arguments)]
+    fn over<'a>(
+        &self,
+        pathing: &Pathing,
+        units: impl Fn(usize) -> Option<&'a Unit>,
+        unit: &Unit,
+        there: Obstacle,
+        here: Option<&Obstacle>,
+        others: Others,
+        except: Option<Blocker>,
+    ) -> Option<Blocker> {
         if !pathing.on_map(&there) {
-            return Some(Blocker::Ground(Tile::at(to)));
+            return Some(Blocker::Ground(Tile::at(there.position)));
         }
         if let Some(tile) = pathing.closed_under(&there, unit.domain) {
             return Some(Blocker::Ground(tile));

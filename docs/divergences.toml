@@ -325,6 +325,15 @@ rules = ["movement#stage-before-blocked-step", "movement#lone-unit-held-at-corne
 text = '''A unit on its own, such as a truck, that clips the corner of a lake or a mountain on a long way goes round it. In the original it can stand there until it's given another order, planning the same stage of its way at every step.'''
 see = ["crates/tgsim/src/movement.rs#end_area_stage"]
 
+[[group.divergence]]
+id = "members-at-corner"
+title = "Regiments' members at corners"
+kind = "fix"
+plays-out = "differs"
+rules = ["movement#replanning-member-at-corner"]
+text = '''A regiment's member that clips the corner of a lake or a mountain on a long way goes round it and keeps up. In the original it can wait there while its regiment drives on, and be left behind.'''
+see = ["crates/tgsim/src/movement.rs#keep_ways_round"]
+
 [[group]]
 title = "Campaigns"
 
