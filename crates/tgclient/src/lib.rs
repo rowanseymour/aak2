@@ -11,7 +11,7 @@
 //! passes from a truck to the building it unpacks into, and back as the
 //! building packs up. Right-click the ground to send the selection there, keeping its
 //! organizations' places relative to each other and stopping to fight enemies on
-//! the way. The number keys pick the selection's formation, in the order each organization's
+//! the way. Alt with a number key picks the selection's formation, in the order each organization's
 //! layout lists them, as the [`formations`] buttons beside the display do, and the buttons in the corner give the selection the
 //! orders in [`actions`]. Clicking the minimap moves the camera there, or
 //! gives an aimed order there. Units and buildings make their sounds as they're
