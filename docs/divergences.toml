@@ -69,11 +69,11 @@ see = ["crates/tgclient/src/hud/modern/special_ops.rs"]
 [[group.divergence]]
 id = "formation-keys"
 title = "Formation keys"
-kind = "control"
+kind = "addition"
 plays-out = "same"
-rules = ["object-display#formation-hotkey-names"]
-text = '''Alt with a digit puts the selection in that formation. The digits alone save and select control groups, as in the original.'''
-see = []
+rules = []
+text = '''Alt with a digit puts the selection in that formation, as well as the original's own keys.'''
+see = ["crates/tgclient/src/commanding.rs#choose_formation"]
 
 [[group.divergence]]
 id = "gift-lines"
@@ -282,7 +282,7 @@ title = "Where options are kept"
 kind = "platform"
 plays-out = "same"
 rules = ["interface#zoom-kept", "interface#scroll-speed-kept", "effects#damage-numbers-switch", "triggers#subtitles-option"]
-text = '''The options chosen are kept in a TOML file of this project's own, in the platform's usual folder for a program's settings, rather than in the original's files in the game's folder. The file can also turn subtitles on or off, which the original leaves to a data file's variable.'''
+text = '''The options chosen are kept in a TOML file of this project's own, in the platform's usual folder for a program's settings, rather than in the original's files in the player's documents folder. The file can also turn subtitles on or off, as the original's `ViewShowSubtitles` user setting does.'''
 why = '''The original, installed alongside, keeps its own options, which ours needn't match.'''
 see = ["crates/tgclient/src/saved.rs"]
 
@@ -476,11 +476,11 @@ title = "Tools"
 
 [[group.divergence]]
 id = "driving-port"
-title = "Driving port"
+title = "MCP tools"
 kind = "addition"
 plays-out = "same"
 rules = []
-text = '''The game takes requests of what a player does and sees on a port of its own, and with `--dev` cheats for setting a scenario up.'''
+text = '''With `--mcp`, the game takes requests of what a player does and sees as MCP tools, and with `--dev` too, cheats for setting a scenario up.'''
 why = '''For testing, and for scripts and agents to play.'''
 see = ["docs/driving.md"]
 
@@ -503,23 +503,3 @@ rules = ["script-commands#dev-only", "script-commands#devmode-locked"]
 text = '''The hotkeys bound for developers run with `--dev`, which stands in for the original's `DevMode` setting that its retail builds keep off, as do the cheats its MCP tools take. They never run in a match another machine shares, whatever the player's name.'''
 why = '''For developing this project, without changing or seeing through a real match.'''
 see = ["crates/tgclient/src/lib.rs#Dev"]
-
-[[group.divergence]]
-id = "fog-override"
-title = "Fog of war override"
-kind = "addition"
-plays-out = "differs"
-rules = []
-text = '''`--fog` sets how much the fog hides.'''
-why = '''For testing.'''
-see = ["crates/tgclient/src/cli.rs"]
-
-[[group.divergence]]
-id = "watching-computer-players"
-title = "Watching computer players"
-kind = "addition"
-plays-out = "same"
-rules = []
-text = '''`--side 0` gives every side to a computer player.'''
-why = '''For testing them.'''
-see = ["crates/tgclient/src/lobby.rs"]
