@@ -27,6 +27,7 @@ PROGRESS = HERE / "aa" / "progress.toml"
 README = ROOT / "README.md"
 PAGE = ROOT / "docs" / "progress.md"
 SHOTS = PAGE.parent / "screenshots" / "missions"
+THUMBNAIL = 96  # pixels wide
 # What's after this in the page is written by this script.
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
@@ -109,19 +110,17 @@ def readme(campaigns, text):
     return "\n".join(lines)
 
 
-def shots(campaign):
-    """A campaign's screenshots, each linked to itself at full size."""
-    lines = []
-    for mission in campaign["mission"]:
-        if "shot" not in mission:
-            continue
-        file = SHOTS / f"{mission['map']}.jpg"
-        if not file.is_file():
-            raise Wrong(f"{mission['map']} has a caption but no {file.relative_to(ROOT)}")
-        src = file.relative_to(PAGE.parent).as_posix()
-        says = html.escape(f"{mission['name']}: {mission['shot']}")
-        lines.append(f'<a href="{src}"><img src="{src}" width="49%" alt="{says}" title="{says}"></a>')
-    return ["", "<p>", *lines, "</p>"] if lines else []
+def shot(mission):
+    """A mission's screenshot as a thumbnail linked to itself at full size, if it has one."""
+    if "shot" not in mission:
+        return ""
+    file = SHOTS / f"{mission['map']}.jpg"
+    if not file.is_file():
+        raise Wrong(f"{mission['map']} has a caption but no {file.relative_to(ROOT)}")
+    src = file.relative_to(PAGE.parent).as_posix()
+    # A bare | would end the table's cell.
+    says = html.escape(f"{mission['name']}: {mission['shot']}").replace("|", "&#124;")
+    return f'<a href="{src}"><img src="{src}" width="{THUMBNAIL}" alt="{says}" title="{says}"></a>'
 
 
 def page(campaigns, text):
@@ -131,8 +130,8 @@ def page(campaigns, text):
     lines = []
     for campaign in campaigns:
         lines += ["", f"## {campaign['name']}", "",
-                  "| Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by |",
-                  "|---|:-:|:-:|:-:|---|---|"]
+                  "| Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by | Screenshot |",
+                  "|---|:-:|:-:|:-:|---|---|:-:|"]
         for mission in campaign["mission"]:
             runs = [mission[hud] for hud in HUDS if hud in mission]
             last = max(runs, key=lambda r: r["played"], default=None)
@@ -142,9 +141,9 @@ def page(campaigns, text):
             issues = sorted({n for r in runs for n in r.get("blocked_by", [])})
             cells = [mission["name"], SQUARES["won" if mission.get("human") else None],
                      *(SQUARES[mission.get(hud, {}).get("result")] for hud in HUDS),
-                     when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues)]
+                     when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues),
+                     shot(mission)]
             lines.append("| " + " | ".join(cells) + " |")
-        lines += shots(campaign)
     return text.split(WRITTEN)[0] + WRITTEN + "\n".join(lines) + "\n"
 
 
