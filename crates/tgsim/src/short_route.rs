@@ -212,13 +212,11 @@ impl World {
                     true => Others::All,
                     false => Others::Still,
                 };
-                let clear = match depth < limits.swept_depth {
-                    true => {
-                        room(crate::lerp(from, p, 0.5), facing, others) && room(p, facing, others)
-                    }
-                    false => room(p, facing, others),
+                let line = (from, p);
+                let swept = || {
+                    (around.swept(&self.pathing, units, unit, line, Some(&here), others)).is_none()
                 };
-                if !clear {
+                if !room(p, facing, others) || depth < limits.swept_depth && !swept() {
                     continue;
                 }
                 came.insert(to, (cell, depth + 1, cost));
