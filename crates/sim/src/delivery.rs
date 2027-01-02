@@ -1896,15 +1896,16 @@ pub(crate) mod tests {
             look: Some("falling".into()),
         };
         w.rules.stances.insert("soldier".into(), vec![falling]);
-        let mut sets = plays(Vec::new());
-        sets.extend(plays(vec![data::Death {
-            ids: "die_falling".into(),
+        // Falling has no set of its own, so he dies from his plain one.
+        let mut sets = plays(vec![data::Death {
+            ids: "die1".into(),
             filter: data::ANY_DAMAGE,
             threshold: 0.0,
             weight: 1.0,
             length,
-        }]));
-        sets[1].look = Some("falling".into());
+        }]);
+        sets.extend(plays(Vec::new()));
+        sets[1].look = Some("kneel".into());
         w.rules.animation_sets.insert("soldier".into(), sets);
         let mut blast = rifle(0.0, 10.0);
         (blast.area, blast.spell) = (100.0, true);

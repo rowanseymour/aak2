@@ -250,6 +250,20 @@ mod tests {
     }
 
     #[test]
+    fn one_killed_in_the_air_lies_from_the_later_of_his_landing_and_his_deaths_end() {
+        // `combat#paratrooper-death-animation`
+        let gone = |killed: f32, length: f32, lands: f32| {
+            let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+            w.rules.remains.insert("soldier".into(), [5.0, 3.0]);
+            (w.units[0].died, w.units[0].landed) = (Some(killed), Some(lands));
+            w.units[0].dying = length;
+            w.unit_remains(0).expect("down").gone
+        };
+        assert!((gone(1.0, 3.0, 4.9) - 12.9).abs() < 1e-4);
+        assert!((gone(3.0, 3.0, 4.9) - 14.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn the_dead_lie_until_their_remains_are_taken_off() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
         w.rules.remains.insert("soldier".into(), [1.0, 1.0]);

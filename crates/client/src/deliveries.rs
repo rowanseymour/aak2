@@ -22,9 +22,6 @@ pub struct Flights {
     /// `None` for one with no model to draw.
     planes: HashMap<usize, Option<Entity>>,
     falling: HashMap<usize, Option<Entity>>,
-    /// The falling model of each unit killed in the air, by its index,
-    /// which it lies on the ground as once down, with how far it sinks.
-    fallen: HashMap<usize, (Entity, f32)>,
     /// The falling model of each building coming down, by its index.
     crates: HashMap<usize, Option<Entity>>,
     /// Each airfield's plane out, by its sortie's index.
@@ -41,14 +38,8 @@ pub struct Flights {
 }
 
 impl Flights {
-    /// Whether the unit at `u`, killed in the air, is drawn on the model
-    /// it fell on rather than its own.
-    pub(crate) fn lies_fallen(&self, u: usize) -> bool {
-        self.fallen.contains_key(&u) || matches!(self.falling.get(&u), Some(Some(_)))
-    }
-
     /// The model the unit at `u` is drawn as instead of its own, if it's
-    /// one: the aircraft it flies as, or what it falls or lies fallen on.
+    /// one: the aircraft it flies as, or what it falls on.
     pub(crate) fn model_of(&self, sim: &sim::World, u: usize) -> Option<Entity> {
         let planes = |by: &HashMap<usize, Option<Entity>>, of: &dyn Fn(usize) -> bool| {
             by.iter().find(|&(&i, _)| of(i)).and_then(|(_, e)| *e)
@@ -56,7 +47,6 @@ impl Flights {
         let flying = |d: usize| sim.deliveries.get(d).is_some_and(|d| d.plane == Some(u));
         let sortie = |s: usize| sim.sorties.get(s).is_some_and(|s| s.plane == Some(u));
         (self.falling.get(&u).copied().flatten())
-            .or_else(|| self.fallen.get(&u).map(|&(e, _)| e))
             .or_else(|| planes(&self.planes, &flying))
             .or_else(|| planes(&self.sorties, &sortie))
     }
@@ -228,19 +218,7 @@ pub fn show(
         for &u in &sim.0.organizations[r].units {
             let unit = &sim.0.units[u];
             let Some(descent) = unit.descent else {
-                // Killed in the air, he lies on the model he fell on.
-                let kept = (unit.landed.is_some())
-                    .then(|| flights.falling.remove(&u).flatten())
-                    .flatten();
-                match kept {
-                    Some(e) => {
-                        let thing =
-                            stands(unit.id, unit.template.as_str(), unit.position, unit.facing);
-                        let depth = drawn.0.remains_depth(&thing, false);
-                        flights.fallen.insert(u, (e, depth));
-                    }
-                    None => _ = take_down(&mut commands, &mut flights.falling, u),
-                }
+                take_down(&mut commands, &mut flights.falling, u);
                 continue;
             };
             let at = unit.drawn_at(t);
@@ -260,25 +238,6 @@ pub fn show(
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
-        }
-    }
-    let mut gone = Vec::new();
-    for (&u, &(e, depth)) in &flights.fallen {
-        let unit = &sim.0.units[u];
-        let remains = sim.0.unit_remains(u);
-        let Some(sunk) = remains.and_then(|r| crate::views::sunk(r, sim.time_at(t))) else {
-            gone.push(u);
-            continue;
-        };
-        let at = unit.drawn_at(t);
-        let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-        over.y -= depth * sunk;
-        let owner = sim.0.organizations[unit.organization].owner;
-        place(e, over, turned, seen(owner, at), 1.0);
-    }
-    for u in gone {
-        if let Some((e, _)) = flights.fallen.remove(&u) {
-            commands.entity(e).despawn();
         }
     }
     // Those over, from the first, are passed over from here on.
@@ -628,13 +587,12 @@ mod tests {
     fn a_unit_drawn_as_another_model_is_found_as_it() {
         let sim = crate::orders::testing::fresh();
         let mut world = World::new();
-        let [falling, fallen] = [(); 2].map(|_| world.spawn_empty().id());
+        let falling = world.spawn_empty().id();
         let mut flights = Flights::default();
         assert_eq!(flights.model_of(&sim, 0), None);
         flights.falling.insert(0, Some(falling));
-        flights.fallen.insert(1, (fallen, 0.0));
         assert_eq!(flights.model_of(&sim, 0), Some(falling));
-        assert_eq!(flights.model_of(&sim, 1), Some(fallen));
+        assert_eq!(flights.model_of(&sim, 1), None);
         // One with no model to fall as is drawn as its own.
         flights.falling.insert(0, None);
         assert_eq!(flights.model_of(&sim, 0), None);

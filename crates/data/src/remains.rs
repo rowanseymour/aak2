@@ -47,7 +47,8 @@ pub struct AnimationSet {
     /// The `[Aspect]` they're for; `None` for the character's own set,
     /// which its plain look plays.
     pub look: Option<Name>,
-    /// The deaths it chooses from as it dies in this look.
+    /// The deaths it chooses from as it dies in this look; a look's set
+    /// has those of the character's own set it doesn't list itself.
     pub deaths: Vec<Death>,
     /// Seconds each animation it plays once and then moves on from
     /// takes, such as an attack's, by ids. A look's set has those of the
@@ -138,6 +139,11 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
             set.keys.entry(ids.clone()).or_insert(*key);
         }
         set.summon = set.summon.or(own.summon);
+        let theirs: Vec<Death> = (own.deaths.iter())
+            .filter(|d| !set.deaths.iter().any(|s| s.ids == d.ids))
+            .cloned()
+            .collect();
+        set.deaths.extend(theirs);
         let theirs: Vec<(Id, f32)> = (own.fidgets.iter())
             .filter(|(ids, _)| !set.fidgets.iter().any(|(f, _)| f == ids))
             .cloned()
@@ -186,27 +192,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_look_has_its_own_deaths_and_takes_the_rest_of_its_lengths_from_the_plain_set() {
+    fn each_look_takes_what_it_doesnt_list_from_the_plain_set() {
         let thing: defs::Thing = crate::tests::read(
             "[Thing]\n{\n\t[CharacterComponent]\n\t{\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = DIE\n\t\t\tIDS = die1\n\t\t\tlength = 2\n\t\t}\n\
+             \t\t[Animation]\n\t\t{\n\t\t\ttype = DIE\n\t\t\tIDS = die2\n\t\t\tlength = 3\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = attack1\n\t\t\tlength = 0.5\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = throw\n\t\t\tlength = 1.5\n\t\t\tkey_ratio = 0.2\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = IDLE\n\t\t\tIDS = idle\n\t\t\tlength = 3\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = FIDGET\n\t\t\tIDS = fidget1\n\t\t\tweight = 5\n\t\t}\n\
              \t\t[AspectAnimationSet]\n\t\t{\n\t\t\taspect_ids = kneel\n\
+             \t\t\t[Animation]\n\t\t\t{\n\t\t\t\ttype = DIE\n\t\t\t\tIDS = die1\n\t\t\t\tlength = 4\n\t\t\t}\n\
              \t\t\t[Animation]\n\t\t\t{\n\t\t\t\ttype = ABILITY\n\t\t\t\tIDS = attack1\n\t\t\t\tlength = 0.8\n\t\t\t}\n\
              \t\t}\n\t}\n}\n",
             "Thing",
         );
         let sets = animation_sets(&thing).unwrap();
         assert_eq!(sets.len(), 2);
-        assert_eq!((sets[0].look.clone(), sets[0].deaths.len()), (None, 1));
+        assert_eq!((sets[0].look.clone(), sets[0].deaths.len()), (None, 2));
         assert_eq!(sets[0].lengths.len(), 3, "not the idle");
         assert_eq!((sets[0].idle, sets[0].idle_loops), (3.0, [1, 3]));
         let kneel = &sets[1];
         assert_eq!(kneel.look, Some(Name::from("kneel")));
-        assert!(kneel.deaths.is_empty());
+        // `stances#animation-set-fallback`
+        let deaths: Vec<_> = (kneel.deaths.iter())
+            .map(|d| (d.ids.as_str(), d.length))
+            .collect();
+        assert_eq!(deaths, [("die1", 4.0), ("die2", 3.0)]);
         assert_eq!(kneel.lengths[&Id::from("attack1")], 0.8);
         assert_eq!(kneel.lengths[&Id::from("throw")], 1.5);
         // Half-way through where the data doesn't say.

@@ -199,18 +199,16 @@ impl World {
     }
 
     /// The index among the unit at `u`'s animation sets of the one it
-    /// plays while it holds `stance`: its own for its plain look, else
-    /// the look's, else its last. `None` for one without animations.
+    /// plays while it holds `stance`: the look's if it has one, else its
+    /// own ([stances](../../../docs/spec/stances.toml#look-animation-set)).
+    /// `None` for one without animations.
     fn animation_set(&self, u: usize, stance: Option<&Id>) -> Option<usize> {
         let template = &self.units[u].template;
         let sets = self.rules.animation_sets.get(template)?;
         let look = stance.and_then(|ids| self.stance(template, ids)?.look.as_ref());
-        Some(match look {
-            None => 0,
-            Some(look) => {
-                (sets.iter().position(|s| s.look.as_ref() == Some(look))).unwrap_or(sets.len() - 1)
-            }
-        })
+        let own = (!sets.is_empty()).then_some(0);
+        look.and_then(|look| sets.iter().position(|s| s.look.as_ref() == Some(look)))
+            .or(own)
     }
 
     /// The animations the unit at `u` plays while it holds `stance`.

@@ -1854,6 +1854,23 @@ mod tests {
     }
 
     #[test]
+    fn a_death_begun_before_its_drawn_is_as_far_through_as_the_time_since() {
+        // `combat#paratrooper-dead-look`
+        let own = ClipSet {
+            deaths: vec![("die1".into(), still(3.0))],
+            ..idling(still(3.0))
+        };
+        let rig = Arc::new(rig(Vec::new(), own));
+        for (into, later) in [(0.9, 1.4), (3.9, 3.0)] {
+            let mut p = Playing::new(rig.clone(), Vec::new(), 0.0);
+            p.die(Some("die1"), into);
+            p.advance(0.5, true);
+            let time = p.once.as_ref().expect("still dying").time;
+            assert!((time.min(3.0) - later).abs() < 1e-5, "{time}");
+        }
+    }
+
+    #[test]
     fn what_plays_over_the_rest_plays_once_and_once_more_if_asked_meanwhile() {
         // `effects#object-animation-command`
         let ramp = Clip {

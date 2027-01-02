@@ -142,8 +142,8 @@ pub(super) fn play(
     for (e, v, footprint) in &units {
         let unit = &sim.units[v.unit];
         let shape = unit.shape.unwrap_or_else(|| rect(footprint));
-        // In the air, or fallen from it, it's drawn as another model, which
-        // is what its effects then play on.
+        // In the air it's drawn as another model, which is what its effects
+        // then play on.
         let drawn = flights.model_of(sim, v.unit).unwrap_or(e);
         views.insert(Target::Unit(v.unit), (drawn, drawn, None, shape));
     }
