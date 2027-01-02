@@ -157,7 +157,7 @@ quirk = '''The command's tooltip and the flare's name say explore; the `kill` is
 [[topic.rule]]
 id = "flare-duration"
 tags = ["code", "data", "guess"]
-text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally; a Build flare as below).'''
+text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally, or either no longer so for the one ally the flare is meant for; a Build flare as below).'''
 
 [[topic.rule]]
 id = "build-flare-on-thing"
