@@ -11,7 +11,7 @@ use map::{Tile, Zone};
 use crate::summons::{REGIMENT_RINGS, ring_step, rings};
 use crate::targets::Thing;
 use crate::{
-    Building, Held, Piece, Relation, State, Target, World, deploy_point, displacement, distance,
+    Building, Held, Piece, State, Target, World, deploy_point, displacement, distance,
     within_strictly,
 };
 
@@ -219,7 +219,8 @@ impl World {
             && (self.rules.supply_rules.under_siege || building.besieged.is_none())
             && range >= 0.0
             && (connected || stockpile > 0.0)
-            && building.zone.is_none_or(|city| self.held_firmly(b, city));
+            // `supply#city-centre-contested`
+            && !self.contested(b);
         // Laid again when its range changes or it moves, as one dropped
         // from the air does on its way down.
         let around = gives.then(|| (Tile::at(building.position), range));
@@ -273,23 +274,6 @@ impl World {
                 None => false,
             }
         })
-    }
-
-    /// Whether the owner of the city centred on `c` holds it firmly enough
-    /// for it to give supply ([supply#city-centre-contested]).
-    ///
-    /// [supply#city-centre-contested]: ../../../docs/spec/supply.toml
-    fn held_firmly(&self, c: usize, zone: f32) -> bool {
-        let owner = self.buildings[c].owner;
-        let occupants = self.occupants(c, zone);
-        if occupants.is_empty() {
-            return true;
-        }
-        let weight = |of: &dyn Fn(u32) -> bool| crate::capture::occupants_weight(&occupants, of);
-        let enemies = weight(&|o| self.sides.relation(o, owner) == Relation::Enemy);
-        let own = weight(&|o| o == owner);
-        // `buildings#city-contested`: only an ally is there to face them.
-        (own <= 0.0 && enemies > 0.0) || weight(&|o| self.shares_supply(owner, o)) > enemies
     }
 }
 
@@ -1051,7 +1035,7 @@ mod tests {
     }
 
     #[test]
-    fn contested_cities_arent_held_firmly() {
+    fn a_city_is_contested_unless_its_side_outweighs_its_enemies() {
         let rifleman = || soldier(vec![rifle(12.0, 30.0)]);
         let w = battle(&[1, 2], vec![rifleman(), rifleman()], at_war());
         let mut centre = building(30, 1, [15.0, 15.0]);
@@ -1059,11 +1043,11 @@ mod tests {
         let mut w = with_buildings(w, &[centre]);
         rate(&mut w, "soldier", 10.0);
         // Equal weights.
-        assert!(!w.held_firmly(0, 15.0));
+        assert!(w.contested(0));
         w.units[1].health /= 2.0;
-        assert!(w.held_firmly(0, 15.0));
+        assert!(!w.contested(0));
         w.units[0].health /= 4.0;
-        assert!(!w.held_firmly(0, 15.0));
+        assert!(w.contested(0));
     }
 
     #[test]
@@ -1079,9 +1063,9 @@ mod tests {
         // Outweighed two to one, but it's the ally that is.
         w.occupy();
         assert_eq!(w.buildings[0].owner, 1);
-        assert!(w.held_firmly(0, 15.0));
+        assert!(!w.contested(0));
         w.organizations[0].owner = 1;
-        assert!(!w.held_firmly(0, 15.0));
+        assert!(w.contested(0));
     }
 
     #[test]
@@ -1095,9 +1079,9 @@ mod tests {
         rate(&mut w, "veteran", 20.0);
         // The owner's man at full health against an enemy worth more.
         w.units[1].template = "veteran".into();
-        assert!(!w.held_firmly(0, 15.0));
+        assert!(w.contested(0));
         (w.units[0].template, w.units[1].template) = ("veteran".into(), "soldier".into());
-        assert!(w.held_firmly(0, 15.0));
+        assert!(!w.contested(0));
         // Worth nothing, a thing doesn't count at all.
         w.rules.combat_profiles.clear();
         assert!(w.occupants(0, 15.0).is_empty());

@@ -701,6 +701,7 @@ impl World {
                 awake: b.awake,
                 inside: BTreeMap::new(),
                 besieged: None,
+                occupied: false,
                 bombarded: Vec::new(),
                 struck: None,
                 shot: None,
