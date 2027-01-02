@@ -1560,6 +1560,9 @@ pub struct Building {
     inside: BTreeMap<Target, Footing>,
     /// While it's under siege, the game time that may end at.
     pub besieged: Option<f32>,
+    /// For a city's centre under siege, whether anyone was in the city when
+    /// it last looked.
+    occupied: bool,
     /// What has bombarded it lately, which keeps it under siege. What
     /// bombards a regiment's unpacked HQ is its regiment's to remember.
     pub bombarded: Vec<Bombarder>,
@@ -2732,7 +2735,7 @@ digest!(Trailer {
 digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
-    inside, besieged, bombarded, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
+    inside, besieged, occupied, bombarded, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing, upgrading, stored, walkers,
     airbase, descent, landed, pictured, uncommanded,
 } skip {

@@ -64,7 +64,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 |---|:-:|:-:|---|---|:-:|
 | Battle of Kursk | ⬜ | ⬜ |  |  |  |
 | Battle of Stalingrad | ⬜ | ⬜ |  |  |  |
-| Fall of Berlin | ⬜ | 🟩 | 2026-12-26 ([887b14d](https://github.com/openberts/berts/commit/887b14d)) |  | <a href="screenshots/missions/(2v2)Berlin.jpg"><img src="screenshots/missions/(2v2)Berlin.jpg" width="96" alt="Fall of Berlin: An atomic bomb landing on a Russian base" title="Fall of Berlin: An atomic bomb landing on a Russian base"></a> |
+| Fall of Berlin | ⬜ | 🟩 | 2027-01-02 ([d790f9a](https://github.com/openberts/berts/commit/d790f9a)) |  | <a href="screenshots/missions/(2v2)Berlin.jpg"><img src="screenshots/missions/(2v2)Berlin.jpg" width="96" alt="Fall of Berlin: American and British troops storming a Russian base at night" title="Fall of Berlin: American and British troops storming a Russian base at night"></a> |
 | Normandy Breakout | ⬜ | ⬜ |  |  |  |
 | Operation Market Garden | ⬜ | ⬜ |  |  |  |
 | The Burning of Moscow | ⬜ | ⬜ |  |  |  |

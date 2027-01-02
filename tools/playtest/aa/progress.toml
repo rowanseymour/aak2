@@ -147,8 +147,8 @@ name = "Battle of Stalingrad"
 [[campaign.mission]]
 map = "(2v2)Berlin"
 name = "Fall of Berlin"
-shot = "An atomic bomb landing on a Russian base"
-agent = { result = "won", played = "2026-12-26", commit = "887b14d" }
+shot = "American and British troops storming a Russian base at night"
+agent = { result = "won", played = "2027-01-02", commit = "d790f9a" }
 
 [[campaign.mission]]
 map = "(3v3)Saint_lo"

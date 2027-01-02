@@ -1743,11 +1743,12 @@ impl World {
     }
 
     /// Ends sieges no enemy has kept up, by damage or, for a building, as
-    /// a bombarder it remembers ([buildings#under-siege-conditions]). Each
-    /// thing looks once a second, on its own second, so a siege outlasts
-    /// its last hit by up to one.
+    /// a bombarder it remembers ([buildings#under-siege-conditions]), and
+    /// puts the centres of contested cities under it. Each looks when it's
+    /// due to ([buildings#siege-timing]).
     ///
     /// [buildings#under-siege-conditions]: ../../../docs/spec/buildings.toml
+    /// [buildings#siege-timing]: ../../../docs/spec/buildings.toml
     pub(crate) fn lift_sieges(&mut self) {
         let (now, step) = (self.time, self.step());
         let lifts = |besieged: &mut Option<f32>, due: bool| {
@@ -1756,14 +1757,19 @@ impl World {
             }
         };
         for b in 0..self.buildings.len() {
-            if !crate::falls_due(now, step, self.buildings[b].created, crate::BEAT) {
+            let emptied = self.emptied(b);
+            let due = crate::falls_due(now, step, self.buildings[b].created, crate::BEAT);
+            if !due && !emptied {
                 continue;
             }
             self.forget_bombarders(Piece::Building(b));
             let building = &mut self.buildings[b];
             lifts(&mut building.besieged, building.bombarded.is_empty());
-            if self.open_to_intruders(b) {
-                besiege(&mut self.buildings[b].besieged, now);
+            let contested = self.contested(b);
+            if contested || self.open_to_intruders(b) {
+                let building = &mut self.buildings[b];
+                besiege(&mut building.besieged, now);
+                building.occupied |= contested;
             }
         }
         self.share_sieges();
@@ -4290,6 +4296,33 @@ mod tests {
         assert_eq!(w.organizations[0].morale, 50.0);
         w.land(hit(2));
         assert_eq!(w.organizations[0].morale, 50.0 - 0.75);
+    }
+
+    #[test]
+    fn a_contested_citys_centre_is_under_siege_without_being_hurt() {
+        // `buildings#under-siege-conditions`
+        let w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let mut centre = building(30, 1, [15.0, 15.0]);
+        centre.zone = Some(15.0);
+        let mut w = with_buildings(w, &[centre]);
+        rate(&mut w, "soldier", 10.0);
+        run(&mut w, 1.1);
+        assert!(w.buildings[0].besieged.is_some());
+        // Outweighed, the enemy contests nothing.
+        w.units[1].health /= 2.0;
+        run(&mut w, 1.1);
+        assert!(w.buildings[0].besieged.is_none());
+        w.units[1].health *= 2.0;
+        run_until(&mut w, 1.1, |w| w.buildings[0].besieged.is_some());
+        assert!(w.buildings[0].besieged.is_some());
+        // Nor does anyone once they've all gone, which it sees at once, even
+        // the moment after it came under siege.
+        for unit in &mut w.units {
+            unit.position = [200.0, 200.0];
+        }
+        w.lift_sieges();
+        assert!(w.buildings[0].besieged.is_none());
+        assert_eq!(w.buildings[0].health, w.buildings[0].max_health());
     }
 
     #[test]

@@ -218,6 +218,40 @@ impl World {
             })
     }
 
+    /// Whether the building at `c` is the centre of an owned city that's
+    /// contested ([buildings#city-contested]).
+    ///
+    /// [buildings#city-contested]: ../../../docs/spec/buildings.toml
+    pub(crate) fn contested(&self, c: usize) -> bool {
+        let centre = &self.buildings[c];
+        let owner = centre.owner;
+        let owned = !centre.gone() && self.sides.player(owner).is_some();
+        let Some(zone) = centre.zone.filter(|_| owned) else {
+            return false;
+        };
+        let occupants = self.occupants(c, zone);
+        if occupants.is_empty() {
+            return false;
+        }
+        let weight = |of: &dyn Fn(u32) -> bool| occupants_weight(&occupants, of);
+        let enemies = weight(&|o| self.sides.relation(o, owner) == Relation::Enemy);
+        // With none of its own there, it's about to change hands or only an
+        // ally is there to face them.
+        let own = weight(&|o| o == owner);
+        (own > 0.0 || enemies <= 0.0) && weight(&|o| self.sides.friendly(owner, o)) <= enemies
+    }
+
+    /// Notes whether anyone is in the city centred on the besieged building
+    /// at `c`, and returns whether the last of them has just gone.
+    pub(crate) fn emptied(&mut self, c: usize) -> bool {
+        let centre = &self.buildings[c];
+        let besieged = centre.besieged.is_some();
+        let occupied = (centre.zone.filter(|_| besieged))
+            .is_some_and(|zone| !self.occupants(c, zone).is_empty());
+        let was = std::mem::replace(&mut self.buildings[c].occupied, occupied);
+        besieged && was && !occupied
+    }
+
     /// Who should hold the city centred on `c` ([buildings#city-ownership]).
     ///
     /// [buildings#city-ownership]: ../../../docs/spec/buildings.toml
@@ -251,7 +285,7 @@ impl World {
 }
 
 /// How much of `occupants` is of the sides `of` picks.
-pub(crate) fn occupants_weight(occupants: &[(u32, f32)], of: impl Fn(u32) -> bool) -> f32 {
+fn occupants_weight(occupants: &[(u32, f32)], of: impl Fn(u32) -> bool) -> f32 {
     (occupants.iter())
         .filter(|(o, _)| of(*o))
         .map(|(_, w)| w)
