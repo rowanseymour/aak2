@@ -5244,6 +5244,25 @@ mod tests {
         assert!(w.resting(0));
     }
 
+    // computer-players#friendly-thing-attack-goal
+    #[test]
+    fn a_regiment_moved_onto_itself_breaks_off_and_rests_where_it_stands() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        move_to(&mut w, 7, 0, [60.0, 60.0]);
+        run(&mut w, 2.0);
+        assert!(w.underway(0));
+        let onto = crate::Command::MoveOnto {
+            organization: 0,
+            piece: crate::Piece::Organization(0),
+        };
+        let from = w.units[0].position;
+        w.apply(7, onto).unwrap();
+        run(&mut w, 5.0);
+        assert_eq!(w.organizations[0].task.follow, None);
+        assert!(w.resting(0));
+        assert!(distance(w.units[0].position, from) < 2.0);
+    }
+
     #[test]
     fn a_regiment_sent_onto_another_island_heads_for_its_own_near_shore() {
         let mut w = island_beyond_water();

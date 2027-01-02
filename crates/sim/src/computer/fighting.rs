@@ -722,13 +722,14 @@ fn threat(picture: &Picture, d: &data::sai::DefendPriority, region: usize) -> Th
     Threat { added, factor }
 }
 
-/// A goal for each enemy thing flared for attack, by its allies since it
-/// began or by itself, in the region it really stands in
-/// ([computer-players#thing-attack-goal]): units go onto it in sight, and
-/// to the region's centre out of it ([computer-players#planning-moves-only]).
+/// A goal for each thing flared for attack, by its allies since it began or
+/// by itself, whoever's it is ([computer-players#friendly-thing-attack-goal]),
+/// that has units go onto it where it really stands: idle while its side
+/// neither sees nor remembers the thing
+/// ([computer-players#thing-attack-goal]).
 ///
+/// [computer-players#friendly-thing-attack-goal]: ../../../../docs/spec/computer-players.toml
 /// [computer-players#thing-attack-goal]: ../../../../docs/spec/computer-players.toml
-/// [computer-players#planning-moves-only]: ../../../../docs/spec/computer-players.toml
 fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let mut flared: BTreeMap<Piece, Vec<&Heeded>> = BTreeMap::new();
@@ -739,31 +740,27 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     }
     let mut out = Vec::new();
     for (piece, flares) in flared {
-        // Its own flare on a building it lost outlasts the building being
-        // an enemy's.
         let world = picture.world;
-        if world.left(piece) || !picture.enemy_of(world.piece_owner(piece)) {
+        if world.left(piece) {
             continue;
         }
-        let known = picture.known.iter().find(|k| k.piece == piece);
-        let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece, Parts::TARGET));
         let Some(region) = picture.region(world.middle(piece)) else {
             continue;
         };
-        let (to, approach) = match known.is_some_and(|k| k.seen) {
-            true => (world.middle(piece), Approach::Onto(piece)),
-            false => (picture.centre(region), Approach::Move),
+        let priority = match picture.knows(piece) {
+            true => strongest(flares) + piece_worth(ego, picture, piece, Parts::TARGET),
+            false => 0.0,
         };
         out.push(Goal {
             key: Key::AttackThing(piece),
-            priority: strongest(flares.iter().copied()) + worth,
+            priority,
             cost: 0.0,
             work: Work::Force {
                 region,
-                to,
+                to: world.middle(piece),
                 attack: true,
                 walled: walled(world, piece),
-                approach,
+                approach: Approach::Onto(piece),
                 strength: wanted(ego, picture, region, true, true, walls(ego, world, piece)),
             },
         });

@@ -89,14 +89,17 @@ impl World {
                 self.may_post(player, organization)?;
                 self.may_guard(player, organization, piece)
             }
-            // What can be guarded can be moved onto, while it's there.
+            // Anything there can be moved onto, itself included.
             Command::MoveOnto {
                 organization,
                 piece,
-            } => match self.piece_exists(piece) && self.left(piece) {
-                true => Err(Refused::Unable),
-                false => self.may_guard(player, organization, piece),
-            },
+            } => {
+                self.may_command(player, organization)?;
+                match self.piece_exists(piece) && !self.left(piece) {
+                    true => Ok(()),
+                    false => Err(Refused::Unable),
+                }
+            }
             // The place was tested as it was aimed, and is again once
             // there ([buildings#unpack-aim]).
             Command::Unpack { organization, .. } => self.may_unpack(player, organization).map(drop),
@@ -985,6 +988,15 @@ impl World {
     }
 
     fn order_move_onto(&mut self, organization: usize, piece: Piece) {
+        // Onto itself, it's there already, and only breaks off what it was
+        // doing ([computer-players#friendly-thing-attack-goal]).
+        //
+        // [computer-players#friendly-thing-attack-goal]: ../../../docs/spec/computer-players.toml
+        if piece == Piece::Organization(organization) {
+            self.leave_fight_for_order(organization);
+            self.order_stop(organization);
+            return;
+        }
         // Onto an enemy it can attack, it's an attack, though approached
         // as a move.
         match self.attacks_as_ordered(organization, piece, None) {

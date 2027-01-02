@@ -1219,14 +1219,12 @@ mod tests {
     }
 
     #[test]
-    fn nothing_moves_onto_itself_or_what_is_gone() {
+    fn nothing_moves_onto_what_is_gone() {
         let mut w = pair();
         let onto = |piece| Command::MoveOnto {
             organization: 0,
             piece,
         };
-        let itself = onto(Piece::Organization(0));
-        assert_eq!(w.apply(1, itself), Err(Refused::Unable));
         w.units[1].die(0.0);
         assert_eq!(
             w.apply(1, onto(Piece::Organization(1))),

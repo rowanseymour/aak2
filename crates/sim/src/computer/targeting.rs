@@ -120,9 +120,7 @@ impl Place {
         place.region = match (key, work) {
             (&Key::Attack(region) | &Key::Defend(region), _) => region,
             (&Key::AttackThing(piece), _) if !world.left(piece) => {
-                // One planning only remembered gets no turn of its own.
-                let seen = (planner.known().iter()).any(|k| k.piece == piece && k.seen);
-                place.thing = seen.then_some(piece);
+                place.thing = Some(piece);
                 world.regions.at(world.middle(piece))?
             }
             (Key::Construct(_) | Key::Unpack(_), Some(&Work::Sent { region, .. })) => region,

@@ -426,6 +426,19 @@ impl<'w> Picture<'w> {
         self.known = now;
     }
 
+    /// Whether its side sees or remembers `piece`, whoever's it is.
+    pub fn knows(&self, piece: Piece) -> bool {
+        let world = self.world;
+        let shown = match piece {
+            Piece::Organization(r) => world.survivors(r).any(|u| self.seen_units[u]),
+            Piece::Building(b) => {
+                world.sees_building(self.player, b)
+                    || world.buildings[b].pictured.contains_key(&self.player)
+            }
+        };
+        shown || self.known.iter().any(|k| k.piece == piece)
+    }
+
     /// The picture its side has of the building at `b`, if that's all it has
     /// to go by: one it doesn't see, of a kind that can be packed up, packed
     /// or destroyed since or not ([computer-players#region-attack-remembered]).

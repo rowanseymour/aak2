@@ -3190,7 +3190,7 @@ fn a_flare_on_a_thing_counts_from_where_the_thing_is_now() {
         additive: false,
         ends: 90.0,
     };
-    p.flares.place(own, w.time);
+    p.flares.place(&w, 1, own);
     let mut regions = |w: &World| -> Vec<Option<usize>> {
         let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
         p.flares.heed(&picture, 0.0, 99999.0);
@@ -3270,53 +3270,161 @@ fn it_attacks_an_enemy_its_ally_flares() {
     assert!(!orders.iter().any(attacks), "{orders:?}");
 }
 
-// computer-players#planning-moves-only
+/// An attack flare on `on` it placed for itself, lasting until `ends`.
+fn own_attack(w: &World, on: Piece, ends: f32) -> super::flares::Own {
+    super::flares::Own {
+        asks: super::flares::Asks::Attack,
+        on: Some(on),
+        at: w.middle(on),
+        priority: 1000.0,
+        additive: false,
+        ends,
+    }
+}
+
+// computer-players#thing-attack-goal
 // computer-players#goal-places
 #[test]
-fn a_flared_thing_is_gone_onto_in_sight_and_to_its_region_out_of_it() {
+fn a_flared_thing_is_gone_onto_where_it_is_while_its_seen_or_remembered() {
     use super::planner::Approach;
     // Flared in the second strip, and now in the third.
     let mut w = strips(&[1, 2], &[(0, 5.0), (2, 9.0)]);
     let wide = w.pathing.size() / 4.0;
     w.add_buildings(&[testing::building(90, 2, [wide * 3.5, 20.0])]);
-    let aim = |piece: Piece, seen: Option<bool>| {
-        let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
-        let flared_at = [wide * 1.5, 5.0];
-        picture.known = (seen.iter())
-            .map(|&seen| super::picture::Known {
-                piece,
-                at: w.middle(piece),
-                seen,
-            })
-            .collect();
+    let aim = |w: &World, piece: Piece| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
         let mut p = planner(vec![mood()]);
         p.flares.put_heeded(vec![super::flares::Heeded {
             asks: super::flares::Asks::Attack,
             on: Some(piece),
-            region: picture.region(flared_at),
-            priority: 1.0,
+            region: picture.region([wide * 1.5, 5.0]),
+            priority: 1000.0,
             additive: false,
             own_goal: true,
             internal: false,
         }]);
         let goals = super::fighting::goals(&mut p, &picture);
         let goal = goals.into_iter().find(|g| g.key == Key::AttackThing(piece));
-        match goal.unwrap().work {
+        let goal = goal.unwrap();
+        match goal.work {
             Work::Force {
                 region,
                 to,
                 approach,
                 ..
-            } => (region, to, approach),
+            } => (region, to, approach, goal.priority > 0.0),
             work => panic!("{work:?}"),
         }
     };
-    let centre = |g: usize| w.regions.regions[g].centre;
     let [enemy, house] = [Piece::Organization(1), Piece::Building(0)];
-    let onto = (2, w.centre(1), Approach::Onto(enemy));
-    assert_eq!(aim(enemy, Some(true)), onto);
-    assert_eq!(aim(enemy, None), (2, centre(2), Approach::Move));
-    assert_eq!(aim(house, Some(false)), (3, centre(3), Approach::Move));
+    let [onto, onto_house] = [Approach::Onto(enemy), Approach::Onto(house)];
+    let at_house = w.middle(house);
+    assert_eq!(aim(&w, enemy), (2, w.centre(1), onto, true));
+    assert_eq!(aim(&w, house), (3, at_house, onto_house, true));
+    // Out of sight the goal's still there, but idle.
+    let sight = data::Sight {
+        range: 5.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(data::FogSetting::Explored);
+    w.tick();
+    assert!(!w.sees_units(1)[1] && !w.sees_building(1, 0));
+    assert_eq!(aim(&w, enemy), (2, w.centre(1), onto, false));
+    // A building's remembered.
+    let house_seen = crate::Picture {
+        time: 0.0,
+        template: Id::from("house"),
+        owner: 2,
+        health: 1.0,
+        max_health: 1.0,
+    };
+    w.buildings[0].pictured.insert(1, house_seen);
+    assert_eq!(aim(&w, house), (3, at_house, onto_house, true));
+    w.buildings[0].pictured.clear();
+    assert!(!aim(&w, house).3);
+}
+
+// computer-players#answering-bombardment
+// computer-players#friendly-thing-attack-goal
+#[test]
+fn it_sends_units_onto_its_own_or_an_allys_gun_that_shelled_them() {
+    for owner in [1, 3] {
+        let mut w = testing::battle(
+            &[1, owner],
+            vec![
+                testing::soldier(vec![testing::rifle(12.0, 10.0)]),
+                testing::soldier(vec![testing::mortar(50.0)]),
+            ],
+            testing::at_war(),
+        );
+        testing::shift(&mut w, 1, [10.0, 60.0]);
+        rated_halves(&mut w);
+        let mut ego = mood();
+        ego.goal_engine.offensive_cv.min_cv_to_assign = 1000.0;
+        let mut p = planner(vec![ego]);
+        let gun = Piece::Organization(1);
+        let onto = |organization| Command::MoveOnto {
+            organization,
+            piece: gun,
+        };
+        let each = |orders: Vec<Command>| -> Vec<Command> {
+            (orders.into_iter())
+                .flat_map(|o| match o {
+                    Command::Group { orders, .. } => orders,
+                    o => vec![o],
+                })
+                .collect()
+        };
+        assert!(!each(p.thought(&w, 1)).contains(&onto(0)));
+        w.time += 10.0;
+        let shelling = crate::Target::Unit(w.organizations[1].units[0]);
+        w.shell(Piece::Organization(0), shelling, 4.0);
+        p.thought(&w, 1);
+        assert_eq!(p.flares.own().len(), 1, "{owner}");
+        w.time += 60.0;
+        let given = p.thought(&w, 1);
+        let orders = each(given.clone());
+        assert_eq!(p.serving_of(0), Some(&Key::AttackThing(gun)), "{owner}");
+        assert!(orders.contains(&onto(0)), "{owner}: {orders:?}");
+        // Its own gun goes onto itself.
+        assert_eq!(orders.contains(&onto(1)), owner == 1, "{orders:?}");
+        // Reacting, nobody's set on it.
+        let pursues = |o: &Command| matches!(o, Command::Pursue { .. });
+        w.time += 2.0;
+        assert!(!each(p.thought(&w, 1)).iter().any(pursues));
+        for order in given {
+            w.apply(1, order).unwrap();
+        }
+        let from = [0, 1].map(|u| w.units[u].position);
+        testing::run(&mut w, 1.0);
+        assert_eq!(w.units[1].position, from[1]);
+        assert_ne!(w.units[0].position, from[0]);
+    }
+}
+
+// computer-players#flared-thing-changes-sides
+#[test]
+fn a_flare_on_a_building_no_longer_an_enemys_counts_until_the_next_it_places() {
+    let mut w = testing::with_buildings(
+        testing::skirmish(),
+        &[testing::building(50, 2, [60.0, 60.0])],
+    );
+    rated_halves(&mut w);
+    let house = Piece::Building(0);
+    let mut p = planner(vec![mood()]);
+    p.flares.place(&w, 1, own_attack(&w, house, 90.0));
+    w.buildings[0].owner = 3;
+    let flared = |p: &mut Planner, w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        p.flares.heed(&picture, 0.0, 99999.0);
+        let goals = super::fighting::goals(p, &picture);
+        (goals.iter()).any(|g| g.key == Key::AttackThing(house) && g.priority > 0.0)
+    };
+    assert!(flared(&mut p, &w));
+    let other = own_attack(&w, Piece::Organization(1), 10.0);
+    p.flares.place(&w, 1, other);
+    assert!(!flared(&mut p, &w));
 }
 
 // computer-players#attack-congruency
@@ -6312,18 +6420,14 @@ fn an_attack_goes_first_for_what_it_is_to_attack_wherever_it_is() {
 
 // computer-players#attack-goal-targets
 #[test]
-fn a_flared_thing_goes_first_only_if_planning_saw_it() {
+fn a_flared_thing_goes_first_seen_or_not_unless_its_no_enemys() {
     // The thing outranked by one that crossed a tile since.
     let mut w = strips(&[1, 2, 2], &[(0, 5.0), (0, 20.0), (0, 35.0)]);
     w.organizations[1].crossed = 5.0;
     let flared = Piece::Organization(2);
-    for (seen, target) in [(true, 2), (false, 1)] {
+    for (owner, target) in [(2, 2), (1, 1), (3, 1)] {
+        w.organizations[2].owner = owner;
         let mut p = serving(&[0], Key::AttackThing(flared));
-        p.know(super::picture::Known {
-            piece: flared,
-            at: w.centre(2),
-            seen,
-        });
         assert_eq!(reacts(&mut p, &w), [testing::pursue(0, target)]);
     }
 }
