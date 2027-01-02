@@ -293,7 +293,7 @@ text = '''Each thing is made at the plane's position, its own `height` below the
 id = "parachute-opens"
 tags = ["code", "game", "data"]
 text = '''
-The falling model (`<resource_prefix>Falling.nif`) carries its own animation of the parachute opening and the load swinging under it, and it plays once from the release, at its own speed, holding its last pose ([models](models.toml#thing-model-clock)). The `falling` aspect's `disable_animations` doesn't stop it: that only keeps the unit's separate clips (`.kf`) from playing. All the paratroopers' models, the saboteur's (the secret agent's too) and the crates' have the same animation. In seconds from the release, with sizes in world units:
+The falling model (`<resource_prefix>Falling.nif`) carries its own animation of the parachute opening and the load swinging under it, and it plays once from the release, at its own speed, holding its last pose ([models](models.toml#thing-model-clock)). The `falling` aspect's `disable_animations` doesn't stop it: that only keeps the unit's separate clips (`.kf`) from being seen, his death among them: one killed in the air changes nothing here ([combat](combat.toml#paratrooper-killed-falling)). All the paratroopers' models, the saboteur's (the secret agent's too) and the crates' have the same animation. In seconds from the release, with sizes in world units:
 - 0 to 0.4: the parachute is a bundle about 0.3 across, and a paratrooper lies tipped well back, both 2 to 3 behind the point he's falling from;
 - 0.5 to 0.8: it streams out upwards and forwards and fills, about 0.4 wide at 0.6 and 1.5 at 0.8;
 - by 1: it's open, 2.7 across, its top 4.8 above his origin, still tilted;

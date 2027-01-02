@@ -776,7 +776,6 @@ pub(crate) fn show_units(
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     fog: Res<fog::Fog>,
-    flights: Res<crate::deliveries::Flights>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     mut sounds: ResMut<sound::Sounds>,
@@ -793,14 +792,12 @@ pub(crate) fn show_units(
     for (mut view, mut transform, mut visibility, mut playing) in &mut views {
         let unit = &sim.0.units[view.unit];
         let owner = sim.0.organizations[unit.organization].owner;
-        // What's in the air is drawn with its delivery, as is one killed
-        // under his parachute, on the model he fell on, if he had one.
-        let fell_dead = unit.landed.is_some() && flights.lies_fallen(view.unit);
         // Neither seen nor heard in the fog.
         let seen = fog.shows_unit(view.unit);
         let me = Target::Unit(view.unit);
         let heard_at = || sound::Spot::of(&sim.0, &loaded.map.ground, me);
-        if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
+        if unit.left.is_some() || unit.awaited || unit.in_air() {
+            // What's in the air is drawn with its delivery.
             visibility.set_if_neq(Visibility::Hidden);
             let attacked = unit.attack.map(|a| a.started);
             // What flies sounds its attacks all the same, a bomber's drop
@@ -836,7 +833,8 @@ pub(crate) fn show_units(
         }
         if !unit.alive() && !view.dead {
             view.dead = true;
-            if seen {
+            // One who died in the air did so before he's drawn here.
+            if seen && unit.landed.is_none() {
                 sounds.cue(
                     &time,
                     unit.template.as_str(),

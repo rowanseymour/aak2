@@ -760,7 +760,7 @@ tags = ["code", "data"]
 text = '''
 A use's shot goes off part-way through its animation, at its **key point**: `key_ratio` × `length` seconds after the animation starts (both from the animation's `[Animation]` entry; `key_ratio` must lie from 0 to 1, default 0.5). The damage, projectiles and the ability's `WhenDo` effects all come then, the ability's `WhenStart` effects at the animation's start and its `WhenEnd` effects at its end, `length` seconds after the start, before any `reload_time` wait ([effects](effects.toml#effect-events)).
 - With no animation (the ability names none for the stance the unit is drawn in, or the thing has no character animations: vehicles, aircraft, ships, buildings) the shot goes off at once and the use is over.
-- AA's stock key points: rifles 0.1 s in, machine guns and submachine guns at once, bazookas 0.46 s, rocket launchers 0.45 s of 3, mortars 1.5 s of 3, grenades 0.5 s standing and 0.6 s kneeling or prone (0.3 s for paratroopers), melee 0.4 s, and saboteurs and secret agents at the very end of their animations.
+- AA's stock key points: rifles 0.1 s in, machine guns and submachine guns at once, bazookas 0.46 s, rocket launchers 0.45 s of 3, mortars 1.5 s of 3, grenades 0.5 s standing and 0.6 s kneeling or prone, melee 0.4 s, and saboteurs and secret agents at the very end of their animations.
 '''
 
 [[topic.rule.example]]
@@ -1351,7 +1351,7 @@ tags = ["code"]
 text = '''
 When that time starts:
 - a unit with a death animation plays it first (Death animations, below), and the time starts when it ends;
-- an aircraft, or a thing without a death animation that was falling (a crate still under its parachute), starts it when it reaches the ground; a paratrooper killed in the air, below ([Dying in the air](#dying-in-the-air));
+- an aircraft, or a thing without a death animation that was falling (a crate still under its parachute), starts it when it reaches the ground; a paratrooper killed in the air starts it twice ([paratrooper-death-animation](#paratrooper-death-animation));
 - anything else starts at once.
 '''
 
@@ -1390,12 +1390,12 @@ tags = ["code", "data", "guess"]
 text = '''
 Death animations:
 - Only things with a `[CharacterComponent]` have them: in the shipped data that's units, never buildings, so a building's time always starts at once. An aircraft never plays one.
-- The candidates are the `[Animation]`s of `type = die` in the animation set for the unit's look (its variation) in the stance it is drawn in when it dies. An AA infantryman's kneel or prone stance ends as he dies, at once if he's idling or moving (so the standing set), otherwise only as the death animation starts, which is then chosen from the kneel or prone set but played as its standing namesake: [stances](stances.toml#moving-firing-and-changing-stance). The stance drawn is the one shown: a man told to kneel who is still finishing an animation standing dies from the standing set. A stance with no set of its own uses the look's last listed set.
-- AA's kneel and prone sets have `die` animations only for gunfire (`damage_filter = 0`: kneeling two, at threshold 0; prone four at 0 and one at 80), and the paratroopers' falling set has two for any damage (−1). The standing set covers gunfire, flame, explosive and bleeding. Each names a `damage_filter` (−1 for any) and a `damage_threshold` (0 by default).
+- The candidates are the `[Animation]`s of `type = die` in the animation set for the unit's look (its variation) in the stance it is drawn in when it dies. An AA infantryman's kneel or prone stance ends as he dies, at once if he's idling or moving (so the standing set), otherwise only as the death animation starts, which is then chosen from the kneel or prone set but played as its standing namesake: [stances](stances.toml#moving-firing-and-changing-stance). The stance drawn is the one shown: a man told to kneel who is still finishing an animation standing dies from the standing set. A stance with no set of its own, such as `falling`, uses the standing set: the `[Animation]`s listed straight in the `[CharacterComponent]`.
+- AA's standing sets cover gunfire, flame, explosive and bleeding. The kneel and prone sets list `die` animations only for gunfire (`damage_filter = 0`: kneeling two, at threshold 0; prone four at 0 and one at 80), but have the standing set's others as well, each whose `IDS` they don't list themselves ([stances](stances.toml#animation-set-fallback)). Each names a `damage_filter` (−1 for any) and a `damage_threshold` (0 by default).
 - What they're matched against is the last hit the unit took from an enemy, whenever that was, not necessarily the killing one: its damage type's `damage_filter` (`Game/damage_types.tgi`: `gunfire` 0, `flame` 1, `explosive` and `armor_piercing` 2) and its damage after the unit's resistance. A unit no enemy ever hit counts as filter 666 with damage 0 (the data's "death by bleeding"). Hits from its own side or friends aren't remembered.
 - With one `die` animation, it plays if its filter fits (−1 or the same); its threshold isn't looked at.
 - With several: of those whose filter fits and whose threshold is at most the damage, the ones with the highest threshold are kept, and one of them is picked at random in proportion to its `weight` (1 by default), using the match's shared random numbers so every machine picks the same.
-- With none that fits in that set, there's no death animation (no other set is tried, the standing one included) and the time starts at once. So in AA a kneeling or prone man killed mid-shot by flame, explosive or armour-piercing fire, or one no enemy ever hit, has no death animation and stays kneeling or prone; one killed so while idling or moving has already stood and dies from the standing set. His body stays in the pose it was in.
+- With none that fits, there's no death animation and the time starts at once; his body stays in the pose it was in. Of AA's infantry that's only a man whose last hit from an enemy was explosive or armour-piercing and did him less than 5, the lowest threshold for those.
 - Its length is the `[Animation]`'s `length` in seconds (1 when the data leaves it out), not the animation file's own length.
 '''
 
@@ -1470,24 +1470,56 @@ text = '''While it falls it's dead: it can't be picked as a target or attacked (
 id = "paratrooper-killed-falling"
 tags = ["code", "data"]
 text = '''
-A paratrooper (or any unit with a character) killed while still falling under its parachute:
-- It goes on falling just as before: same line, same rate, same facing ([deliveries](deliveries.toml)). Dying doesn't stop or speed up the fall.
+A paratrooper (or any unit with a character) killed while still falling under its parachute looks no different until it lands:
+- it goes on falling just as before: same line, same rate, same facing ([deliveries](deliveries.toml));
+- the falling model goes on with its own animation ([deliveries](deliveries.toml#parachute-opens)): a parachute still opening finishes opening, and the man swings under it as if alive.
+
+Its death animation isn't seen in the air, because the `falling` aspect has `disable_animations`. What can show is an effect the death animation starts: in stock data only the `body_flame` of a death by flame, which burns at his `spine` from the moment he's killed, until it ends or he lands.
 '''
 
 [[topic.rule]]
 id = "paratrooper-death-animation"
 tags = ["code", "data"]
-text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts, in whichever order they come, and twice even when he lands on the very step his animation ends: one whose animation ends after he has landed fires it on landing and again, on the ground, as the animation ends, and his remains' time starts over from that second one. AA's infantry have none.'''
+text = '''
+In the air its death animation is only a matter of timing. One is chosen as he's killed, from his standing set by his last hit as for a man on the ground ([death-animations](#death-animations)), and its `length` runs from that moment: 1 to 5 seconds in stock data. (The paratroopers' falling set, with its `FallingDie1.kf`, is inside a comment in `template_aspect_animation_set_aa.tgi`, so it doesn't exist in play.)
+
+His remains' time starts when that length is up (at once if no animation fitted), and starts again from the beginning when he lands, or the other way round if he lands first. So he's taken off `rot_time` + `sink_time` after the later of the two. His on-death ability, if he had one, fires at each of them, so twice, even when both fall on the same step. AA's infantry have none.
+'''
+
+[[topic.rule.example]]
+given = { killed = 1.0, death_length = 3.0, lands = 4.9, rot_time = 5, sink_time = 3 }
+then = { remains_time_starts = [4.0, 4.9], taken_off = 12.9 }
+note = "seconds from his release"
+
+[[topic.rule.example]]
+given = { killed = 3.0, death_length = 3.0, lands = 4.9, rot_time = 5, sink_time = 3 }
+then = { remains_time_starts = [4.9, 6.0], taken_off = 14.0 }
 
 [[topic.rule]]
 id = "paratrooper-lands-dead"
-tags = ["code", "guess"]
-text = '''Landing dead, it doesn't play its `SUMMON` (landing) animation or take up its place in the regiment. It still leaves the `falling` state, so effects for that, such as the closing parachute, play as for a living man.'''
+tags = ["code"]
+text = '''Landing dead, it doesn't play its `SUMMON` (landing) animation. It still leaves the `falling` state, so effects for that, such as the closing parachute, play as for a living man.'''
 
 [[topic.rule]]
 id = "paratrooper-dead-look"
 tags = ["code", "data"]
-text = '''What lies on the ground is still the falling model in the last pose of its falling death: it's never swapped for the ordinary soldier model, and no standing death plays. Leaving the `falling` state would change its stance, but a dead man's change of stance waits for his next animation, and the dead start none. It rots and sinks so ([Death](#remains-appearance)).'''
+text = '''
+As he touches down he changes at once to his ordinary soldier model, as a living man does ([deliveries](deliveries.toml#touchdown-model-swap)), and the open parachute goes with the falling model. The death animation chosen when he was killed is now seen, as far through as the time since then:
+- if its length is already up, he lies in its last pose from the first;
+- if not, he's seen part-way through it and plays out the rest on the ground.
+
+One for whom no death animation fitted is left in the animation he had before. He rots and sinks as any man does ([Death](#remains-appearance)).
+'''
+
+[[topic.rule.example]]
+given = { killed = 4.0, death_length = 3.0, lands = 4.9 }
+then = { seconds_into_death_at_landing = 0.9 }
+note = "seconds from his release; the clip is played to last `length`, so 0.3 of the way through it"
+
+[[topic.rule.example]]
+given = { killed = 1.0, death_length = 3.0, lands = 4.9 }
+then = { seconds_into_death_at_landing = 3.0 }
+note = "over: its last pose"
 
 [[topic]]
 title = "Leaving the map"
