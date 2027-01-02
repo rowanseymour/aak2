@@ -401,8 +401,9 @@ impl World {
 
     /// Whether what a flare is on still suits it: an attack flare's thing
     /// is still an enemy's, a defend flare's still its side's or an ally's,
-    /// and a build flare's still friendly, and either not yet mended or, if
-    /// it was whole, one there's something to build on
+    /// both of them so for the one ally it's for too, and a build flare's
+    /// still friendly, and either not yet mended or, if it was whole, one
+    /// there's something to build on
     /// ([team-commands#build-flare-on-thing]).
     ///
     /// [team-commands#build-flare-on-thing]: ../../../docs/spec/team-commands.toml
@@ -410,7 +411,9 @@ impl World {
         let player = flare.owner;
         match order {
             CommandId::Kill | CommandId::Guard => {
-                self.flare_suits(player, order, self.piece_owner(piece))
+                let owner = self.piece_owner(piece);
+                let mut sides = std::iter::once(player).chain(flare.to);
+                sides.all(|side| self.flare_suits(side, order, owner))
             }
             CommandId::Construct => {
                 let owner = self.piece_owner(piece);
@@ -756,6 +759,23 @@ mod tests {
         w.organizations[2].owner = 2;
         run(&mut w, 0.1);
         assert!(w.flares.is_empty());
+    }
+
+    // team-commands#flare-duration
+    #[test]
+    fn a_flare_for_one_ally_goes_when_its_thing_no_longer_suits_that_ally() {
+        for to in [None, Some(3)] {
+            let mut w = sides();
+            let attack = Command::Flare {
+                command: "team_attack".into(),
+                to,
+                aimed: on(1),
+            };
+            w.apply(1, attack).unwrap();
+            w.sides.players[2].relations[1] = Relation::Neutral;
+            run(&mut w, 0.1);
+            assert_eq!(w.flares.is_empty(), to.is_some());
+        }
     }
 
     #[test]

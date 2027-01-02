@@ -117,13 +117,14 @@ impl Flares {
                 flare.on,
                 flare.at
             );
-            self.place(flare, world.time);
+            self.place(world, player, flare);
         }
     }
 
-    /// Adds `new` to its own flares, as [`place`] does.
-    pub fn place(&mut self, new: Own, now: f32) {
-        place(&mut self.own, new, now);
+    /// Adds `new` to the flares side `player` placed for itself, as
+    /// [`place`] does.
+    pub fn place(&mut self, world: &World, player: u32, new: Own) {
+        place(&mut self.own, new, world.time, |f| suits(world, player, f));
     }
 }
 
@@ -488,11 +489,29 @@ fn bombarders(world: &World, player: u32, numbers: &Numbers) -> Vec<Own> {
         .collect()
 }
 
-/// Adds `new` to its own flares. One that isn't additive first tidies
-/// those that aren't: it takes out those whose time is up and those it
-/// outlasts at no less priority, and isn't added if one outlasts it at
-/// no less priority.
-fn place(own: &mut Vec<Own>, new: Own, now: f32) {
+/// Whether what side `player`'s own `flare` is on, if anything, is still
+/// there and still of the kind it's for: an enemy's to attack, its own or an
+/// ally's to defend.
+fn suits(world: &World, player: u32, flare: &Own) -> bool {
+    let Some(piece) = flare.on.map(|piece| world.standing_as(piece)) else {
+        return true;
+    };
+    let owner = world.piece_owner(piece);
+    !world.left(piece)
+        && match flare.asks {
+            Asks::Attack => world.sides.relation(player, owner) == map::Relation::Enemy,
+            Asks::Defend => world.sides.friendly(player, owner),
+            Asks::Explore | Asks::Build => true,
+        }
+}
+
+/// Adds `new` to its own flares. One that isn't additive first tidies those
+/// that aren't, up to the first that keeps it out
+/// ([computer-players#flare-replacement]); `suits` says whether what one is
+/// on still suits it.
+///
+/// [computer-players#flare-replacement]: ../../../../docs/spec/computer-players.toml
+fn place(own: &mut Vec<Own>, new: Own, now: f32, suits: impl Fn(&Own) -> bool) {
     if new.additive {
         own.push(new);
         return;
@@ -502,7 +521,7 @@ fn place(own: &mut Vec<Own>, new: Own, now: f32) {
         if f.additive || !kept {
             return true;
         }
-        if f.ends <= now || (f.ends <= new.ends && f.priority <= new.priority) {
+        if f.ends <= now || !suits(f) || (f.ends <= new.ends && f.priority <= new.priority) {
             return false;
         }
         if f.ends >= new.ends && f.priority >= new.priority {
@@ -809,12 +828,45 @@ mod tests {
             own(900.0, 20.0, false), // stronger but shorter: stays
             own(10.0, 5.0, true),    // additive: never taken out
         ];
-        place(&mut flares, own(500.0, 60.0, false), 10.0);
+        place(&mut flares, own(500.0, 60.0, false), 10.0, |_| true);
         let left: Vec<_> = flares.iter().map(|f| (f.priority, f.ends)).collect();
         assert_eq!(left, [(900.0, 20.0), (10.0, 5.0), (500.0, 60.0)]);
         // One as strong that lasts as long keeps the next out.
-        place(&mut flares, own(500.0, 60.0, false), 10.0);
+        place(&mut flares, own(500.0, 60.0, false), 10.0, |_| true);
         assert_eq!(flares.len(), 3);
+    }
+
+    // computer-players#flare-replacement
+    #[test]
+    fn a_new_flare_pushes_out_those_whose_thing_no_longer_suits_them() {
+        let mut w = world();
+        let house = Some(Piece::Building(0));
+        let strong = |asks| Own {
+            asks,
+            on: house,
+            ..own(900.0, 90.0, false)
+        };
+        let kept = |w: &World, asks| {
+            let mut flares = Flares {
+                own: vec![strong(asks)],
+                ..Default::default()
+            };
+            flares.place(w, 1, own(500.0, 60.0, false));
+            flares.own == [strong(asks)]
+        };
+        for (owner, attack) in [(1, false), (3, false), (2, true)] {
+            w.buildings[0].owner = owner;
+            assert_eq!(kept(&w, Asks::Attack), attack, "{owner}");
+            assert_eq!(kept(&w, Asks::Defend), !attack, "{owner}");
+        }
+        w.fall(0, None);
+        assert!(!kept(&w, Asks::Attack));
+        // Those after one that keeps the new one out aren't looked at.
+        let mut flares = vec![own(900.0, 90.0, false), strong(Asks::Attack)];
+        place(&mut flares, own(500.0, 60.0, false), 10.0, |f| {
+            f.on.is_none()
+        });
+        assert_eq!(flares.len(), 2);
     }
 
     #[test]

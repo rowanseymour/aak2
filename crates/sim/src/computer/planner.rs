@@ -982,7 +982,7 @@ impl Planner {
         for region in chosen.blocked {
             let flare = self.way_blocked(picture, region);
             log::debug!("{}: way blocked at region {region}", picture.player);
-            self.flares.place(flare, picture.world.time);
+            self.flares.place(picture.world, picture.player, flare);
         }
         (orders, chosen.gifts)
     }

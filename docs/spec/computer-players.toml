@@ -1884,7 +1884,27 @@ text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPrio
 [[topic.rule]]
 id = "thing-attack-goal"
 tags = ["code"]
-text = '''A thing's attack goal (from an attack flare on it, unit or building alike) has the flares' priority + the thing's worth while it's seen or remembered; it ends when no flare is left. Its units go at the thing itself, in Kohan II a settlement's part too (not at its centre, as a region's attack does). The same flare also adds to the region attack goals around it, as above.'''
+checked = ["aa", "k2"]
+text = '''
+A thing's attack goal comes from an attack flare on it, unit or building alike, and lasts until a planning think finds no flare left on it:
+- while the computer player's side sees or remembers the thing, its priority is the flares' ([flare-priority](#flare-priority)) + the thing's worth and `[ActorPriority]` ([targets-by-worth](#targets-by-worth)), with no least value as a region's target has, so a thing it would rather leave alone lowers it;
+- at a planning think when it neither sees nor remembers the thing, the priority is 0, whatever the flares: the goal is idle and sends nobody, but it's still there, and counts again at the first planning think that finds the thing in sight while a flare lasts. Only buildings and scenery are remembered ([fog](fog.toml#remembered-things)), so a gun that can move has to be in sight.
+
+At planning its units are moved onto the thing itself, where it really is, never to its region's centre. In Kohan II that goes for a settlement's part too (not to the settlement's centre, as a region's attack does). The same flare also adds to the region attack goals around it ([attack-priority](#attack-priority)).
+'''
+quirk = '''The flares' own priority was evidently meant to count whether or not the thing is in sight, with only its worth depending on that. As it is, an ally's request to attack a unit nobody on the team sees goes unanswered, as far as that unit's own goal goes, while nobody on the team sees it.'''
+
+[[topic.rule]]
+id = "friendly-thing-attack-goal"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+An attack goal can be on a thing that isn't an enemy's: a gun of its own or an ally's that shelled its things ([answering-bombardment](#answering-bombardment)), or a building no longer an enemy's whose flare hasn't gone yet ([flared-thing-changes-sides](#flared-thing-changes-sides)). Whose it is makes no difference to the goal's priority, its worth included, to the strength it wants or to which units can join it. Its own things and its allies' are seen as any thing is, by sight, which allies share ([fog](fog.toml#allies-share-sight)).
+- At planning its units are moved onto the thing, which they can't attack, so they gather at it ([movement](movement.toml#regiment-onto-thing)).
+- At reacting thinks the thing is never anyone's target. The goal's units are only given the enemies near it ([attack-goal-targets](#attack-goal-targets)).
+- A gun of its own that could serve any other attack goal can be put on the goal to attack itself, weighed like any other unit. Its order is then a move onto itself: it breaks off what it was doing, and at its first look the move is over and it rests where it stands. It never fires on itself. Until the next planning think it does as any bombarder on an attack goal does ([bombarder-targets](#bombarder-targets)).
+'''
+quirk = '''Nothing asks whether the thing is an enemy's when the goal is made or weighed, which was evidently an oversight: the units sent can do nothing to it.'''
 
 [[topic]]
 title = "Defending"
@@ -2042,7 +2062,7 @@ id = "idle-goal-strength"
 tags = ["code"]
 text = '''
 When a goal goes idle or ends at the start of a think, its units are let go as it does, and what that does to other goals depends on the goal:
-- a thing's goal whose thing is still there, whether its flares have gone or the thing it defends can no longer move: it comes after the region goals have had their S and stored worths worked out without its units. Their combat value still comes off the S of the region goals it's linked to, for that think;
+- a thing's goal whose thing is still there, whether its flares have gone, the thing it attacks is out of sight or the thing it defends can no longer move: it comes after the region goals have had their S and stored worths worked out without its units. Their combat value still comes off the S of the region goals it's linked to, for that think;
 - a thing's goal whose thing is gone: it ends before any S is worked out, so its units count nowhere and nothing is taken off;
 - a region's goal: the S of the region goals linked to it ends up without its units, nothing more being taken off. But one worked out before it went idle counted them first, so its stored worth, set then, still has them in, and it keeps that until it's set again as usual ([goal-worth](#goal-worth)). Goals not carried out last think are worked out before those that were. Those that were go from the lowest place in the order that think left them in ([units-shared-again](#units-shared-again)) to the highest, any defend goal that has been carried out only since then, because a unit rejoined it ([rejoin-defend-goal](#rejoin-defend-goal)), coming before them. A thing's goal is worked out after every region's goal of its kind, so it never counts them.
 '''
@@ -2437,7 +2457,11 @@ On an attack goal, whether on a region or a thing:
 - the thing then takes its turn among the candidates too, if it's one. What its first turn gave it doesn't count there, only what was already engaging it;
 - being weaker than the candidates doesn't hold it back, as it does a defend goal.
 
-The thing a region's goal is to attack is the one planning last chose ([region-attack-target](#region-attack-target)); reacting never picks another. It comes first wherever it is, seen or not, even once it has left the region. There's no first turn, and the candidates alone share the units, when it's dead, gone or no longer an enemy's, when planning had only a picture to go by ([region-attack-remembered](#region-attack-remembered)), or when it's a city's centre or another of a city's buildings, which is then only a candidate like the rest ([city-candidates](#city-candidates)). The same goes for a thing's goal, except that once the thing is dead the goal's units are given nothing.
+The thing a region's goal is to attack is the one planning last chose ([region-attack-target](#region-attack-target)); reacting never picks another. It comes first wherever it is, seen or not, even once it has left the region. There's no first turn, and the candidates alone share the units, when it's dead, gone or not an enemy's, when planning had only a picture to go by ([region-attack-remembered](#region-attack-remembered)), or when it's a city's centre or another of a city's buildings, which is then only a candidate like the rest ([city-candidates](#city-candidates)).
+
+The same goes for a thing's goal, with two differences:
+- once the thing is dead the goal's units are given nothing;
+- the goal is always on the thing itself, never on a picture of it. So an enemy building that's only remembered takes the first turn as one in sight does, whether or not its kind can be packed up, and the units it takes are ordered to attack the building as it really is. If it has been packed up out of sight, the goal is on the truck ([combat](combat.toml#packing-keeps-identity)), which takes the first turn until the next planning think finds it out of sight ([thing-attack-goal](#thing-attack-goal)).
 
 Its other units are given nothing: those fighting or being fought, those further off, and those left over once the targets are shared out. An attack goal never orders a unit to its region at a reacting think, whether or not the unit had a target before and whether or not it's on its way there. Each goes on with its last order: planning's move, an attack, or a recover order. Only planning sends it to the target again ([planning-moves-only](#planning-moves-only)).
 '''
@@ -2488,7 +2512,7 @@ quirk = '''A Secret Agent near a goal can leave all the goal's units without tar
 [[topic.rule]]
 id = "answering-bombardment"
 tags = ["code"]
-text = '''At every reacting think it goes through all its things (regiments, lone units and buildings). A thing counts as bombarded when it, or one of its members, has a bombarder remembered at that moment ([supply](supply.toml#bombarder-memory)): so it stays bombarded from the first hit until a little after the last, however far off the bombarder is and whether or not anyone sees it. Each bombarder still alive, a unit, regiment or building, is flared for attack ([own-flares](#own-flares)), at each think once for each of its things it has shelled. Whose the bombarder is doesn't matter: one of its own or an ally's, whose blast caught its things, is flared like an enemy's. The units sent at it by the goal that makes ([thing-attack-goal](#thing-attack-goal)) are only moved onto it, as onto any thing they can't attack ([movement](movement.toml#regiment-onto-thing)).'''
+text = '''At every reacting think it goes through all its things (regiments, lone units and buildings). A thing counts as bombarded when it, or one of its members, has a bombarder remembered at that moment ([supply](supply.toml#bombarder-memory)): so it stays bombarded from the first hit until a little after the last, however far off the bombarder is and whether or not anyone sees it. Each bombarder still alive, a unit, regiment or building, is flared for attack ([own-flares](#own-flares)), at each think once for each of its things it has shelled. Whose the bombarder is doesn't matter: one of its own or an ally's, whose blast caught its things, is flared like an enemy's. What the goal that makes does with a friendly one is in [friendly-thing-attack-goal](#friendly-thing-attack-goal).'''
 quirk = '''The answer was evidently meant for enemies: a stray shell from its own artillery makes the artillery a target to attack.'''
 
 [[topic.rule]]
@@ -3054,14 +3078,28 @@ text = '''Its own flares are its alone: they aren't things on the map, so nobody
 [[topic.rule]]
 id = "flare-replacement"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
-Its own flares are kept in one list, whatever their kind, target or place, and only placing a new one that isn't additive tidies it. Then, among its flares that aren't additive:
+Its own flares are kept in one list, whatever their kind, target or place, and only placing a new one that isn't additive tidies it. Then, going through its flares that aren't additive, the earliest placed first:
 - one whose time is up goes;
+- one on a thing goes when the thing is gone, or is no longer of the kind its order is for: an attack flare's an enemy's, a defend flare's its own or an ally's;
 - one that ends no later than the new one and has no more priority goes;
-- else, one that ends no sooner and has at least the new one's priority stops the new one being added (those already gone stay gone);
+- else, one that ends no sooner and has at least the new one's priority stops the new one being added and ends the tidy there: those already gone stay gone, and those placed after it aren't looked at;
 - any other stays.
 
 Until such a tidy, a flare whose time is up still counts. Additive flares are never taken out, so every enemy regiment it has beaten goes on adding 200 to the attack goals around that place, whenever they have something to attack, for the rest of the match.
+'''
+
+[[topic.rule]]
+id = "flared-thing-changes-sides"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+One of its own attack flares on a thing that isn't an enemy's counts like any other until a tidy takes it out ([flare-replacement](#flare-replacement)), as a rule when the computer player next places a flare of its own that isn't additive, whatever that one is for:
+- a lost building that comes back to its side, or goes to an ally or a neutral side, stays flared and its attack goal goes on ([friendly-thing-attack-goal](#friendly-thing-attack-goal)) until then. Capturing the building back itself places such a flare, to defend it ([own-flares](#own-flares)), so the attack flare goes at once;
+- the flare on its own or an ally's gun goes then too, but is placed anew at each reacting think while the gun's shelling is remembered ([answering-bombardment](#answering-bombardment)).
+
+The goal ends at the first planning think after the flare has gone. A team command's flare doesn't wait: it goes as soon as its thing stops being an enemy's ([team commands](team-commands.toml#flare-duration)).
 '''
 
 [[topic]]
