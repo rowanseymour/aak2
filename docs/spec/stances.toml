@@ -129,8 +129,8 @@ only = ["aa"]
 text = '''
 Dying: a man stops being under siege the moment he dies, so in AA, where infantry list no death stance, his kneel or prone stance stops applying then. The change follows the rules above, and his death animation is chosen in the set of the stance he's drawn in when the change has or hasn't happened ([combat](combat.toml#death)):
 - if he's playing a looping animation (idling to attack between shots, moving), he stands at once and his death animation is chosen from the standing set;
-- otherwise (mid-shot, fidgeting) it's chosen from his kneel or prone set, and he stands as it starts: what plays is the standing set's animation with the same `IDS` (the riflemen's kneel and prone `die1`, `die2`, `die17`, `die18`, `die21` all have standing namesakes), or the standing set's first `die` animation if there were none, while the remains' time still follows the `length` of the one chosen;
-- if the kneel or prone set has none that fits (flame, explosive, armour-piercing, bleeding), no death animation starts, so the change never happens: he stays drawn kneeling or prone.
+- otherwise (mid-shot, fidgeting) it's chosen from his kneel or prone set, and he stands as it starts: what plays is the standing set's animation with the same `IDS`, while the remains' time still follows the `length` of the one chosen;
+- if none fits, no death animation starts, so the change never happens: he stays drawn kneeling or prone.
 '''
 
 [[topic.rule]]
@@ -172,7 +172,7 @@ text = '''Fidgets only happen while the game variable `CharacterFidget` is on (d
 [[topic.rule]]
 id = "animation-set-fallback"
 tags = ["code", "data"]
-text = '''Every animation set has at least one idle and one fidget (a set without is a data error), and a stance's set takes any animation it doesn't list from the man's own set, so AA's kneel and prone sets fidget with the standing fidgets.'''
+text = '''Every animation set has at least one idle and one fidget (a set without is a data error), and a stance's set takes any animation whose `IDS` it doesn't list from the man's own set, so AA's kneel and prone sets fidget with the standing fidgets and have the standing deaths by flame and explosion.'''
 
 [[topic.rule]]
 id = "attack-idle"
@@ -289,7 +289,7 @@ text = '''So a destroyed vehicle, ship, bunker or packable building is drawn as 
 [[topic.rule]]
 id = "look-animation-set"
 tags = ["code", "data"]
-text = '''The animation set is the one the thing's character gives for that look (`template_aspect_animation_set_aa.tgi`, `aspect_ids`); a look with no set of its own uses the character's last listed set.'''
+text = '''The animation set is the one the thing's character gives for that look (`template_aspect_animation_set_aa.tgi`, `aspect_ids`); a look with no set of its own, such as `falling`, uses the man's own set, the `[Animation]`s listed straight in his `[CharacterComponent]`.'''
 
 [[topic.rule]]
 id = "look-change-restarts"
